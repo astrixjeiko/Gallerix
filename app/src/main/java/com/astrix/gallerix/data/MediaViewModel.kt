@@ -36,6 +36,17 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private var job: Job? = null
 
+    // What the full-screen viewer is currently browsing
+    var viewerItems: List<GalleryItem> = emptyList()
+        private set
+    var viewerStart: Int = 0
+        private set
+
+    fun openViewer(list: List<GalleryItem>, index: Int) {
+        viewerItems = list
+        viewerStart = index.coerceAtLeast(0)
+    }
+
     fun refresh() {
         job?.cancel()
         job = viewModelScope.launch {

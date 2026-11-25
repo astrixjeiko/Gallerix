@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -26,6 +27,7 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
+import com.astrix.gallerix.ui.viewer.ViewerScreen
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Recent("recent", "Recent", Icons.Outlined.Schedule),
@@ -49,36 +51,50 @@ fun GallerixApp() {
     val vm: MediaViewModel = viewModel()
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    // The bottom bar only shows on the four main tabs, not in the viewer
+    val showBar = currentRoute == null || Tab.entries.any { it.route == currentRoute }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = currentRoute == tab.route,
-                        onClick = {
-                            nav.navigate(tab.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
-                    )
+            if (showBar) {
+                NavigationBar {
+                    Tab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentRoute == tab.route,
+                            onClick = {
+                                nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
                 }
             }
         }
     ) { padding ->
         NavHost(
             navController = nav,
-            startDestination = Tab.Recent.route,   // first tab = Recent
+            startDestination = Tab.Recent.route,
             modifier = Modifier.padding(padding)
         ) {
-            composable(Tab.Recent.route) { PermissionGate { RecentScreen(vm) } }
+            composable(Tab.Recent.route) {
+                PermissionGate {
+                    RecentScreen(vm, onOpen = { item ->
+                        val list = vm.items.value
+                        vm.openViewer(list, list.indexOfFirst { it.id == item.id })
+                        nav.navigate("viewer")
+                    })
+                }
+            }
             composable(Tab.Albums.route) { Placeholder("Albums") }
             composable(Tab.Vault.route) { Placeholder("Vault") }
             composable(Tab.Settings.route) { Placeholder("Settings") }
+            composable("viewer") { ViewerScreen(vm, onBack = { nav.popBackStack() }) }
         }
     }
 }
