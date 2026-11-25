@@ -1,0 +1,74 @@
+package com.astrix.gallerix.data
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** One cell in the Recent grid: either a date header or a photo/video. */
+sealed interface GridEntry {
+    val key: String
+    data class Header(val label: String) : GridEntry {
+        override val key: String get() = "h_$label"
+    }
+    data class Media(val item: GalleryItem) : GridEntry {
+        override val key: String get() = "m_${item.id}"
+    }
+}
+
+class MediaViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = MediaRepository(app)
+
+    private val _items = MutableStateFlow<List<GalleryItem>>(emptyList())
+    val items: StateFlow<List<GalleryItem>> = _items
+
+    private val _entries = MutableStateFlow<List<GridEntry>>(emptyList())
+    val entries: StateFlow<List<GridEntry>> = _entries
+
+    private var job: Job? = null
+
+    fun refresh() {
+        job?.cancel()
+        job = viewModelScope.launch {
+            publish(repo.load(limit = 300))   // newest 300: the first screen appears almost instantly
+            publish(repo.load())              // then everything else
+        }
+    }
+
+    private suspend fun publish(list: List<GalleryItem>) {
+        val grouped = withContext(Dispatchers.Default) { groupByDay(list) }
+        _items.value = list
+        _entries.value = grouped
+    }
+
+    private fun groupByDay(list: List<GalleryItem>): List<GridEntry> {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val format = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
+        val out = ArrayList<GridEntry>(list.size + 64)
+        var lastDay: LocalDate? = null
+        for (item in list) {
+            val day = Instant.ofEpochSecond(item.dateAdded).atZone(zone).toLocalDate()
+            if (day != lastDay) {
+                val label = when (day) {
+                    today -> "Today"
+                    today.minusDays(1) -> "Yesterday"
+                    else -> day.format(format)
+                }
+                out.add(GridEntry.Header(label))
+                lastDay = day
+            }
+            out.add(GridEntry.Media(item))
+        }
+        return out
+    }
+}
