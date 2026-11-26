@@ -1,18 +1,24 @@
 package com.astrix.gallerix.data
 
 import android.app.Application
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** One cell in the Recent grid: either a date header or a photo/video. */
 sealed interface GridEntry {
@@ -39,6 +45,29 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private var job: Job? = null
 
+    private var debounce: Job? = null
+
+    // Android tells us when the photo database changes
+    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            debounce?.cancel()
+            debounce = viewModelScope.launch {
+                delay(500.milliseconds)      // wait for a burst of changes to finish
+                refresh()
+            }
+        }
+    }
+
+    init {
+        val resolver = app.contentResolver
+        resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+        resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
+    }
+
+    override fun onCleared() {
+        getApplication<Application>().contentResolver.unregisterContentObserver(observer)
+    }
+
     // What the full-screen viewer is currently browsing
     var viewerItems: List<GalleryItem> = emptyList()
         private set
@@ -60,8 +89,12 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun refresh() {
         job?.cancel()
         job = viewModelScope.launch {
-            publish(repo.load(limit = 300))   // newest 300: the first screen appears almost instantly
-            publish(repo.load())              // then everything else
+            try {
+                publish(repo.load(limit = 300))   // newest first: the first screen appears almost instantly
+                publish(repo.load())              // then everything else
+            } catch (_: SecurityException) {
+                // permission not granted yet: nothing to show
+            }
         }
     }
 

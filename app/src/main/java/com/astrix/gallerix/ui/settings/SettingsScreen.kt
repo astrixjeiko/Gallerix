@@ -29,7 +29,6 @@ fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
     var lockMode by remember { mutableStateOf(vault.lock.mode) }
 
     // Sliders keep a local value while dragging and save only when released
-    var columns by remember(s.gridColumns) { mutableFloatStateOf(s.gridColumns.toFloat()) }
     var quality by remember(s.saveQuality) { mutableFloatStateOf(s.saveQuality.toFloat()) }
 
     Column(
@@ -44,11 +43,6 @@ fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark"),
                 selected = s.theme, onSelect = settingsVm::setTheme
             )
-        }
-
-        Section("Photo grid") {
-            Text("Columns: ${columns.roundToInt()}")
-            Slider(state = rememberSliderState(value = columns, steps = 3, trackRange = 2f..6f), onValueChange = { columns = it }, modifier = Modifier, enabled = true, onValueChangeFinished = { settingsVm.setGrid(columns.roundToInt()) }, colors = SliderDefaults.colors(), interactionSource = remember { MutableInteractionSource() })
         }
 
         Section("Video") {

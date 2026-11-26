@@ -1,12 +1,10 @@
 package com.astrix.gallerix
 
 import android.app.Application
-import android.os.Build
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.gif.AnimatedImageDecoder
-import coil3.gif.GifDecoder
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
@@ -16,8 +14,7 @@ class GallerixApplication : Application(), SingletonImageLoader.Factory {
         ImageLoader.Builder(context)
             .components {
                 // Animated GIFs (they loop by default)
-                if (Build.VERSION.SDK_INT >= 28) add(AnimatedImageDecoder.Factory())
-                else add(GifDecoder.Factory())
+                add(AnimatedImageDecoder.Factory())
                 // Thumbnails for videos
                 add(VideoFrameDecoder.Factory())
             }
@@ -26,4 +23,17 @@ class GallerixApplication : Application(), SingletonImageLoader.Factory {
             // No fade-in: thumbnails appear immediately, which feels faster
             .crossfade(false)
             .build()
+
+    override fun onCreate() {
+        super.onCreate()
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable) {
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads().detectDiskWrites().detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+        }
+    }
 }

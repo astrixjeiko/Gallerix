@@ -113,7 +113,11 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
             // ---- the four tabs ----
             composable(Tab.Recent.route) {
                 PermissionGate {
-                    RecentScreen(vm, columns = settings.gridColumns, onOpen = { item ->
+                    RecentScreen(
+                        vm,
+                        columns = settings.gridColumns,
+                        onColumnsChange = { settingsVm.setGrid(it) },
+                        onOpen = { item ->
                         val list = vm.items.value
                         vm.openViewer(list, list.indexOfFirst { it.id == item.id })
                         nav.navigate("viewer")

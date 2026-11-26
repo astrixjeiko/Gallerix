@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Gallerix"
 include(":app")
+include(":baselineprofile")

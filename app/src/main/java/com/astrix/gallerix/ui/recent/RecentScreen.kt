@@ -12,10 +12,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.GridEntry
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.pinchToChangeColumns
 import com.astrix.gallerix.ui.components.Thumb
 
 @Composable
-fun RecentScreen(vm: MediaViewModel, columns: Int = 4, onOpen: (GalleryItem) -> Unit = {}) {
+fun RecentScreen(
+    vm: MediaViewModel,
+    columns: Int = 4,
+    onColumnsChange: (Int) -> Unit = {},
+    onOpen: (GalleryItem) -> Unit = {}
+) {
     val entries by vm.entries.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
 
@@ -24,7 +30,10 @@ fun RecentScreen(vm: MediaViewModel, columns: Int = 4, onOpen: (GalleryItem) -> 
         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = Modifier.fillMaxSize().statusBarsPadding()
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .pinchToChangeColumns(columns, onChange = onColumnsChange)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
             Text(
