@@ -20,7 +20,8 @@ class MediaRepository(private val context: Context) {
             FileColumns.MIME_TYPE,
             FileColumns.DATE_ADDED,
             FileColumns.BUCKET_ID,
-            FileColumns.BUCKET_DISPLAY_NAME
+            FileColumns.BUCKET_DISPLAY_NAME,
+            FileColumns.RELATIVE_PATH
         )
         val query = Bundle().apply {
             putString(

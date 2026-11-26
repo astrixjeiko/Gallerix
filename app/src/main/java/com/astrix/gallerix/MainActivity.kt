@@ -2,7 +2,6 @@ package com.astrix.gallerix
 
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -19,6 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -28,14 +30,16 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.astrix.gallerix.data.MediaViewModel
-import com.astrix.gallerix.ui.albums.AlbumDetailScreen
+import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.albums.AlbumDetailRoute
 import com.astrix.gallerix.ui.albums.AlbumsScreen
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
+import com.astrix.gallerix.ui.vault.VaultScreen
+import com.astrix.gallerix.ui.vault.VaultViewerScreen
 import com.astrix.gallerix.ui.viewer.ViewerRoute
-import com.astrix.gallerix.ui.viewer.ViewerScreen
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Recent("recent", "Recent", Icons.Outlined.Schedule),
@@ -44,7 +48,7 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Settings("settings", "Settings", Icons.Outlined.Settings)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()          // must come before super.onCreate
         super.onCreate(savedInstanceState)
@@ -57,6 +61,9 @@ class MainActivity : ComponentActivity() {
 fun GallerixApp() {
     val nav = rememberNavController()
     val vm: MediaViewModel = viewModel()
+    val vault: VaultViewModel = viewModel()
+    // The Vault locks itself whenever the app leaves the screen
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vault.relock() }
     val context = LocalContext.current
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -110,19 +117,30 @@ fun GallerixApp() {
                 arguments = listOf(navArgument("id") { type = NavType.LongType })
             ) { entry ->
                 val id = entry.arguments?.getLong("id") ?: 0L
-                AlbumDetailScreen(
+                AlbumDetailRoute(
                     vm = vm,
+                    vault = vault,
                     albumId = id,
                     onBack = { nav.popBackStack() },
                     onOpen = { list, index ->
                         vm.openViewer(list, index)
                         nav.navigate("viewer")
-                    }
+                    },
+                    onSetupLock = { nav.navigate(Tab.Vault.route) }
                 )
             }
-            composable(Tab.Vault.route) { Placeholder("Vault") }
+            composable(Tab.Vault.route) {
+                VaultScreen(vault, vm, onOpen = { index ->
+                    vault.openViewer(index)
+                    nav.navigate("vaultviewer")
+                })
+            }
+            composable("vaultviewer") { VaultViewerScreen(vault, onBack = { nav.popBackStack() }) }
             composable(Tab.Settings.route) { Placeholder("Settings") }
-            composable("viewer") {
+            composable(
+                "viewer",
+                popExitTransition = { androidx.compose.animation.ExitTransition.None }
+            ) {
                 ViewerRoute(
                     vm,
                     onBack = { nav.popBackStack() },

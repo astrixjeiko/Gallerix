@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +28,8 @@ fun AlbumDetailScreen(
     vm: MediaViewModel,
     albumId: Long,
     onBack: () -> Unit,
-    onOpen: (List<GalleryItem>, Int) -> Unit
+    onOpen: (List<GalleryItem>, Int) -> Unit,
+    onHide: () -> Unit = {}
 ) {
     val all by vm.items.collectAsStateWithLifecycle()
     val list = remember(all, albumId) { all.filter { it.bucketId == albumId } }
@@ -41,6 +43,10 @@ fun AlbumDetailScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onHide) {
+                Icon(Icons.Outlined.VisibilityOff, "Hide in Vault")
+            }
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
