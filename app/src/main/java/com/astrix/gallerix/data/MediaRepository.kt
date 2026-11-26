@@ -48,6 +48,7 @@ class MediaRepository(private val context: Context) {
             val dateCol = c.getColumnIndexOrThrow(FileColumns.DATE_ADDED)
             val bucketCol = c.getColumnIndexOrThrow(FileColumns.BUCKET_ID)
             val nameCol = c.getColumnIndexOrThrow(FileColumns.BUCKET_DISPLAY_NAME)
+            val pathCol = c.getColumnIndexOrThrow(FileColumns.RELATIVE_PATH)
 
             val out = ArrayList<GalleryItem>(c.count)
             while (c.moveToNext()) {
@@ -63,7 +64,8 @@ class MediaRepository(private val context: Context) {
                         isVideo = isVideo,
                         dateAdded = c.getLong(dateCol),
                         bucketId = c.getLong(bucketCol),
-                        bucketName = c.getString(nameCol) ?: "Unknown"
+                        bucketName = c.getString(nameCol) ?: "Unknown",
+                        relativePath = c.getString(pathCol) ?: ""
                     )
                 )
             }

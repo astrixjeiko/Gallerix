@@ -1,0 +1,76 @@
+package com.astrix.gallerix.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.IntentSender
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.text.format.Formatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+object FileOps {
+
+    /** The system shows a confirmation dialog for this request. */
+    fun deleteRequest(context: Context, uris: List<Uri>): IntentSender =
+        MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender
+
+    fun writeRequest(context: Context, uris: List<Uri>): IntentSender =
+        MediaStore.createWriteRequest(context.contentResolver, uris).intentSender
+
+    /** Call this only AFTER the user approved a writeRequest for this uri. */
+    suspend fun moveToFolder(context: Context, uri: Uri, relativePath: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            }
+            try {
+                context.contentResolver.update(uri, values, null, null) > 0
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+    fun describe(context: Context, uri: Uri): String {
+        val columns = arrayOf(
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.RELATIVE_PATH
+        )
+        context.contentResolver.query(uri, columns, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val size = Formatter.formatShortFileSize(context, c.getLong(1))
+                return "Name: ${c.getString(0)}\nSize: $size\n" +
+                        "Dimensions: ${c.getInt(2)} x ${c.getInt(3)}\n" +
+                        "Type: ${c.getString(4)}\nFolder: ${c.getString(5)}"
+            }
+        }
+        return "No details available"
+    }
+
+    /** Copies a file into a folder the user picked with the system folder picker. */
+    suspend fun copyToTree(context: Context, item: GalleryItem, tree: Uri): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val resolver = context.contentResolver
+                val name = resolver.query(item.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "gallerix_copy"
+                val parent = DocumentsContract.buildDocumentUriUsingTree(
+                    tree, DocumentsContract.getTreeDocumentId(tree)
+                )
+                val target = DocumentsContract.createDocument(resolver, parent, item.mime, name)
+                    ?: return@withContext false
+                resolver.openOutputStream(target)?.use { out ->
+                    resolver.openInputStream(item.uri)?.use { input -> input.copyTo(out) }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+}

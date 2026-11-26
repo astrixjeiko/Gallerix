@@ -1,6 +1,7 @@
 package com.astrix.gallerix
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -29,8 +31,10 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.albums.AlbumDetailScreen
 import com.astrix.gallerix.ui.albums.AlbumsScreen
 import com.astrix.gallerix.ui.components.PermissionGate
+import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
+import com.astrix.gallerix.ui.viewer.ViewerRoute
 import com.astrix.gallerix.ui.viewer.ViewerScreen
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
@@ -53,6 +57,7 @@ class MainActivity : ComponentActivity() {
 fun GallerixApp() {
     val nav = rememberNavController()
     val vm: MediaViewModel = viewModel()
+    val context = LocalContext.current
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     // The bottom bar only shows on the four main tabs, not in the viewer
@@ -117,7 +122,21 @@ fun GallerixApp() {
             }
             composable(Tab.Vault.route) { Placeholder("Vault") }
             composable(Tab.Settings.route) { Placeholder("Settings") }
-            composable("viewer") { ViewerScreen(vm, onBack = { nav.popBackStack() }) }
+            composable("viewer") {
+                ViewerRoute(
+                    vm,
+                    onBack = { nav.popBackStack() },
+                    onEdit = { item ->
+                        if (item.isVideo || item.isGif) {
+                            Toast.makeText(context, "Only photos can be edited", Toast.LENGTH_SHORT).show()
+                        } else {
+                            vm.openEditor(item)
+                            nav.navigate("editor")
+                        }
+                    }
+                )
+            }
+            composable("editor") { EditorScreen(vm, onClose = { nav.popBackStack() }) }
         }
     }
 }

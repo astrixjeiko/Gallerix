@@ -50,6 +50,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         viewerStart = index.coerceAtLeast(0)
     }
 
+    var editorItem: GalleryItem? = null
+        private set
+
+    fun openEditor(item: GalleryItem) {
+        editorItem = item
+    }
+
     fun refresh() {
         job?.cancel()
         job = viewModelScope.launch {

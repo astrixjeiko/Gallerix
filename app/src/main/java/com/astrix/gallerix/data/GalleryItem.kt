@@ -9,7 +9,8 @@ data class GalleryItem(
     val isVideo: Boolean,
     val dateAdded: Long,
     val bucketId: Long,
-    val bucketName: String
+    val bucketName: String,
+    val relativePath: String
 ) {
     val isGif: Boolean get() = mime == "image/gif"
 }
