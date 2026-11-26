@@ -33,7 +33,8 @@ import kotlinx.coroutines.withContext
 fun ViewerRoute(
     vm: MediaViewModel,
     onBack: () -> Unit,
-    onEdit: (GalleryItem) -> Unit
+    loopVideo: Boolean = true,
+    onEdit: (GalleryItem) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -92,7 +93,8 @@ fun ViewerRoute(
                 IntentSenderRequest.Builder(FileOps.deleteRequest(context, listOf(item.uri))).build()
             )
         },
-        onInfo = { infoItem = it }
+        onInfo = { infoItem = it },
+        loopVideo = loopVideo,
     )
 
     moveItem?.let { item ->

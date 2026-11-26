@@ -4,16 +4,13 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -21,21 +18,25 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.data.SettingsViewModel
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.albums.AlbumDetailRoute
 import com.astrix.gallerix.ui.albums.AlbumsScreen
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.editor.EditorScreen
+import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.recent.RecentScreen
+import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
 import com.astrix.gallerix.ui.vault.VaultScreen
 import com.astrix.gallerix.ui.vault.VaultViewerScreen
@@ -50,24 +51,35 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()          // must come before super.onCreate
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { GallerixTheme { GallerixApp() } }
+        setContent {
+            val settingsVm: SettingsViewModel = viewModel()
+            val settings by settingsVm.settings.collectAsStateWithLifecycle()
+            val forceDark = when (settings.theme) {
+                "dark" -> true
+                "light" -> false
+                else -> null   // follow the phone
+            }
+            GallerixTheme(forceDark) { GallerixApp(settingsVm) }
+        }
     }
 }
 
 @Composable
-fun GallerixApp() {
+fun GallerixApp(settingsVm: SettingsViewModel) {
     val nav = rememberNavController()
+    val context = LocalContext.current
     val vm: MediaViewModel = viewModel()
     val vault: VaultViewModel = viewModel()
+    val settings by settingsVm.settings.collectAsStateWithLifecycle()
+
     // The Vault locks itself whenever the app leaves the screen
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vault.relock() }
-    val context = LocalContext.current
+
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    // The bottom bar only shows on the four main tabs, not in the viewer
     val showBar = currentRoute == null || Tab.entries.any { it.route == currentRoute }
 
     Scaffold(
@@ -98,9 +110,10 @@ fun GallerixApp() {
             startDestination = Tab.Recent.route,
             modifier = Modifier.padding(padding)
         ) {
+            // ---- the four tabs ----
             composable(Tab.Recent.route) {
                 PermissionGate {
-                    RecentScreen(vm, onOpen = { item ->
+                    RecentScreen(vm, columns = settings.gridColumns, onOpen = { item ->
                         val list = vm.items.value
                         vm.openViewer(list, list.indexOfFirst { it.id == item.id })
                         nav.navigate("viewer")
@@ -112,6 +125,15 @@ fun GallerixApp() {
                     AlbumsScreen(vm, onOpenAlbum = { nav.navigate("album/${it.id}") })
                 }
             }
+            composable(Tab.Vault.route) {
+                VaultScreen(vault, vm, onOpen = { index ->
+                    vault.openViewer(index)
+                    nav.navigate("vaultviewer")
+                })
+            }
+            composable(Tab.Settings.route) { SettingsScreen(settingsVm, vault) }
+
+            // ---- other screens ----
             composable(
                 route = "album/{id}",
                 arguments = listOf(navArgument("id") { type = NavType.LongType })
@@ -129,21 +151,11 @@ fun GallerixApp() {
                     onSetupLock = { nav.navigate(Tab.Vault.route) }
                 )
             }
-            composable(Tab.Vault.route) {
-                VaultScreen(vault, vm, onOpen = { index ->
-                    vault.openViewer(index)
-                    nav.navigate("vaultviewer")
-                })
-            }
-            composable("vaultviewer") { VaultViewerScreen(vault, onBack = { nav.popBackStack() }) }
-            composable(Tab.Settings.route) { Placeholder("Settings") }
-            composable(
-                "viewer",
-                popExitTransition = { androidx.compose.animation.ExitTransition.None }
-            ) {
+            composable("viewer") {
                 ViewerRoute(
                     vm,
                     onBack = { nav.popBackStack() },
+                    loopVideo = settings.loopVideo,
                     onEdit = { item ->
                         if (item.isVideo || item.isGif) {
                             Toast.makeText(context, "Only photos can be edited", Toast.LENGTH_SHORT).show()
@@ -154,14 +166,16 @@ fun GallerixApp() {
                     }
                 )
             }
-            composable("editor") { EditorScreen(vm, onClose = { nav.popBackStack() }) }
+            composable("editor") {
+                EditorScreen(
+                    vm,
+                    onClose = { nav.popBackStack() },
+                    defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                        .getOrDefault(ImageFormat.JPEG),
+                    defaultQuality = settings.saveQuality
+                )
+            }
+            composable("vaultviewer") { VaultViewerScreen(vault, onBack = { nav.popBackStack() }) }
         }
-    }
-}
-
-@Composable
-fun Placeholder(title: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
     }
 }

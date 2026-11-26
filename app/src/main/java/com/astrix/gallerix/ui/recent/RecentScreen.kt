@@ -15,12 +15,12 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.Thumb
 
 @Composable
-fun RecentScreen(vm: MediaViewModel, onOpen: (GalleryItem) -> Unit = {}) {
+fun RecentScreen(vm: MediaViewModel, columns: Int = 4, onOpen: (GalleryItem) -> Unit = {}) {
     val entries by vm.entries.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(4),
+        columns = GridCells.Fixed(columns),
         contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),

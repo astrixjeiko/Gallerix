@@ -63,6 +63,7 @@ import kotlinx.coroutines.launch
 fun ViewerScreen(
     vm: MediaViewModel,
     onBack: () -> Unit,
+    loopVideo: Boolean = true,
     onEdit: (GalleryItem) -> Unit = {},
     onMove: (GalleryItem) -> Unit = {},
     onDelete: (GalleryItem) -> Unit = {},
@@ -85,6 +86,9 @@ fun ViewerScreen(
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { player?.release() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player?.pause() }
+    LaunchedEffect(loopVideo, player) {
+        player?.repeatMode = if (loopVideo) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+    }
 
     val settled = pagerState.settledPage
     val current = items[settled]

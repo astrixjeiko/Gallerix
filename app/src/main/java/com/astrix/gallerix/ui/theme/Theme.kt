@@ -55,8 +55,8 @@ val BrandGradient = Brush.linearGradient(
 )
 
 @Composable
-fun GallerixTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme() // follows the phone's setting automatically
+fun GallerixTheme(forceDark: Boolean? = null, content: @Composable () -> Unit) {
+    val dark = forceDark ?: isSystemInDarkTheme()   // null = follow the device
     MaterialTheme(
         colorScheme = if (dark) DarkColors else LightColors,
         shapes = GallerixShapes,

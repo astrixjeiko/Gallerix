@@ -44,7 +44,12 @@ import kotlin.math.roundToInt
 private enum class Tool { None, Tilt, Crop }
 
 @Composable
-fun EditorScreen(vm: MediaViewModel, onClose: () -> Unit) {
+fun EditorScreen(
+    vm: MediaViewModel,
+    onClose: () -> Unit,
+    defaultFormat: ImageFormat = ImageFormat.JPEG,
+    defaultQuality: Int = 92
+) {
     val item = vm.editorItem
     if (item == null) {
         LaunchedEffect(Unit) { onClose() }
@@ -184,6 +189,8 @@ fun EditorScreen(vm: MediaViewModel, onClose: () -> Unit) {
 
     if (showSave && current != null) {
         SaveDialog(
+            defaultFormat,
+            defaultQuality,
             onDismiss = { showSave = false },
             onSave = { format, quality ->
                 showSave = false
@@ -307,9 +314,14 @@ private fun CropOverlay(crop: Rect, onChange: (Rect) -> Unit) {
 }
 
 @Composable
-private fun SaveDialog(onDismiss: () -> Unit, onSave: (ImageFormat, Int) -> Unit) {
-    var format by remember { mutableStateOf(ImageFormat.JPEG) }
-    var quality by remember { mutableFloatStateOf(92f) }
+private fun SaveDialog(
+    defaultFormat: ImageFormat,
+    defaultQuality: Int,
+    onDismiss: () -> Unit,
+    onSave: (ImageFormat, Int) -> Unit
+) {
+    var format by remember { mutableStateOf(defaultFormat) }
+    var quality by remember { mutableFloatStateOf(defaultQuality.toFloat()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Save as new copy") },
