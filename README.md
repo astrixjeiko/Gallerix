@@ -1,8 +1,5 @@
 <div align="center">
 
-<!-- Replace with your logo: put gallerix_logo.png in a /docs folder -->
-<img src="docs/gallerix_logo.png" alt="Gallerix logo" width="120" />
-
 # Gallerix
 
 **A fast, modern, privacy-first gallery app for Android.**
@@ -15,15 +12,6 @@ Browse your photos and videos instantly, edit them, organize them, and lock priv
 ![License](https://img.shields.io/badge/license-add%20yours-lightgrey)
 
 </div>
-
----
-
-## Screenshots
-
-<!-- Add 3 to 4 screenshots (light and dark mode) in /docs and link them here -->
-| Recent | Albums | Viewer | Vault |
-|:--:|:--:|:--:|:--:|
-| ![Recent](docs/recent.png) | ![Albums](docs/albums.png) | ![Viewer](docs/viewer.png) | ![Vault](docs/vault.png) |
 
 ---
 
