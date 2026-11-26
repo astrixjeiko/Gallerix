@@ -23,7 +23,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.albums.AlbumDetailScreen
+import com.astrix.gallerix.ui.albums.AlbumsScreen
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
@@ -91,7 +95,26 @@ fun GallerixApp() {
                     })
                 }
             }
-            composable(Tab.Albums.route) { Placeholder("Albums") }
+            composable(Tab.Albums.route) {
+                PermissionGate {
+                    AlbumsScreen(vm, onOpenAlbum = { nav.navigate("album/${it.id}") })
+                }
+            }
+            composable(
+                route = "album/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.LongType })
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                AlbumDetailScreen(
+                    vm = vm,
+                    albumId = id,
+                    onBack = { nav.popBackStack() },
+                    onOpen = { list, index ->
+                        vm.openViewer(list, index)
+                        nav.navigate("viewer")
+                    }
+                )
+            }
             composable(Tab.Vault.route) { Placeholder("Vault") }
             composable(Tab.Settings.route) { Placeholder("Settings") }
             composable("viewer") { ViewerScreen(vm, onBack = { nav.popBackStack() }) }

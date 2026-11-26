@@ -34,6 +34,9 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val _entries = MutableStateFlow<List<GridEntry>>(emptyList())
     val entries: StateFlow<List<GridEntry>> = _entries
 
+    private val _albums = MutableStateFlow<List<Album>>(emptyList())
+    val albums: StateFlow<List<Album>> = _albums
+
     private var job: Job? = null
 
     // What the full-screen viewer is currently browsing
@@ -56,10 +59,18 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun publish(list: List<GalleryItem>) {
-        val grouped = withContext(Dispatchers.Default) { groupByDay(list) }
+        val (grouped, albumList) = withContext(Dispatchers.Default) {
+            groupByDay(list) to groupAlbums(list)
+        }
         _items.value = list
         _entries.value = grouped
+        _albums.value = albumList
     }
+
+    private fun groupAlbums(list: List<GalleryItem>): List<Album> =
+        list.groupBy { it.bucketId }
+            .map { (id, group) -> Album(id, group.first().bucketName, group.size, group.first()) }
+            .sortedByDescending { it.cover.dateAdded }
 
     private fun groupByDay(list: List<GalleryItem>): List<GridEntry> {
         val zone = ZoneId.systemDefault()
@@ -83,3 +94,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         return out
     }
 }
+
+data class Album(
+    val id: Long,
+    val name: String,
+    val count: Int,
+    val cover: GalleryItem   // the newest item, used as the album picture
+)
