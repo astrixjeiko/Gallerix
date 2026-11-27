@@ -63,6 +63,7 @@ fun ViewerRoute(
                     onBack()
                 }
             } else if (deleting) {
+                Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
                 vm.refresh()
                 onBack()
             }
@@ -90,7 +91,7 @@ fun ViewerRoute(
         onDelete = { item ->
             pendingDelete = true
             approval.launch(
-                IntentSenderRequest.Builder(FileOps.deleteRequest(context, listOf(item.uri))).build()
+                IntentSenderRequest.Builder(FileOps.trashRequest(context, listOf(item.uri), true)).build()
             )
         },
         onInfo = { infoItem = it },

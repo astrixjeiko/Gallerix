@@ -44,6 +44,9 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val _albums = MutableStateFlow<List<Album>>(emptyList())
     val albums: StateFlow<List<Album>> = _albums
 
+    private val _trash = MutableStateFlow<List<GalleryItem>>(emptyList())
+    val trash: StateFlow<List<GalleryItem>> = _trash
+
     // ---- Multi-select: the ids of the selected items ----
     private val _selected = MutableStateFlow<Set<Long>>(emptySet())
     val selected: StateFlow<Set<Long>> = _selected
@@ -126,6 +129,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 publish(repo.load())                  // then everything else
                 pruneSelection()
+                _trash.value = repo.load(trashed = true)
             } catch (_: SecurityException) {
                 // permission not granted yet: nothing to show
             }

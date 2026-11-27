@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 class MediaRepository(private val context: Context) {
 
     /** limit = null loads everything. A number loads only the newest N items. */
-    suspend fun load(limit: Int? = null): List<GalleryItem> = withContext(Dispatchers.IO) {
+    suspend fun load(limit: Int? = null, trashed: Boolean = false): List<GalleryItem> = withContext(Dispatchers.IO) {
         val collection = MediaStore.Files.getContentUri("external")
         val projection = arrayOf(
             FileColumns._ID,
@@ -40,6 +40,10 @@ class MediaRepository(private val context: Context) {
                 "${FileColumns.DATE_ADDED} DESC, ${FileColumns._ID} DESC"
             )
             if (limit != null) putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+            putInt(
+                MediaStore.QUERY_ARG_MATCH_TRASHED,
+                if (trashed) MediaStore.MATCH_ONLY else MediaStore.MATCH_EXCLUDE
+            )
         }
 
         context.contentResolver.query(collection, projection, query, null)?.use { c ->

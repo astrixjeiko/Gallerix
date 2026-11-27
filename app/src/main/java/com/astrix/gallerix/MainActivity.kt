@@ -38,6 +38,7 @@ import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
+import com.astrix.gallerix.ui.trash.TrashScreen
 import com.astrix.gallerix.ui.vault.VaultScreen
 import com.astrix.gallerix.ui.vault.VaultViewerScreen
 import com.astrix.gallerix.ui.viewer.ViewerRoute
@@ -120,6 +121,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         vault = vault,
                         columns = settings.gridColumns,
                         onColumnsChange = { settingsVm.setGrid(it) },
+                        onOpenTrash = { nav.navigate("trash") },
                         onSetupLock = {
                             nav.navigate(Tab.Vault.route) {
                                 popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -189,6 +191,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     defaultQuality = settings.saveQuality
                 )
             }
+            composable("trash") { TrashScreen(vm, onBack = { nav.popBackStack() }) }
             composable("vaultviewer") { VaultViewerScreen(vault, onBack = { nav.popBackStack() }) }
         }
     }

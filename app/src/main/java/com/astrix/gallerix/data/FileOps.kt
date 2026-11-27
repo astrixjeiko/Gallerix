@@ -21,6 +21,10 @@ object FileOps {
     fun writeRequest(context: Context, uris: List<Uri>): IntentSender =
         MediaStore.createWriteRequest(context.contentResolver, uris).intentSender
 
+    /** trash = true moves to Trash, trash = false restores. The system shows a confirmation dialog. */
+    fun trashRequest(context: Context, uris: List<Uri>, trash: Boolean): IntentSender =
+        MediaStore.createTrashRequest(context.contentResolver, uris, trash).intentSender
+
     /** Opens the Android share sheet for one or many photos/videos. */
     fun share(context: Context, items: List<GalleryItem>) {
         if (items.isEmpty()) return

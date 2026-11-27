@@ -79,7 +79,7 @@ fun BoxScope.SelectionOverlay(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            toast("Deleted")
+            toast("Moved to Trash")
             vm.clearSelection()
             vm.refresh()
         }
@@ -155,7 +155,7 @@ fun BoxScope.SelectionOverlay(
         if (batch.isEmpty()) return
         deleteLauncher.launch(
             IntentSenderRequest.Builder(
-                FileOps.deleteRequest(context, batch.map { it.uri })
+                FileOps.trashRequest(context, batch.map { it.uri }, true)
             ).build()
         )
     }
@@ -347,7 +347,7 @@ fun BoxScope.SelectionOverlay(
 }
 
 @Composable
-private fun ActionButton(
+internal fun ActionButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,
