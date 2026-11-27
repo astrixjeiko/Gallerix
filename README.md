@@ -8,7 +8,7 @@ Browse your photos and videos instantly, edit them, organize them, and lock priv
 
 ![Platform](https://img.shields.io/badge/platform-Android%2011%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
-![Version](https://img.shields.io/badge/version-1.0.0-9E47FF)
+![Version](https://img.shields.io/badge/version-1.1.0-9E47FF)
 ![License](https://img.shields.io/badge/license-add%20yours-lightgrey)
 
 </div>
@@ -22,7 +22,7 @@ Browse your photos and videos instantly, edit them, organize them, and lock priv
 - Small 256 px thumbnails, a lazy grid with stable keys, and all file work done off the main thread.
 - One shared video player, released properly when you leave the viewer.
 - Ships with R8 shrinking and a Baseline Profile for quicker cold starts.
-- The library refreshes by itself when you take a new photo.
+- The library refreshes by itself when you take a new photo, without jumping your scroll position.
 
 ### Browse
 - Four tabs: **Recent**, **Albums**, **Vault**, **Settings**.
@@ -35,20 +35,28 @@ Browse your photos and videos instantly, edit them, organize them, and lock priv
 - Pinch-to-zoom and double-tap zoom.
 - Swipe down to close, with a slide-away animation.
 - Videos and GIFs loop (can be turned off in Settings).
-- Share, edit, move, delete and view file details from the bottom bar.
+- Share, edit, move, delete (to the Trash) and view file details from the bottom bar.
 
 ### Edit
 - Crop (free, 1:1, 4:3, 3:4, 16:9), rotate 90°, mirror, flip, and tilt/straighten.
 - Undo.
 - Saves as a **new copy** (your original is never changed) in **JPG, PNG or WEBP**, with quality control.
 
-### Organize
+### Select and organize
+- **Long-press** a photo or video to start selecting, then tap to add or remove items. Works in Recent and inside albums, with **Select all**.
+- Act on the whole selection at once: **Share**, **Move**, **Delete** (to the Trash) or **Hide in Vault**.
 - Move files between media folders, or create a new folder.
-- Copy any file to a folder of your choice with the system folder picker.
-- Delete with Android's own confirmation.
+- Copy files to a folder of your choice with the system folder picker.
+- Pinch to change columns still works while you are selecting.
+
+### Trash
+- Deleted photos and videos go to the Trash first, so a mistake is not permanent.
+- **Restore** them to where they were, **delete them forever**, or **empty** the whole Trash.
+- Android removes items from the Trash automatically after about 30 days.
+- Open the Trash from the trash icon at the top of Recent.
 
 ### Vault
-- Hide a whole album: its files are **encrypted** and removed from the gallery and from other apps.
+- Hide selected items or a whole album: the files are **encrypted** and removed from the gallery and from other apps. The originals are deleted permanently, not sent to the Trash.
 - Unlock with your **phone lock** (fingerprint, face, PIN, pattern or password) or a separate **Gallerix PIN**.
 - The vault locks itself whenever the app leaves the screen.
 - Screenshots and the recent-apps preview are blocked on Vault screens.
@@ -119,6 +127,7 @@ com.astrix.gallerix
   data        MediaStore access, view models, vault storage, file operations, settings
   ui
     recent    albums    viewer    editor    vault    settings
+    selection    trash
     components    theme
 ```
 
@@ -128,17 +137,21 @@ com.astrix.gallerix
 
 - Videos and GIFs cannot be edited.
 - Converting to HEIC or AVIF is not supported (Android cannot encode them natively). JPG, PNG and WEBP work.
-- Moving or deleting files always shows an Android confirmation dialog. This is required by the system.
-- Images can only be moved into `Pictures` or `DCIM`, and videos into `Movies` or `DCIM`. Use Copy for other places.
+- Moving, trashing or deleting files always shows an Android confirmation dialog. This is required by the system.
+- Images can only be moved into `Pictures` or `DCIM`, and videos into `Movies` or `DCIM`. A selection that mixes photos and videos can only be moved into `DCIM`. Use Copy for other places.
+- The Trash is Android's system trash, shared with other apps that use it. Some manufacturer gallery apps may keep a separate recycle bin of their own.
+- Hide in Vault deletes the originals permanently. They do not pass through the Trash.
+- Sharing a very large selection (thousands of items at once) can fail because of an Android size limit.
+- You cannot drag across the grid to select a range yet.
 - Vault photos do not support pinch-to-zoom yet.
-- Multi-select (batch actions) is not included yet.
 
 ## Roadmap
 
-- [ ] Multi-select with batch move, delete, hide and share
+- [x] Multi-select with batch move, delete, hide and share
+- [x] Trash / recycle bin
 - [ ] Pinch-to-zoom for Vault photos
-- [ ] Trash / recycle bin
 - [ ] Search and favorites
+- [ ] Drag to select a range
 - [ ] Streaming decryption for Vault videos
 - [ ] Custom pattern lock for the Vault
 - [ ] Smooth animated column resizing
