@@ -1,0 +1,1170 @@
+﻿
+===== FILE: app\src\main\java\com\astrix\gallerix\data\FileOps.kt =====
+
+package com.astrix.gallerix.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.IntentSender
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.text.format.Formatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+object FileOps {
+
+    /** The system shows a confirmation dialog for this request. */
+    fun deleteRequest(context: Context, uris: List<Uri>): IntentSender =
+        MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender
+
+    fun writeRequest(context: Context, uris: List<Uri>): IntentSender =
+        MediaStore.createWriteRequest(context.contentResolver, uris).intentSender
+
+    /** Call this only AFTER the user approved a writeRequest for this uri. */
+    suspend fun moveToFolder(context: Context, uri: Uri, relativePath: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+            }
+            try {
+                context.contentResolver.update(uri, values, null, null) > 0
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+    fun describe(context: Context, uri: Uri): String {
+        val columns = arrayOf(
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.MIME_TYPE,
+            MediaStore.MediaColumns.RELATIVE_PATH
+        )
+        context.contentResolver.query(uri, columns, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val size = Formatter.formatShortFileSize(context, c.getLong(1))
+                return "Name: ${c.getString(0)}\nSize: $size\n" +
+                        "Dimensions: ${c.getInt(2)} x ${c.getInt(3)}\n" +
+                        "Type: ${c.getString(4)}\nFolder: ${c.getString(5)}"
+            }
+        }
+        return "No details available"
+    }
+
+    /** Copies a file into a folder the user picked with the system folder picker. */
+    suspend fun copyToTree(context: Context, item: GalleryItem, tree: Uri): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val resolver = context.contentResolver
+                val name = resolver.query(item.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "gallerix_copy"
+                val parent = DocumentsContract.buildDocumentUriUsingTree(
+                    tree, DocumentsContract.getTreeDocumentId(tree)
+                )
+                val target = DocumentsContract.createDocument(resolver, parent, item.mime, name)
+                    ?: return@withContext false
+                resolver.openOutputStream(target)?.use { out ->
+                    resolver.openInputStream(item.uri)?.use { input -> input.copyTo(out) }
+                }
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\data\GalleryItem.kt =====
+
+package com.astrix.gallerix.data
+
+import android.net.Uri
+
+data class GalleryItem(
+    val id: Long,
+    val uri: Uri,
+    val mime: String,
+    val isVideo: Boolean,
+    val dateAdded: Long,
+    val bucketId: Long,
+    val bucketName: String,
+    val relativePath: String
+) {
+    val isGif: Boolean get() = mime == "image/gif"
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\data\MediaRepository.kt =====
+
+package com.astrix.gallerix.data
+
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.Context
+import android.os.Bundle
+import android.provider.MediaStore
+import android.provider.MediaStore.Files.FileColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+class MediaRepository(private val context: Context) {
+
+    /** limit = null loads everything. A number loads only the newest N items. */
+    suspend fun load(limit: Int? = null): List<GalleryItem> = withContext(Dispatchers.IO) {
+        val collection = MediaStore.Files.getContentUri("external")
+        val projection = arrayOf(
+            FileColumns._ID,
+            FileColumns.MEDIA_TYPE,
+            FileColumns.MIME_TYPE,
+            FileColumns.DATE_ADDED,
+            FileColumns.BUCKET_ID,
+            FileColumns.BUCKET_DISPLAY_NAME,
+            FileColumns.RELATIVE_PATH
+        )
+        val query = Bundle().apply {
+            putString(
+                ContentResolver.QUERY_ARG_SQL_SELECTION,
+                "${FileColumns.MEDIA_TYPE} IN (?, ?)"
+            )
+            putStringArray(
+                ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                arrayOf(
+                    FileColumns.MEDIA_TYPE_IMAGE.toString(),
+                    FileColumns.MEDIA_TYPE_VIDEO.toString()
+                )
+            )
+            putString(
+                ContentResolver.QUERY_ARG_SQL_SORT_ORDER,
+                "${FileColumns.DATE_ADDED} DESC, ${FileColumns._ID} DESC"
+            )
+            if (limit != null) putInt(ContentResolver.QUERY_ARG_LIMIT, limit)
+        }
+
+        context.contentResolver.query(collection, projection, query, null)?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(FileColumns._ID)
+            val typeCol = c.getColumnIndexOrThrow(FileColumns.MEDIA_TYPE)
+            val mimeCol = c.getColumnIndexOrThrow(FileColumns.MIME_TYPE)
+            val dateCol = c.getColumnIndexOrThrow(FileColumns.DATE_ADDED)
+            val bucketCol = c.getColumnIndexOrThrow(FileColumns.BUCKET_ID)
+            val nameCol = c.getColumnIndexOrThrow(FileColumns.BUCKET_DISPLAY_NAME)
+            val pathCol = c.getColumnIndexOrThrow(FileColumns.RELATIVE_PATH)
+
+            val out = ArrayList<GalleryItem>(c.count)
+            while (c.moveToNext()) {
+                val id = c.getLong(idCol)
+                val isVideo = c.getInt(typeCol) == FileColumns.MEDIA_TYPE_VIDEO
+                val base = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                out.add(
+                    GalleryItem(
+                        id = id,
+                        uri = ContentUris.withAppendedId(base, id),
+                        mime = c.getString(mimeCol) ?: "",
+                        isVideo = isVideo,
+                        dateAdded = c.getLong(dateCol),
+                        bucketId = c.getLong(bucketCol),
+                        bucketName = c.getString(nameCol) ?: "Unknown",
+                        relativePath = c.getString(pathCol) ?: ""
+                    )
+                )
+            }
+            out as List<GalleryItem>
+        } ?: emptyList()
+    }
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\data\MediaViewModel.kt =====
+
+package com.astrix.gallerix.data
+
+import android.app.Application
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** One cell in the Recent grid: either a date header or a photo/video. */
+sealed interface GridEntry {
+    val key: String
+    data class Header(val label: String) : GridEntry {
+        override val key: String get() = "h_$label"
+    }
+    data class Media(val item: GalleryItem) : GridEntry {
+        override val key: String get() = "m_${item.id}"
+    }
+}
+
+class MediaViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = MediaRepository(app)
+
+    private val _items = MutableStateFlow<List<GalleryItem>>(emptyList())
+    val items: StateFlow<List<GalleryItem>> = _items
+
+    private val _entries = MutableStateFlow<List<GridEntry>>(emptyList())
+    val entries: StateFlow<List<GridEntry>> = _entries
+
+    private val _albums = MutableStateFlow<List<Album>>(emptyList())
+    val albums: StateFlow<List<Album>> = _albums
+
+    private var job: Job? = null
+
+    private var debounce: Job? = null
+
+    // Android tells us when the photo database changes
+    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            debounce?.cancel()
+            debounce = viewModelScope.launch {
+                delay(500.milliseconds)      // wait for a burst of changes to finish
+                refresh()
+            }
+        }
+    }
+
+    init {
+        val resolver = app.contentResolver
+        resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
+        resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer)
+    }
+
+    override fun onCleared() {
+        getApplication<Application>().contentResolver.unregisterContentObserver(observer)
+    }
+
+    // What the full-screen viewer is currently browsing
+    var viewerItems: List<GalleryItem> = emptyList()
+        private set
+    var viewerStart: Int = 0
+        private set
+
+    fun openViewer(list: List<GalleryItem>, index: Int) {
+        viewerItems = list
+        viewerStart = index.coerceAtLeast(0)
+    }
+
+    var editorItem: GalleryItem? = null
+        private set
+
+    fun openEditor(item: GalleryItem) {
+        editorItem = item
+    }
+
+    fun refresh() {
+        job?.cancel()
+        job = viewModelScope.launch {
+            try {
+                publish(repo.load(limit = 300))   // newest first: the first screen appears almost instantly
+                publish(repo.load())              // then everything else
+            } catch (_: SecurityException) {
+                // permission not granted yet: nothing to show
+            }
+        }
+    }
+
+    private suspend fun publish(list: List<GalleryItem>) {
+        val (grouped, albumList) = withContext(Dispatchers.Default) {
+            groupByDay(list) to groupAlbums(list)
+        }
+        _items.value = list
+        _entries.value = grouped
+        _albums.value = albumList
+    }
+
+    private fun groupAlbums(list: List<GalleryItem>): List<Album> =
+        list.groupBy { it.bucketId }
+            .map { (id, group) -> Album(id, group.first().bucketName, group.size, group.first()) }
+            .sortedByDescending { it.cover.dateAdded }
+
+    private fun groupByDay(list: List<GalleryItem>): List<GridEntry> {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val format = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
+        val out = ArrayList<GridEntry>(list.size + 64)
+        var lastDay: LocalDate? = null
+        for (item in list) {
+            val day = Instant.ofEpochSecond(item.dateAdded).atZone(zone).toLocalDate()
+            if (day != lastDay) {
+                val label = when (day) {
+                    today -> "Today"
+                    today.minusDays(1) -> "Yesterday"
+                    else -> day.format(format)
+                }
+                out.add(GridEntry.Header(label))
+                lastDay = day
+            }
+            out.add(GridEntry.Media(item))
+        }
+        return out
+    }
+}
+
+data class Album(
+    val id: Long,
+    val name: String,
+    val count: Int,
+    val cover: GalleryItem   // the newest item, used as the album picture
+)
+
+===== FILE: app\src\main\java\com\astrix\gallerix\data\VaultViewModel.kt =====
+
+package com.astrix.gallerix.data
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+class VaultViewModel(app: Application) : AndroidViewModel(app) {
+    val store = VaultStore(app)
+    val lock = VaultLock(app)
+    private val mutex = Mutex()
+
+    private val _unlocked = MutableStateFlow(false)
+    val unlocked: StateFlow<Boolean> = _unlocked
+
+    private val _items = MutableStateFlow<List<VaultItem>>(emptyList())
+    val items: StateFlow<List<VaultItem>> = _items
+
+    // What the vault viewer is showing
+    var viewerStart: Int = 0
+        private set
+    fun openViewer(index: Int) { viewerStart = index }
+
+    fun unlock() {
+        _unlocked.value = true
+        reload()
+    }
+
+    /** Forget everything that was decrypted and require the lock again. */
+    fun relock() {
+        _unlocked.value = false
+        _items.value = emptyList()
+        store.clearCaches()
+    }
+
+    fun reload() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _items.value = store.loadIndex().sortedByDescending { it.addedAt }
+        }
+    }
+
+    /** Encrypts the items. Returns those that were safely copied, so the caller can delete the originals. */
+    suspend fun hide(items: List<GalleryItem>, onProgress: (Int) -> Unit): List<GalleryItem> =
+        withContext(Dispatchers.IO) { mutex.withLock { store.addAll(items, onProgress) } }
+
+    fun unhide(items: List<VaultItem>, onDone: (Int) -> Unit) {
+        viewModelScope.launch {
+            val count = withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    val restored = items.filter { store.restore(it) }
+                    store.remove(restored.map { it.id })
+                    restored.size
+                }
+            }
+            reload()
+            onDone(count)
+        }
+    }
+
+    fun deleteForever(items: List<VaultItem>) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { mutex.withLock { store.remove(items.map { it.id }) } }
+            reload()
+        }
+    }
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\ui\albums\AlbumDetailRoute.kt =====
+
+package com.astrix.gallerix.ui.albums
+
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.data.FileOps
+import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.data.VaultViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun AlbumDetailRoute(
+    vm: MediaViewModel,
+    vault: VaultViewModel,
+    albumId: Long,
+    onBack: () -> Unit,
+    onOpen: (List<GalleryItem>, Int) -> Unit,
+    onSetupLock: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val all by vm.items.collectAsStateWithLifecycle()
+    val albumItems = remember(all, albumId) { all.filter { it.bucketId == albumId } }
+
+    var showConfirm by remember { mutableStateOf(false) }
+    var showSetup by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Int?>(null) }
+    var idsBefore by remember { mutableStateOf(emptySet<String>()) }
+
+    // Android asks the user to approve deleting the originals
+    val deleteApproval = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            Toast.makeText(context, "Hidden in your Vault", Toast.LENGTH_SHORT).show()
+            vm.refresh()
+            onBack()
+        } else {
+            // The user said no: remove the vault copies so nothing is duplicated
+            scope.launch {
+                val added = withContext(Dispatchers.IO) {
+                    vault.store.loadIndex().filter { it.id !in idsBefore }
+                }
+                vault.deleteForever(added)
+                Toast.makeText(context, "Cancelled. Nothing was hidden.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun startHide() {
+        scope.launch {
+            progress = 0
+            idsBefore = withContext(Dispatchers.IO) { vault.store.loadIndex().map { it.id }.toSet() }
+            val done = vault.hide(albumItems) { progress = it }
+            progress = null
+            if (done.isEmpty()) {
+                Toast.makeText(context, "Could not hide these files", Toast.LENGTH_SHORT).show()
+            } else {
+                // Delete the originals ONLY for files that were safely encrypted
+                deleteApproval.launch(
+                    IntentSenderRequest.Builder(
+                        FileOps.deleteRequest(context, done.map { it.uri })
+                    ).build()
+                )
+            }
+        }
+    }
+
+    AlbumDetailScreen(
+        vm = vm,
+        albumId = albumId,
+        onBack = onBack,
+        onOpen = onOpen,
+        onHide = { if (vault.lock.mode == null) showSetup = true else showConfirm = true }
+    )
+
+    if (showSetup) {
+        AlertDialog(
+            onDismissRequest = { showSetup = false },
+            title = { Text("Set up your Vault lock first") },
+            text = { Text("Open the Vault tab once to choose how it unlocks, then come back and hide this folder.") },
+            confirmButton = { Button(onClick = { showSetup = false; onSetupLock() }) { Text("Open Vault") } },
+            dismissButton = { TextButton(onClick = { showSetup = false }) { Text("Not now") } }
+        )
+    }
+    if (showConfirm) {
+        AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text("Hide ${albumItems.size} item(s)?") },
+            text = {
+                Text(
+                    "They will be encrypted and removed from your gallery and other apps. " +
+                            "Uninstalling Gallerix deletes them forever."
+                )
+            },
+            confirmButton = { Button(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },
+            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("Cancel") } }
+        )
+    }
+    progress?.let { done ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Hiding...") },
+            text = {
+                Column {
+                    LinearProgressIndicator(
+                        progress = { done.toFloat() / albumItems.size.coerceAtLeast(1) }
+                    )
+                    Text("$done / ${albumItems.size}")
+                }
+            },
+            confirmButton = {}
+        )
+    }
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\ui\albums\AlbumDetailScreen.kt =====
+
+package com.astrix.gallerix.ui.albums
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.Thumb
+
+@Composable
+fun AlbumDetailScreen(
+    vm: MediaViewModel,
+    albumId: Long,
+    onBack: () -> Unit,
+    onOpen: (List<GalleryItem>, Int) -> Unit,
+    onHide: () -> Unit = {}
+) {
+    val all by vm.items.collectAsStateWithLifecycle()
+    val list = remember(all, albumId) { all.filter { it.bucketId == albumId } }
+    val name = list.firstOrNull()?.bucketName ?: "Album"
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            Text(
+                name,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onHide) {
+                Icon(Icons.Outlined.VisibilityOff, "Hide in Vault")
+            }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            contentPadding = PaddingValues(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            itemsIndexed(list, key = { _, item -> item.id }) { index, item ->
+                Thumb(item, onOpen = { onOpen(list, index) })
+            }
+        }
+    }
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\ui\components\MediaThumb.kt =====
+
+package com.astrix.gallerix.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import coil3.decode.BitmapFactoryDecoder
+import coil3.request.ImageRequest
+import com.astrix.gallerix.data.GalleryItem
+
+@Composable
+fun Thumb(item: GalleryItem, onOpen: (GalleryItem) -> Unit) {
+    val context = LocalContext.current
+    // Small 256 px version only. GIFs are decoded as a still frame here,
+    // so dozens of animated GIFs do not slow the grid down.
+    val request = remember(item.uri) {
+        ImageRequest.Builder(context)
+            .data(item.uri)
+            .size(256)
+            .apply { if (item.isGif) decoderFactory(BitmapFactoryDecoder.Factory()) }
+            .build()
+    }
+    Box(
+        Modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { onOpen(item) }
+    ) {
+        AsyncImage(
+            model = request,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (item.isVideo) {
+            Icon(
+                Icons.Filled.PlayCircle, contentDescription = "Video",
+                tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(20.dp)
+            )
+        } else if (item.isGif) {
+            Text(
+                "GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.BottomStart).padding(4.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            )
+        }
+    }
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\ui\components\PinchColumns.kt =====
+
+package com.astrix.gallerix.ui.components
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+
+@Composable
+fun Modifier.pinchToChangeColumns(
+    columns: Int,
+    min: Int = 2,
+    max: Int = 6,
+    zoomInThreshold: Float = 1.5f,
+    zoomOutThreshold: Float = 0.65f,
+    maxStepsPerPinch: Int = 1,
+    onChange: (Int) -> Unit
+): Modifier {
+    val current by rememberUpdatedState(columns)
+    val callback by rememberUpdatedState(onChange)
+    return this.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            var scale = 1f
+            var steps = 0
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.size > 1) {
+                    scale *= event.calculateZoom()
+                    if (steps < maxStepsPerPinch) {
+                        if (scale > zoomInThreshold) {
+                            val next = (current - 1).coerceIn(min, max)
+                            if (next != current) callback(next)
+                            steps++
+                            scale = 1f
+                        } else if (scale < zoomOutThreshold) {
+                            val next = (current + 1).coerceIn(min, max)
+                            if (next != current) callback(next)
+                            steps++
+                            scale = 1f
+                        }
+                    }
+                    event.changes.forEach { it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\ui\recent\RecentScreen.kt =====
+
+package com.astrix.gallerix.ui.recent
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.data.GridEntry
+import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.pinchToChangeColumns
+import com.astrix.gallerix.ui.components.Thumb
+
+@Composable
+fun RecentScreen(
+    vm: MediaViewModel,
+    columns: Int = 4,
+    onColumnsChange: (Int) -> Unit = {},
+    onOpen: (GalleryItem) -> Unit = {}
+) {
+    val entries by vm.entries.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.refresh() }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(columns),
+        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .pinchToChangeColumns(columns, onChange = onColumnsChange)
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "title") {
+            Text(
+                "Recent",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(16.dp)
+            )
+        }
+        items(
+            items = entries,
+            key = { it.key },
+            span = { e ->
+                if (e is GridEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1)
+            },
+            contentType = { if (it is GridEntry.Header) 0 else 1 }
+        ) { entry ->
+            when (entry) {
+                is GridEntry.Header -> Text(
+                    entry.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 6.dp)
+                )
+                is GridEntry.Media -> Thumb(entry.item, onOpen)
+            }
+        }
+    }
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\ui\viewer\ViewerRoute.kt =====
+
+package com.astrix.gallerix.ui.viewer
+
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.data.FileOps
+import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.data.MediaViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun ViewerRoute(
+    vm: MediaViewModel,
+    onBack: () -> Unit,
+    loopVideo: Boolean = true,
+    onEdit: (GalleryItem) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val allItems by vm.items.collectAsStateWithLifecycle()
+
+    var moveItem by remember { mutableStateOf<GalleryItem?>(null) }
+    var infoItem by remember { mutableStateOf<GalleryItem?>(null) }
+    var copyItem by remember { mutableStateOf<GalleryItem?>(null) }
+    var pendingMove by remember { mutableStateOf<Pair<GalleryItem, String>?>(null) }
+    var pendingDelete by remember { mutableStateOf(false) }
+
+    // Runs when the user answers the system's "Allow?" dialog
+    val approval = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val move = pendingMove
+        val deleting = pendingDelete
+        pendingMove = null
+        pendingDelete = false
+        if (result.resultCode == Activity.RESULT_OK) {
+            if (move != null) {
+                scope.launch {
+                    val ok = FileOps.moveToFolder(context, move.first.uri, move.second)
+                    Toast.makeText(context, if (ok) "Moved" else "Could not move", Toast.LENGTH_SHORT).show()
+                    vm.refresh()
+                    onBack()
+                }
+            } else if (deleting) {
+                vm.refresh()
+                onBack()
+            }
+        }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { tree ->
+        val item = copyItem
+        copyItem = null
+        if (tree != null && item != null) {
+            scope.launch {
+                val ok = FileOps.copyToTree(context, item, tree)
+                Toast.makeText(context, if (ok) "Copied" else "Could not copy", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    ViewerScreen(
+        vm = vm,
+        onBack = onBack,
+        onEdit = onEdit,
+        onMove = { moveItem = it },
+        onDelete = { item ->
+            pendingDelete = true
+            approval.launch(
+                IntentSenderRequest.Builder(FileOps.deleteRequest(context, listOf(item.uri))).build()
+            )
+        },
+        onInfo = { infoItem = it },
+        loopVideo = loopVideo,
+    )
+
+    moveItem?.let { item ->
+        // Only folders that Android allows for this kind of file
+        val roots = if (item.isVideo) listOf("Movies/", "DCIM/") else listOf("Pictures/", "DCIM/")
+        val folders = remember(allItems, item) {
+            allItems.map { it.relativePath }.distinct()
+                .filter { p -> roots.any { p.startsWith(it) } && p != item.relativePath }
+                .sorted()
+        }
+        MoveDialog(
+            root = roots.first().trimEnd('/'),
+            folders = folders,
+            onPick = { path ->
+                moveItem = null
+                pendingMove = item to path
+                approval.launch(
+                    IntentSenderRequest.Builder(FileOps.writeRequest(context, listOf(item.uri))).build()
+                )
+            },
+            onCopyElsewhere = {
+                moveItem = null
+                copyItem = item
+                folderPicker.launch(null)
+            },
+            onDismiss = { moveItem = null }
+        )
+    }
+
+    infoItem?.let { item -> InfoDialog(item) { infoItem = null } }
+}
+
+@Composable
+private fun MoveDialog(
+    root: String,
+    folders: List<String>,
+    onPick: (String) -> Unit,
+    onCopyElsewhere: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move to") },
+        text = {
+            Column {
+                LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                    items(folders) { path ->
+                        Text(
+                            path.trimEnd('/'),
+                            modifier = Modifier.fillMaxWidth().clickable { onPick(path) }.padding(vertical = 12.dp)
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("New folder name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                )
+                TextButton(onClick = onCopyElsewhere) { Text("Copy to any other folder...") }
+            }
+        },
+        confirmButton = {
+            val clean = newName.trim().replace("/", "")
+            Button(enabled = clean.isNotEmpty(), onClick = { onPick("$root/$clean/") }) {
+                Text("Create and move")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun InfoDialog(item: GalleryItem, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val info by produceState("Loading...", item.uri) {
+        value = withContext(Dispatchers.IO) { FileOps.describe(context, item.uri) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Details") },
+        text = { Text(info) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+===== FILE: app\src\main\java\com\astrix\gallerix\MainActivity.kt =====
+
+package com.astrix.gallerix
+
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.data.SettingsViewModel
+import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.albums.AlbumDetailRoute
+import com.astrix.gallerix.ui.albums.AlbumsScreen
+import com.astrix.gallerix.ui.components.PermissionGate
+import com.astrix.gallerix.ui.editor.EditorScreen
+import com.astrix.gallerix.ui.editor.ImageFormat
+import com.astrix.gallerix.ui.recent.RecentScreen
+import com.astrix.gallerix.ui.settings.SettingsScreen
+import com.astrix.gallerix.ui.theme.GallerixTheme
+import com.astrix.gallerix.ui.vault.VaultScreen
+import com.astrix.gallerix.ui.vault.VaultViewerScreen
+import com.astrix.gallerix.ui.viewer.ViewerRoute
+
+enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    Recent("recent", "Recent", Icons.Outlined.Schedule),
+    Albums("albums", "Albums", Icons.Outlined.PhotoLibrary),
+    Vault("vault", "Vault", Icons.Outlined.Lock),
+    Settings("settings", "Settings", Icons.Outlined.Settings)
+}
+
+class MainActivity : FragmentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val settingsVm: SettingsViewModel = viewModel()
+            val settings by settingsVm.settings.collectAsStateWithLifecycle()
+            val forceDark = when (settings.theme) {
+                "dark" -> true
+                "light" -> false
+                else -> null   // follow the phone
+            }
+            GallerixTheme(forceDark) { GallerixApp(settingsVm) }
+        }
+    }
+}
+
+@Composable
+fun GallerixApp(settingsVm: SettingsViewModel) {
+    val nav = rememberNavController()
+    val context = LocalContext.current
+    val vm: MediaViewModel = viewModel()
+    val vault: VaultViewModel = viewModel()
+    val settings by settingsVm.settings.collectAsStateWithLifecycle()
+
+    // The Vault locks itself whenever the app leaves the screen
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vault.relock() }
+
+    val backStack by nav.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+    val showBar = currentRoute == null || Tab.entries.any { it.route == currentRoute }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            if (showBar) {
+                NavigationBar {
+                    Tab.entries.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentRoute == tab.route,
+                            onClick = {
+                                nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        NavHost(
+            navController = nav,
+            startDestination = Tab.Recent.route,
+            modifier = Modifier.padding(padding)
+        ) {
+            // ---- the four tabs ----
+            composable(Tab.Recent.route) {
+                PermissionGate {
+                    RecentScreen(
+                        vm,
+                        columns = settings.gridColumns,
+                        onColumnsChange = { settingsVm.setGrid(it) },
+                        onOpen = { item ->
+                        val list = vm.items.value
+                        vm.openViewer(list, list.indexOfFirst { it.id == item.id })
+                        nav.navigate("viewer")
+                    })
+                }
+            }
+            composable(Tab.Albums.route) {
+                PermissionGate {
+                    AlbumsScreen(vm, onOpenAlbum = { nav.navigate("album/${it.id}") })
+                }
+            }
+            composable(Tab.Vault.route) {
+                VaultScreen(vault, vm, onOpen = { index ->
+                    vault.openViewer(index)
+                    nav.navigate("vaultviewer")
+                })
+            }
+            composable(Tab.Settings.route) { SettingsScreen(settingsVm, vault) }
+
+            // ---- other screens ----
+            composable(
+                route = "album/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.LongType })
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: 0L
+                AlbumDetailRoute(
+                    vm = vm,
+                    vault = vault,
+                    albumId = id,
+                    onBack = { nav.popBackStack() },
+                    onOpen = { list, index ->
+                        vm.openViewer(list, index)
+                        nav.navigate("viewer")
+                    },
+                    onSetupLock = { nav.navigate(Tab.Vault.route) }
+                )
+            }
+            composable("viewer") {
+                ViewerRoute(
+                    vm,
+                    onBack = { nav.popBackStack() },
+                    loopVideo = settings.loopVideo,
+                    onEdit = { item ->
+                        if (item.isVideo || item.isGif) {
+                            Toast.makeText(context, "Only photos can be edited", Toast.LENGTH_SHORT).show()
+                        } else {
+                            vm.openEditor(item)
+                            nav.navigate("editor")
+                        }
+                    }
+                )
+            }
+            composable("editor") {
+                EditorScreen(
+                    vm,
+                    onClose = { nav.popBackStack() },
+                    defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                        .getOrDefault(ImageFormat.JPEG),
+                    defaultQuality = settings.saveQuality
+                )
+            }
+            composable("vaultviewer") { VaultViewerScreen(vault, onBack = { nav.popBackStack() }) }
+        }
+    }
+}

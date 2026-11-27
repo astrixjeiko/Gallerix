@@ -5,19 +5,23 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.selection.SelectionOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,13 +84,21 @@ fun AlbumDetailRoute(
         }
     }
 
-    AlbumDetailScreen(
-        vm = vm,
-        albumId = albumId,
-        onBack = onBack,
-        onOpen = onOpen,
-        onHide = { if (vault.lock.mode == null) showSetup = true else showConfirm = true }
-    )
+    Box(Modifier.fillMaxSize()) {
+        AlbumDetailScreen(
+            vm = vm,
+            albumId = albumId,
+            onBack = onBack,
+            onOpen = onOpen,
+            onHide = { if (vault.lock.mode == null) showSetup = true else showConfirm = true }
+        )
+        SelectionOverlay(
+            vm = vm,
+            vault = vault,
+            scopeItems = { albumItems },
+            onSetupLock = onSetupLock
+        )
+    }
 
     if (showSetup) {
         AlertDialog(

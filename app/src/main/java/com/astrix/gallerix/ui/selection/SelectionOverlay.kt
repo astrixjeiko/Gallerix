@@ -1,0 +1,366 @@
+package com.astrix.gallerix.ui.selection
+
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.data.FileOps
+import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.viewer.MoveDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Put this inside a Box, after the grid. It draws nothing until something is selected.
+ * scopeItems = what "Select all" should select on this screen.
+ */
+@Composable
+fun BoxScope.SelectionOverlay(
+    vm: MediaViewModel,
+    vault: VaultViewModel,
+    scopeItems: () -> List<GalleryItem>,
+    onSetupLock: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    val selecting = selected.isNotEmpty()
+
+    // Snapshots taken when an action starts, so later changes can't affect it
+    var moveBatch by remember { mutableStateOf<List<GalleryItem>?>(null) }
+    var pendingMove by remember { mutableStateOf<Pair<List<GalleryItem>, String>?>(null) }
+    var copyBatch by remember { mutableStateOf<List<GalleryItem>?>(null) }
+    var hideBatch by remember { mutableStateOf<List<GalleryItem>>(emptyList()) }
+
+    var showSetup by remember { mutableStateOf(false) }
+    var showConfirm by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<Int?>(null) }
+    var idsBefore by remember { mutableStateOf(emptySet<String>()) }
+    var busy by remember { mutableStateOf<String?>(null) }
+
+    fun toast(message: String) =
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+
+    BackHandler(enabled = selecting) { vm.clearSelection() }
+    DisposableEffect(Unit) { onDispose { vm.clearSelection() } }
+
+    // ---------- system approval dialogs ----------
+
+    // Delete: one approval for the whole selection
+    val deleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            toast("Deleted")
+            vm.clearSelection()
+            vm.refresh()
+        }
+    }
+
+    // Move: after approval, move every file
+    val moveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val move = pendingMove
+        pendingMove = null
+        if (result.resultCode == Activity.RESULT_OK && move != null) {
+            scope.launch {
+                busy = "Moving..."
+                var ok = 0
+                for (item in move.first) {
+                    if (FileOps.moveToFolder(context, item.uri, move.second)) ok++
+                }
+                busy = null
+                toast(if (ok == move.first.size) "Moved $ok" else "Moved $ok of ${move.first.size}")
+                vm.clearSelection()
+                vm.refresh()
+            }
+        }
+    }
+
+    // Copy to any folder (system folder picker)
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { tree ->
+        val batch = copyBatch
+        copyBatch = null
+        if (tree != null && batch != null) {
+            scope.launch {
+                busy = "Copying..."
+                var ok = 0
+                for (item in batch) {
+                    if (FileOps.copyToTree(context, item, tree)) ok++
+                }
+                busy = null
+                toast(if (ok == batch.size) "Copied $ok" else "Copied $ok of ${batch.size}")
+                vm.clearSelection()
+            }
+        }
+    }
+
+    // Hide in Vault: approval to delete the originals AFTER they were encrypted
+    val hideDeleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            toast("Hidden in your Vault")
+            vm.clearSelection()
+            vm.refresh()
+        } else {
+            // The user said no: remove the vault copies so nothing is duplicated
+            scope.launch {
+                val added = withContext(Dispatchers.IO) {
+                    vault.store.loadIndex().filter { it.id !in idsBefore }
+                }
+                vault.deleteForever(added)
+                toast("Cancelled. Nothing was hidden.")
+            }
+        }
+    }
+
+    // ---------- actions ----------
+
+    fun doShare() = FileOps.share(context, vm.selectedItems())
+
+    fun doDelete() {
+        val batch = vm.selectedItems()
+        if (batch.isEmpty()) return
+        deleteLauncher.launch(
+            IntentSenderRequest.Builder(
+                FileOps.deleteRequest(context, batch.map { it.uri })
+            ).build()
+        )
+    }
+
+    fun doMove() {
+        val batch = vm.selectedItems()
+        if (batch.isNotEmpty()) moveBatch = batch
+    }
+
+    fun doHide() {
+        if (vault.lock.mode == null) {
+            showSetup = true
+            return
+        }
+        val batch = vm.selectedItems()
+        if (batch.isEmpty()) return
+        hideBatch = batch
+        showConfirm = true
+    }
+
+    fun startHide() {
+        val batch = hideBatch
+        scope.launch {
+            progress = 0
+            idsBefore = withContext(Dispatchers.IO) { vault.store.loadIndex().map { it.id }.toSet() }
+            val done = vault.hide(batch) { progress = it }
+            progress = null
+            if (done.isEmpty()) {
+                toast("Could not hide these files")
+            } else {
+                // Delete the originals ONLY for files that were safely encrypted
+                hideDeleteLauncher.launch(
+                    IntentSenderRequest.Builder(
+                        FileOps.deleteRequest(context, done.map { it.uri })
+                    ).build()
+                )
+            }
+        }
+    }
+
+    // ---------- top bar ----------
+    AnimatedVisibility(
+        visible = selecting,
+        modifier = Modifier.align(Alignment.TopCenter),
+        enter = slideInVertically { -it },
+        exit = ExitTransition.None
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 3.dp
+        ) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { vm.clearSelection() }) {
+                    Icon(Icons.Filled.Close, "Cancel selection")
+                }
+                Text(
+                    "${selected.size} selected",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { vm.selectAll(scopeItems()) }) {
+                    Icon(Icons.Outlined.SelectAll, "Select all")
+                }
+            }
+        }
+    }
+
+    // ---------- bottom bar ----------
+    AnimatedVisibility(
+        visible = selecting,
+        modifier = Modifier.align(Alignment.BottomCenter),
+        enter = slideInVertically { it },
+        exit = ExitTransition.None
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 3.dp
+        ) {
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                ActionButton(Icons.Outlined.Share, "Share", { doShare() }, Modifier.weight(1f))
+                ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.weight(1f))
+                ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.weight(1f))
+                ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.weight(1f))
+            }
+        }
+    }
+
+    // ---------- dialogs ----------
+
+    moveBatch?.let { batch ->
+        // Only folders that Android allows for what is selected
+        val hasVideo = batch.any { it.isVideo }
+        val hasImage = batch.any { !it.isVideo }
+        val roots = when {
+            hasVideo && hasImage -> listOf("DCIM/")
+            hasVideo -> listOf("Movies/", "DCIM/")
+            else -> listOf("Pictures/", "DCIM/")
+        }
+        val folders = remember(batch) {
+            vm.items.value.map { it.relativePath }.distinct()
+                .filter { p ->
+                    roots.any { p.startsWith(it) } && !batch.all { it.relativePath == p }
+                }
+                .sorted()
+        }
+        MoveDialog(
+            root = roots.first().trimEnd('/'),
+            folders = folders,
+            onPick = { path ->
+                moveBatch = null
+                pendingMove = batch to path
+                moveLauncher.launch(
+                    IntentSenderRequest.Builder(
+                        FileOps.writeRequest(context, batch.map { it.uri })
+                    ).build()
+                )
+            },
+            onCopyElsewhere = {
+                moveBatch = null
+                copyBatch = batch
+                folderPicker.launch(null)
+            },
+            onDismiss = { moveBatch = null }
+        )
+    }
+
+    if (showSetup) {
+        AlertDialog(
+            onDismissRequest = { showSetup = false },
+            title = { Text("Set up your Vault lock first") },
+            text = { Text("Open the Vault tab once to choose how it unlocks, then come back and hide these items.") },
+            confirmButton = {
+                Button(onClick = {
+                    showSetup = false
+                    vm.clearSelection()
+                    onSetupLock()
+                }) { Text("Open Vault") }
+            },
+            dismissButton = { TextButton(onClick = { showSetup = false }) { Text("Not now") } }
+        )
+    }
+    if (showConfirm) {
+        AlertDialog(
+            onDismissRequest = { showConfirm = false },
+            title = { Text("Hide ${hideBatch.size} item(s)?") },
+            text = {
+                Text(
+                    "They will be encrypted and removed from your gallery and other apps. " +
+                            "Uninstalling Gallerix deletes them forever."
+                )
+            },
+            confirmButton = { Button(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },
+            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("Cancel") } }
+        )
+    }
+    progress?.let { done ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Hiding...") },
+            text = {
+                Column {
+                    LinearProgressIndicator(
+                        progress = { done.toFloat() / hideBatch.size.coerceAtLeast(1) }
+                    )
+                    Text("$done / ${hideBatch.size}")
+                }
+            },
+            confirmButton = {}
+        )
+    }
+    busy?.let { message ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(message) },
+            text = { LinearProgressIndicator() },
+            confirmButton = {}
+        )
+    }
+}
+
+@Composable
+private fun ActionButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(icon, contentDescription = label)
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}

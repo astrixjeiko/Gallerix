@@ -2,6 +2,7 @@ package com.astrix.gallerix.data
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -19,6 +20,26 @@ object FileOps {
 
     fun writeRequest(context: Context, uris: List<Uri>): IntentSender =
         MediaStore.createWriteRequest(context.contentResolver, uris).intentSender
+
+    /** Opens the Android share sheet for one or many photos/videos. */
+    fun share(context: Context, items: List<GalleryItem>) {
+        if (items.isEmpty()) return
+        val uris = ArrayList(items.map { it.uri })
+        val mime = when {
+            items.all { it.isVideo } -> "video/*"
+            items.none { it.isVideo } -> "image/*"
+            else -> "*/*"
+        }
+        val intent = Intent(
+            if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
+        ).apply {
+            type = mime
+            if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris[0])
+            else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share"))
+    }
 
     /** Call this only AFTER the user approved a writeRequest for this uri. */
     suspend fun moveToFolder(context: Context, uri: Uri, relativePath: String): Boolean =

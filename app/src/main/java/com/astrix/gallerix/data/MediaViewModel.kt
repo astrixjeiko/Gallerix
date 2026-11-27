@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -42,6 +43,36 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _albums = MutableStateFlow<List<Album>>(emptyList())
     val albums: StateFlow<List<Album>> = _albums
+
+    // ---- Multi-select: the ids of the selected items ----
+    private val _selected = MutableStateFlow<Set<Long>>(emptySet())
+    val selected: StateFlow<Set<Long>> = _selected
+
+    fun toggleSelect(id: Long) {
+        _selected.update { if (id in it) it - id else it + id }
+    }
+
+    fun selectAll(items: List<GalleryItem>) {
+        _selected.value = items.mapTo(HashSet()) { it.id }
+    }
+
+    fun clearSelection() {
+        if (_selected.value.isNotEmpty()) _selected.value = emptySet()
+    }
+
+    /** The selected items, resolved from the full list at the moment you call it. */
+    fun selectedItems(): List<GalleryItem> {
+        val ids = _selected.value
+        return _items.value.filter { it.id in ids }
+    }
+
+    /** Forget selected ids that no longer exist (deleted or moved elsewhere). */
+    private fun pruneSelection() {
+        val current = _selected.value
+        if (current.isEmpty()) return
+        val existing = _items.value.mapTo(HashSet()) { it.id }
+        _selected.value = current.filterTo(HashSet()) { it in existing }
+    }
 
     private var job: Job? = null
 
@@ -90,8 +121,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         job = viewModelScope.launch {
             try {
-                publish(repo.load(limit = 300))   // newest first: the first screen appears almost instantly
-                publish(repo.load())              // then everything else
+                if (_items.value.isEmpty()) {
+                    publish(repo.load(limit = 300))   // first launch only: the first screen appears almost instantly
+                }
+                publish(repo.load())                  // then everything else
+                pruneSelection()
             } catch (_: SecurityException) {
                 // permission not granted yet: nothing to show
             }

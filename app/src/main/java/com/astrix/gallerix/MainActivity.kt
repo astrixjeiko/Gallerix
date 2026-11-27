@@ -80,7 +80,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    val showBar = currentRoute == null || Tab.entries.any { it.route == currentRoute }
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    val selecting = selected.isNotEmpty()
+    val showBar = (currentRoute == null || Tab.entries.any { it.route == currentRoute }) && !selecting
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -115,8 +117,16 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                 PermissionGate {
                     RecentScreen(
                         vm,
+                        vault = vault,
                         columns = settings.gridColumns,
                         onColumnsChange = { settingsVm.setGrid(it) },
+                        onSetupLock = {
+                            nav.navigate(Tab.Vault.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
                         onOpen = { item ->
                         val list = vm.items.value
                         vm.openViewer(list, list.indexOfFirst { it.id == item.id })

@@ -128,7 +128,7 @@ fun ViewerRoute(
 }
 
 @Composable
-private fun MoveDialog(
+internal fun MoveDialog(
     root: String,
     folders: List<String>,
     onPick: (String) -> Unit,

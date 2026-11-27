@@ -34,6 +34,8 @@ fun AlbumDetailScreen(
     val all by vm.items.collectAsStateWithLifecycle()
     val list = remember(all, albumId) { all.filter { it.bucketId == albumId } }
     val name = list.firstOrNull()?.bucketName ?: "Album"
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    val selecting = selected.isNotEmpty()
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
@@ -50,13 +52,22 @@ fun AlbumDetailScreen(
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
-            contentPadding = PaddingValues(2.dp),
+            contentPadding = PaddingValues(
+                start = 2.dp, end = 2.dp, top = 2.dp,
+                bottom = if (selecting) 100.dp else 2.dp
+            ),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.fillMaxSize()
         ) {
             itemsIndexed(list, key = { _, item -> item.id }) { index, item ->
-                Thumb(item, onOpen = { onOpen(list, index) })
+                Thumb(
+                    item = item,
+                    onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(list, index) },
+                    selectionMode = selecting,
+                    selected = item.id in selected,
+                    onLongClick = { vm.toggleSelect(item.id) }
+                )
             }
         }
     }
