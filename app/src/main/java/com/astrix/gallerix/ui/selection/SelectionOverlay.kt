@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -47,12 +48,19 @@ fun BoxScope.SelectionOverlay(
     vm: MediaViewModel,
     vault: VaultViewModel,
     scopeItems: () -> List<GalleryItem>,
-    onSetupLock: () -> Unit
+    onSetupLock: () -> Unit,
+    onCollage: (List<GalleryItem>) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty()
+
+    // The Collage button only appears for 2 to 9 photos (no videos or GIFs)
+    val canCollage = remember(selected) {
+        val chosen = vm.selectedItems()
+        chosen.size in 2..9 && chosen.none { it.isVideo || it.isGif }
+    }
 
     // Snapshots taken when an action starts, so later changes can't affect it
     var moveBatch by remember { mutableStateOf<List<GalleryItem>?>(null) }
@@ -149,6 +157,13 @@ fun BoxScope.SelectionOverlay(
     // ---------- actions ----------
 
     fun doShare() = FileOps.share(context, vm.selectedItems())
+
+    fun doCollage() {
+        val photos = vm.selectedItems()
+        if (photos.size !in 2..9 || photos.any { it.isVideo || it.isGif }) return
+        vm.clearSelection()
+        onCollage(photos)
+    }
 
     fun doDelete() {
         val batch = vm.selectedItems()
@@ -249,6 +264,9 @@ fun BoxScope.SelectionOverlay(
                 ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.weight(1f))
                 ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.weight(1f))
                 ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.weight(1f))
+                if (canCollage) {
+                    ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.weight(1f))
+                }
             }
         }
     }

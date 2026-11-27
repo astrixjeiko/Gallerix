@@ -32,6 +32,7 @@ fun RecentScreen(
     onColumnsChange: (Int) -> Unit = {},
     onSetupLock: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
+    onCollage: (List<GalleryItem>) -> Unit = {},
     onOpen: (GalleryItem) -> Unit = {}
 ) {
     val entries by vm.entries.collectAsStateWithLifecycle()
@@ -110,7 +111,8 @@ fun RecentScreen(
             vm = vm,
             vault = vault,
             scopeItems = { vm.items.value },
-            onSetupLock = onSetupLock
+            onSetupLock = onSetupLock,
+            onCollage = onCollage
         )
     }
 }

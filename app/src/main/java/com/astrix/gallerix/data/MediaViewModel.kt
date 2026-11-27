@@ -120,6 +120,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         editorItem = item
     }
 
+    var collageItems: List<GalleryItem> = emptyList()
+        private set
+
+    fun openCollage(list: List<GalleryItem>) {
+        collageItems = list
+    }
+
     fun refresh() {
         job?.cancel()
         job = viewModelScope.launch {

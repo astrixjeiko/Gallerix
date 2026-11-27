@@ -32,6 +32,7 @@ import com.astrix.gallerix.data.SettingsViewModel
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.albums.AlbumDetailRoute
 import com.astrix.gallerix.ui.albums.AlbumsScreen
+import com.astrix.gallerix.ui.collage.CollageScreen
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
@@ -122,6 +123,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         columns = settings.gridColumns,
                         onColumnsChange = { settingsVm.setGrid(it) },
                         onOpenTrash = { nav.navigate("trash") },
+                        onCollage = { vm.openCollage(it); nav.navigate("collage") },
                         onSetupLock = {
                             nav.navigate(Tab.Vault.route) {
                                 popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -164,7 +166,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         vm.openViewer(list, index)
                         nav.navigate("viewer")
                     },
-                    onSetupLock = { nav.navigate(Tab.Vault.route) }
+                    onSetupLock = { nav.navigate(Tab.Vault.route) },
+                    onCollage = { vm.openCollage(it); nav.navigate("collage") }
                 )
             }
             composable("viewer") {
@@ -191,6 +194,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     defaultQuality = settings.saveQuality
                 )
             }
+            composable("collage") { CollageScreen(vm, onClose = { nav.popBackStack() }) }
             composable("trash") { TrashScreen(vm, onBack = { nav.popBackStack() }) }
             composable("vaultviewer") { VaultViewerScreen(vault, onBack = { nav.popBackStack() }) }
         }

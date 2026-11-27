@@ -33,7 +33,8 @@ fun AlbumDetailRoute(
     albumId: Long,
     onBack: () -> Unit,
     onOpen: (List<GalleryItem>, Int) -> Unit,
-    onSetupLock: () -> Unit
+    onSetupLock: () -> Unit,
+    onCollage: (List<GalleryItem>) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -96,7 +97,8 @@ fun AlbumDetailRoute(
             vm = vm,
             vault = vault,
             scopeItems = { albumItems },
-            onSetupLock = onSetupLock
+            onSetupLock = onSetupLock,
+            onCollage = onCollage
         )
     }
 
