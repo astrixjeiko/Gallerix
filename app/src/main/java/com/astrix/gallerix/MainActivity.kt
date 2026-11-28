@@ -194,7 +194,15 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     defaultQuality = settings.saveQuality
                 )
             }
-            composable("collage") { CollageScreen(vm, onClose = { nav.popBackStack() }) }
+            composable("collage") {
+                CollageScreen(
+                    vm,
+                    onClose = { nav.popBackStack() },
+                    defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                        .getOrDefault(ImageFormat.JPEG),
+                    defaultQuality = settings.saveQuality
+                )
+            }
             composable("trash") { TrashScreen(vm, onBack = { nav.popBackStack() }) }
             composable("vaultviewer") { VaultViewerScreen(vault, onBack = { nav.popBackStack() }) }
         }

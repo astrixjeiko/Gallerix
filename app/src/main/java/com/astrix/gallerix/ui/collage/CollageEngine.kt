@@ -157,6 +157,19 @@ object CollageRenderer {
         canvas.drawColor(color)
     }
 
+    /**
+     * How much the pan values change when the finger moves dxPlan, dyPlan (in output pixels).
+     * Returns 0 when the photo has no spare room to move.
+     */
+    fun panDelta(dst: RectF, bw: Int, bh: Int, zoom: Float, dxPlan: Float, dyPlan: Float): Pair<Float, Float> {
+        val scale = max(dst.width() / max(bw, 1), dst.height() / max(bh, 1)) * zoom.coerceAtLeast(1f)
+        val slackX = scale * bw - dst.width()
+        val slackY = scale * bh - dst.height()
+        val dx = if (slackX > 0.5f) -2f * dxPlan / slackX else 0f
+        val dy = if (slackY > 0.5f) -2f * dyPlan / slackY else 0f
+        return dx to dy
+    }
+
     /** Draws one photo so it fills dst (cropped), with zoom, pan and rounded corners. */
     fun drawCell(canvas: Canvas, bitmap: Bitmap, dst: RectF, adjust: CellAdjust, radius: Float) {
         val bw = bitmap.width.toFloat()
@@ -204,6 +217,133 @@ object CollageRenderer {
         rects.forEachIndexed { i, rect ->
             val bmp = bitmaps.getOrNull(i) ?: return@forEachIndexed
             drawCell(canvas, bmp, rect, adjusts.getOrElse(i) { CellAdjust() }, radius)
+        }
+        return out
+    }
+}
+
+// ---------------- Fit mode: photos are never cropped ----------------
+
+enum class CollageMode { FILL, FIT }
+
+/** groups = how many photos go in each row (or in each column when vertical = true). */
+data class FitTemplate(val name: String, val vertical: Boolean, val groups: List<Int>)
+
+/** Layout measured in reference units (1000 along the fixed side), not pixels. */
+data class FitResult(val width: Float, val height: Float, val rects: List<RectF>)
+
+object FitTemplates {
+    private fun split(n: Int, parts: Int): List<Int> {
+        val base = n / parts
+        val extra = n % parts
+        return List(parts) { i -> base + if (i < extra) 1 else 0 }
+    }
+
+    fun forCount(n: Int): List<FitTemplate> {
+        if (n < 1) return emptyList()
+        val out = ArrayList<FitTemplate>()
+        out.add(FitTemplate("1 row", false, listOf(n)))
+        for (r in 2..minOf(3, n - 1)) out.add(FitTemplate("$r rows", false, split(n, r)))
+        out.add(FitTemplate("1 column", true, listOf(n)))
+        for (c in 2..minOf(3, n - 1)) out.add(FitTemplate("$c columns", true, split(n, c)))
+        return out
+    }
+
+    /** The row layout with about sqrt(n) rows, which looks balanced. */
+    fun defaultIndex(list: List<FitTemplate>, n: Int): Int {
+        val want = sqrt(n.toDouble()).roundToInt().coerceIn(1, 3)
+        return list.indexOfFirst { !it.vertical && it.groups.size == want }.coerceAtLeast(0)
+    }
+}
+
+object FitCollage {
+
+    /** aspect = width / height of the whole canvas. */
+    fun outputSize(aspect: Float, longSide: Int): Pair<Int, Int> {
+        val a = aspect.toDouble()
+        var w: Double
+        var h: Double
+        if (a >= 1.0) {
+            w = longSide.toDouble(); h = longSide / a
+        } else {
+            h = longSide.toDouble(); w = longSide * a
+        }
+        val px = w * h
+        if (px > CollageRenderer.MAX_PIXELS) {
+            val s = sqrt(CollageRenderer.MAX_PIXELS / px)
+            w *= s; h *= s
+        }
+        return max(2, w.roundToInt()) to max(2, h.roundToInt())
+    }
+
+    /**
+     * Places every photo at its own shape. Rows: all photos in a row share one height and the
+     * row is exactly as wide as the canvas. Columns: the same idea turned sideways.
+     * spacing (0..1) sets both the outer margin and the gaps.
+     */
+    fun layout(aspects: List<Float>, template: FitTemplate, spacing: Float): FitResult {
+        val ref = 1000f
+        val g = spacing * 50f
+        val rects = ArrayList<RectF>()
+        fun aspect(i: Int) = aspects.getOrElse(i) { 1f }.coerceAtLeast(0.05f)
+        var index = 0
+
+        if (!template.vertical) {
+            val innerW = ref - 2 * g
+            var y = g
+            for (count in template.groups) {
+                val ids = (index until index + count).toList()
+                index += count
+                val sumA = ids.sumOf { aspect(it).toDouble() }.toFloat()
+                val rowH = (innerW - (count - 1) * g) / sumA
+                var x = g
+                for (i in ids) {
+                    val w = aspect(i) * rowH
+                    rects.add(RectF(x, y, x + w, y + rowH))
+                    x += w + g
+                }
+                y += rowH + g
+            }
+            return FitResult(ref, y, rects)
+        } else {
+            val innerH = ref - 2 * g
+            var x = g
+            for (count in template.groups) {
+                val ids = (index until index + count).toList()
+                index += count
+                val sumInv = ids.sumOf { (1f / aspect(it)).toDouble() }.toFloat()
+                val colW = (innerH - (count - 1) * g) / sumInv
+                var y = g
+                for (i in ids) {
+                    val h = colW / aspect(i)
+                    rects.add(RectF(x, y, x + colW, y + h))
+                    y += h + g
+                }
+                x += colW + g
+            }
+            return FitResult(x, ref, rects)
+        }
+    }
+
+    fun render(
+        width: Int,
+        height: Int,
+        fit: FitResult,
+        background: Int,
+        corner: Float,
+        bitmaps: List<Bitmap?>,
+        adjusts: List<CellAdjust> = emptyList()
+    ): Bitmap {
+        val out = createBitmap(width, height)
+        val canvas = Canvas(out)
+        canvas.drawColor(background)
+        val sx = width / fit.width
+        val sy = height / fit.height
+        val radius = corner * 0.10f * min(fit.width, fit.height) * min(sx, sy)
+        fit.rects.forEachIndexed { i, r ->
+            val bmp = bitmaps.getOrNull(i) ?: return@forEachIndexed
+            val dst = RectF(r.left * sx, r.top * sy, r.right * sx, r.bottom * sy)
+            CollageRenderer.drawCell(canvas, bmp, dst, adjusts.getOrElse(i) { CellAdjust() }, radius)
         }
         return out
     }
