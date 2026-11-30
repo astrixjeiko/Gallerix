@@ -11,12 +11,32 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
+/** The ways the gallery can be sorted. */
+object SortBy {
+    const val CREATED = "created"
+    const val MODIFIED = "modified"
+    const val NAME = "name"
+    const val SIZE = "size"
+}
+
+/** How the Recent grid is split into sections. */
+object GroupBy {
+    const val DAY = "day"
+    const val MONTH = "month"
+}
+
 data class AppSettings(
     val theme: String = "system",      // system, light, dark
     val gridColumns: Int = 4,
     val loopVideo: Boolean = true,
     val saveFormat: String = "JPEG",   // JPEG, PNG, WEBP
-    val saveQuality: Int = 92
+    val saveQuality: Int = 92,
+    val sortBy: String = SortBy.CREATED,
+    val sortDescending: Boolean = true,  // newest, largest or Z to A first
+    val groupBy: String = GroupBy.DAY,
+    val groupAlbums: Boolean = true,     // show folders with sub-albums as one stacked collection
+    val muteVideo: Boolean = false,
+    val preserveExif: Boolean = false    // keep camera details when saving an edited photo
 )
 
 class SettingsRepository(private val context: Context) {
@@ -25,6 +45,12 @@ class SettingsRepository(private val context: Context) {
     private val loop = booleanPreferencesKey("loop")
     private val format = stringPreferencesKey("format")
     private val quality = intPreferencesKey("quality")
+    private val sortByKey = stringPreferencesKey("sort_by")
+    private val sortDescKey = booleanPreferencesKey("sort_desc")
+    private val groupByKey = stringPreferencesKey("group_by")
+    private val groupAlbumsKey = booleanPreferencesKey("group_albums")
+    private val muteKey = booleanPreferencesKey("mute_video")
+    private val exifKey = booleanPreferencesKey("preserve_exif")
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
         AppSettings(
@@ -32,7 +58,13 @@ class SettingsRepository(private val context: Context) {
             gridColumns = p[grid] ?: 4,
             loopVideo = p[loop] ?: true,
             saveFormat = p[format] ?: "JPEG",
-            saveQuality = p[quality] ?: 92
+            saveQuality = p[quality] ?: 92,
+            sortBy = p[sortByKey] ?: SortBy.CREATED,
+            sortDescending = p[sortDescKey] ?: true,
+            groupBy = p[groupByKey] ?: GroupBy.DAY,
+            groupAlbums = p[groupAlbumsKey] ?: true,
+            muteVideo = p[muteKey] ?: false,
+            preserveExif = p[exifKey] ?: false
         )
     }
 
@@ -41,4 +73,18 @@ class SettingsRepository(private val context: Context) {
     suspend fun setLoop(v: Boolean) { context.dataStore.edit { it[loop] = v } }
     suspend fun setFormat(v: String) { context.dataStore.edit { it[format] = v } }
     suspend fun setQuality(v: Int) { context.dataStore.edit { it[quality] = v } }
+
+    /** Picking a sort also picks its natural order: A to Z for names, newest or largest first otherwise. */
+    suspend fun setSortBy(v: String) {
+        context.dataStore.edit {
+            it[sortByKey] = v
+            it[sortDescKey] = v != SortBy.NAME
+        }
+    }
+
+    suspend fun setSortDescending(v: Boolean) { context.dataStore.edit { it[sortDescKey] = v } }
+    suspend fun setGroupBy(v: String) { context.dataStore.edit { it[groupByKey] = v } }
+    suspend fun setGroupAlbums(v: Boolean) { context.dataStore.edit { it[groupAlbumsKey] = v } }
+    suspend fun setMute(v: Boolean) { context.dataStore.edit { it[muteKey] = v } }
+    suspend fun setPreserveExif(v: Boolean) { context.dataStore.edit { it[exifKey] = v } }
 }

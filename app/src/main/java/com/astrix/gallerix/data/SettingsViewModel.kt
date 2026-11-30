@@ -19,4 +19,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setLoop(v: Boolean) { viewModelScope.launch { repo.setLoop(v) } }
     fun setFormat(v: String) { viewModelScope.launch { repo.setFormat(v) } }
     fun setQuality(v: Int) { viewModelScope.launch { repo.setQuality(v) } }
+    fun setSortBy(v: String) { viewModelScope.launch { repo.setSortBy(v) } }
+    fun setSortDescending(v: Boolean) { viewModelScope.launch { repo.setSortDescending(v) } }
+    fun setGroupBy(v: String) { viewModelScope.launch { repo.setGroupBy(v) } }
+    fun setGroupAlbums(v: Boolean) { viewModelScope.launch { repo.setGroupAlbums(v) } }
+    fun setMute(v: Boolean) { viewModelScope.launch { repo.setMute(v) } }
+    fun setPreserveExif(v: Boolean) { viewModelScope.launch { repo.setPreserveExif(v) } }
 }

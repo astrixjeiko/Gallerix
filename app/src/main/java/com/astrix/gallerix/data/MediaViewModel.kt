@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
@@ -24,13 +25,20 @@ import kotlinx.coroutines.withContext
 /** One cell in the Recent grid: either a date header or a photo/video. */
 sealed interface GridEntry {
     val key: String
-    data class Header(val label: String) : GridEntry {
+    data class Header(val label: String, val count: Int = 0) : GridEntry {
         override val key: String get() = "h_$label"
     }
     data class Media(val item: GalleryItem) : GridEntry {
         override val key: String get() = "m_${item.id}"
     }
 }
+
+/** All folders of the phone as a tree. */
+data class FolderTree(
+    /** Parent path -> the folders directly inside it. The top level is stored under "". */
+    val children: Map<String, List<Album>> = emptyMap(),
+    val byId: Map<Long, Album> = emptyMap()
+)
 
 class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = MediaRepository(app)
@@ -41,11 +49,35 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val _entries = MutableStateFlow<List<GridEntry>>(emptyList())
     val entries: StateFlow<List<GridEntry>> = _entries
 
+    /** The top-level folders (DCIM, Pictures, Movies, ...). */
     private val _albums = MutableStateFlow<List<Album>>(emptyList())
     val albums: StateFlow<List<Album>> = _albums
 
+    /** Every folder that has photos directly in it, as one flat list (the classic view). */
+    private val _flatAlbums = MutableStateFlow<List<Album>>(emptyList())
+    val flatAlbums: StateFlow<List<Album>> = _flatAlbums
+
+    /** Every folder with its subfolders. */
+    private val _tree = MutableStateFlow(FolderTree())
+    val tree: StateFlow<FolderTree> = _tree
+
     private val _trash = MutableStateFlow<List<GalleryItem>>(emptyList())
     val trash: StateFlow<List<GalleryItem>> = _trash
+
+    // ---- Sorting ----
+    private var rawItems: List<GalleryItem> = emptyList()
+    private var sortBy: String = SortBy.CREATED
+    private var sortDescending: Boolean = true
+    private var groupBy: String = GroupBy.DAY
+
+    /** Called whenever the sorting or grouping setting changes. */
+    fun setSort(by: String, descending: Boolean, group: String) {
+        if (by == sortBy && descending == sortDescending && group == groupBy) return
+        sortBy = by
+        sortDescending = descending
+        groupBy = group
+        if (rawItems.isNotEmpty()) viewModelScope.launch { publish(rawItems) }
+    }
 
     // ---- Multi-select: the ids of the selected items ----
     private val _selected = MutableStateFlow<Set<Long>>(emptySet())
@@ -143,46 +175,178 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private class Published(
+        val sorted: List<GalleryItem>,
+        val entries: List<GridEntry>,
+        val tree: FolderTree
+    )
+
     private suspend fun publish(list: List<GalleryItem>) {
-        val (grouped, albumList) = withContext(Dispatchers.Default) {
-            groupByDay(list) to groupAlbums(list)
+        rawItems = list
+        val by = sortBy
+        val descending = sortDescending
+        val group = groupBy
+        val result = withContext(Dispatchers.Default) {
+            val sorted = sortItems(list, by, descending)
+            val entries = if (by == SortBy.NAME || by == SortBy.SIZE) {
+                sorted.map { GridEntry.Media(it) }      // date headers make no sense here
+            } else {
+                groupByDate(sorted, by, group)
+            }
+            Published(sorted, entries, buildTree(list))
         }
-        _items.value = list
-        _entries.value = grouped
-        _albums.value = albumList
+        _items.value = result.sorted
+        _entries.value = result.entries
+        _tree.value = result.tree
+        _albums.value = result.tree.children[""].orEmpty()
+        _flatAlbums.value = result.tree.byId.values
+            .mapNotNull { a ->
+                a.directCover?.let { a.copy(count = a.directCount, subfolders = 0, cover = it) }
+            }
+            .sortedByDescending { it.cover.dateCreated }
     }
 
-    private fun groupAlbums(list: List<GalleryItem>): List<Album> =
-        list.groupBy { it.bucketId }
-            .map { (id, group) -> Album(id, group.first().bucketName, group.size, group.first()) }
-            .sortedByDescending { it.cover.dateAdded }
+    private fun sortItems(list: List<GalleryItem>, by: String, descending: Boolean): List<GalleryItem> {
+        val base: Comparator<GalleryItem> = when (by) {
+            SortBy.MODIFIED -> compareBy<GalleryItem> { it.dateModified }
+            SortBy.NAME -> compareBy<GalleryItem, String>(String.CASE_INSENSITIVE_ORDER) { it.displayName }
+            SortBy.SIZE -> compareBy<GalleryItem> { it.size }
+            else -> compareBy<GalleryItem> { it.dateCreated }   // exact time, so a day is ordered by time too
+        }
+        val full = base.thenBy { it.id }
+        return list.sortedWith(if (descending) full.reversed() else full)
+    }
 
-    private fun groupByDay(list: List<GalleryItem>): List<GridEntry> {
+    // ---- Folder tree ----
+
+    private class Acc(val path: String, val name: String) {
+        var count = 0
+        var cover: GalleryItem? = null
+        var direct = 0                    // files sitting directly in this folder
+        var directCover: GalleryItem? = null
+    }
+
+    private fun buildTree(list: List<GalleryItem>): FolderTree {
+        // 1. Count every item in each folder on its way down: "DCIM/Camera/" counts for DCIM/ and DCIM/Camera/
+        val folders = LinkedHashMap<String, Acc>()
+        for (item in list) {
+            var path = ""
+            for (part in item.folderPath.split('/')) {
+                if (part.isEmpty()) continue
+                path += "$part/"
+                val acc = folders.getOrPut(path) { Acc(path, part) }
+                acc.count++
+                val best = acc.cover
+                if (best == null || item.dateCreated > best.dateCreated) acc.cover = item
+                if (path == item.folderPath) {
+                    acc.direct++
+                    val bestDirect = acc.directCover
+                    if (bestDirect == null || item.dateCreated > bestDirect.dateCreated) acc.directCover = item
+                }
+            }
+        }
+
+        // 2. Find each folder's parent ("DCIM/Camera/" -> "DCIM/", "DCIM/" -> "")
+        val childrenOf = HashMap<String, MutableList<Acc>>()
+        for (acc in folders.values) {
+            val parent = acc.path.removeSuffix("/").substringBeforeLast('/', "")
+            val parentPath = if (parent.isEmpty()) "" else "$parent/"
+            childrenOf.getOrPut(parentPath) { ArrayList() }.add(acc)
+        }
+
+        // 3. Turn them into Album objects
+        val byId = HashMap<Long, Album>()
+        val byPath = HashMap<String, Album>()
+        for (acc in folders.values) {
+            val cover = acc.cover ?: continue
+            val album = Album(
+                id = folderId(acc.path),
+                path = acc.path,
+                name = acc.name,
+                count = acc.count,
+                subfolders = childrenOf[acc.path]?.size ?: 0,
+                cover = cover,
+                directCount = acc.direct,
+                directCover = acc.directCover
+            )
+            byId[album.id] = album
+            byPath[acc.path] = album
+        }
+        val children = childrenOf.mapValues { (_, accs) ->
+            accs.mapNotNull { byPath[it.path] }.sortedByDescending { it.cover.dateCreated }
+        }
+        return FolderTree(children, byId)
+    }
+
+    /** A number that always comes out the same for the same folder path (FNV-1a hash). */
+    private fun folderId(path: String): Long {
+        var h = -3750763034362895579L
+        for (ch in path) {
+            h = (h xor ch.code.toLong()) * 1099511628211L
+        }
+        return h
+    }
+
+    private fun groupByDate(list: List<GalleryItem>, by: String, group: String): List<GridEntry> {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
-        val format = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
+        val thisMonth = YearMonth.from(today)
+        val dayFormat = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
+        val monthFormat = DateTimeFormatter.ofPattern("MMMM yyyy")
+        val byMonth = group == GroupBy.MONTH
         val out = ArrayList<GridEntry>(list.size + 64)
-        var lastDay: LocalDate? = null
+        var lastKey: Any? = null
+        var headerAt = -1
+        var count = 0
+
+        // The header is written first, so its item count is filled in when the section ends
+        fun closeSection() {
+            if (headerAt >= 0) {
+                val h = out[headerAt] as GridEntry.Header
+                out[headerAt] = h.copy(count = count)
+            }
+        }
+
         for (item in list) {
-            val day = Instant.ofEpochSecond(item.dateAdded).atZone(zone).toLocalDate()
-            if (day != lastDay) {
-                val label = when (day) {
-                    today -> "Today"
-                    today.minusDays(1) -> "Yesterday"
-                    else -> day.format(format)
+            val millis = if (by == SortBy.MODIFIED) item.dateModified else item.dateCreated
+            val day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+            val key: Any = if (byMonth) YearMonth.from(day) else day
+            if (key != lastKey) {
+                closeSection()
+                val label = if (byMonth) {
+                    val month = key as YearMonth
+                    when (month) {
+                        thisMonth -> "This month"
+                        thisMonth.minusMonths(1) -> "Last month"
+                        else -> month.format(monthFormat)
+                    }
+                } else {
+                    when (day) {
+                        today -> "Today"
+                        today.minusDays(1) -> "Yesterday"
+                        else -> day.format(dayFormat)
+                    }
                 }
+                headerAt = out.size
                 out.add(GridEntry.Header(label))
-                lastDay = day
+                lastKey = key
+                count = 0
             }
             out.add(GridEntry.Media(item))
+            count++
         }
+        closeSection()
         return out
     }
 }
 
 data class Album(
     val id: Long,
-    val name: String,
-    val count: Int,
-    val cover: GalleryItem   // the newest item, used as the album picture
+    val path: String,        // for example "DCIM/Camera/"
+    val name: String,        // for example "Camera"
+    val count: Int,          // everything inside, subfolders included
+    val subfolders: Int,     // how many folders sit directly inside
+    val cover: GalleryItem,  // the newest item inside, used as the folder picture
+    val directCount: Int = count,        // files directly in this folder, not in its subfolders
+    val directCover: GalleryItem? = null // newest of those files
 )

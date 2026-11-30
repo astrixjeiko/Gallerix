@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
 import android.provider.MediaStore
 import coil3.SingletonImageLoader
@@ -21,6 +22,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import androidx.core.graphics.createBitmap
 
 enum class ImageFormat(val label: String, val mime: String, val ext: String) {
     JPEG("JPG", "image/jpeg", "jpg"),
@@ -69,7 +71,7 @@ object BitmapOps {
         val w = src.width
         val h = src.height
         val s = tiltScale(w, h, degrees)
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(w, h)
         val m = Matrix().apply {
             postRotate(degrees, w / 2f, h / 2f)
             postScale(s, s, w / 2f, h / 2f)
@@ -92,7 +94,8 @@ object BitmapOps {
         context: Context,
         bitmap: Bitmap,
         format: ImageFormat,
-        quality: Int
+        quality: Int,
+        exifFrom: Uri? = null   // copy camera details from this photo (JPG only)
     ): Uri? = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
@@ -120,18 +123,48 @@ object BitmapOps {
                 resolver.delete(uri, null, null)
                 return@withContext null
             }
+            if (exifFrom != null && format == ImageFormat.JPEG) copyExif(context, exifFrom, uri)
             values.clear()
             values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
             uri
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             resolver.delete(uri, null, null)
             null
         }
     }
 
+    // The details worth keeping. Size and rotation are left out: the edited picture has its own.
+    @Suppress("DEPRECATION")
+    private val EXIF_TAGS = listOf(
+        ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_SOFTWARE,
+        ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
+        ExifInterface.TAG_EXPOSURE_TIME, ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_ISO_SPEED_RATINGS,
+        ExifInterface.TAG_FOCAL_LENGTH, ExifInterface.TAG_FLASH, ExifInterface.TAG_WHITE_BALANCE,
+        "LensModel",
+        ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+        ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+        ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF
+    )
+
+    /** Copies camera details from the original photo into the new JPG. Fails quietly. */
+    private fun copyExif(context: Context, from: Uri, to: Uri) {
+        try {
+            val source = context.contentResolver.openInputStream(from)?.use { ExifInterface(it) } ?: return
+            context.contentResolver.openFileDescriptor(to, "rw")?.use { pfd ->
+                val target = ExifInterface(pfd.fileDescriptor)
+                for (tag in EXIF_TAGS) {
+                    source.getAttribute(tag)?.let { target.setAttribute(tag, it) }
+                }
+                target.saveAttributes()
+            }
+        } catch (_: Exception) {
+            // The picture is saved anyway, just without the extra details
+        }
+    }
+
     private fun flattenOnWhite(src: Bitmap): Bitmap {
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(src.width, src.height)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         canvas.drawBitmap(src, 0f, 0f, null)

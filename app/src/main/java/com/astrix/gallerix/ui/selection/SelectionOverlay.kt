@@ -9,7 +9,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import com.astrix.gallerix.ui.theme.gallerix
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -220,8 +223,8 @@ fun BoxScope.SelectionOverlay(
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 3.dp
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 4.dp
         ) {
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp),
@@ -251,13 +254,15 @@ fun BoxScope.SelectionOverlay(
         exit = ExitTransition.None
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 3.dp
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            shape = CircleShape,
+            color = MaterialTheme.gallerix.glass,
+            shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, MaterialTheme.gallerix.border)
         ) {
             Row(
-                Modifier.fillMaxWidth().navigationBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 ActionButton(Icons.Outlined.Share, "Share", { doShare() }, Modifier.weight(1f))
@@ -373,7 +378,7 @@ internal fun ActionButton(
 ) {
     Column(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally

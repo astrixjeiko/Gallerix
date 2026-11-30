@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun VaultViewerScreen(vault: VaultViewModel, onBack: () -> Unit) {
+fun VaultViewerScreen(vault: VaultViewModel, onBack: () -> Unit, muteVideo: Boolean = false) {
     SecureScreen()
     val items by vault.items.collectAsStateWithLifecycle()
     if (items.isEmpty()) {
@@ -56,7 +56,7 @@ fun VaultViewerScreen(vault: VaultViewModel, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = items[page]
-            if (item.isVideo) VaultVideo(vault, item, active = page == pager.settledPage)
+            if (item.isVideo) VaultVideo(vault, item, active = page == pager.settledPage, muteVideo = muteVideo)
             else VaultImage(vault, item)
         }
         Row(
@@ -100,10 +100,13 @@ private fun VaultImage(vault: VaultViewModel, item: VaultItem) {
 }
 
 @Composable
-private fun VaultVideo(vault: VaultViewModel, item: VaultItem, active: Boolean) {
+private fun VaultVideo(vault: VaultViewModel, item: VaultItem, active: Boolean, muteVideo: Boolean) {
     val context = LocalContext.current
     val exo = remember {
-        ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ALL }
+        ExoPlayer.Builder(context).build().apply {
+            repeatMode = Player.REPEAT_MODE_ALL
+            volume = if (muteVideo) 0f else 1f
+        }
     }
 
     // Decrypt to a private temporary file, only for the page that is on screen

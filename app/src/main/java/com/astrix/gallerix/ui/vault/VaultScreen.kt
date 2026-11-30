@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -15,14 +17,19 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -33,12 +40,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultItem
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.SecureScreen
+import com.astrix.gallerix.ui.components.TabBarClearance
+import com.astrix.gallerix.ui.components.itemsLabel
+import com.astrix.gallerix.ui.theme.PillCyan
+import com.astrix.gallerix.ui.theme.PillOcean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, onOpen: (Int) -> Unit) {
+fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, columns: Int = 4, onOpen: (Int) -> Unit) {
     SecureScreen()
     val unlocked by vault.unlocked.collectAsStateWithLifecycle()
     if (!unlocked) {
@@ -52,17 +65,23 @@ fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, onOpen: (Int) -> U
     var confirmDelete by remember { mutableStateOf(false) }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (selected.isEmpty()) {
-                Text("Vault", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { vault.relock() }) { Icon(Icons.Outlined.Lock, "Lock now") }
-            } else {
-                Text("${selected.size} selected", style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxSize()) {
+        if (selected.isEmpty()) {
+            ScreenHeader("Vault") {
+                RoundIconButton(
+                    icon = Icons.Outlined.LockOpen,
+                    description = "Lock now",
+                    onClick = { vault.relock() },
+                    tint = PillCyan
+                )
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding()
+                    .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("${selected.size} selected", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = {
                     val chosen = items.filter { it.id in selected }
@@ -76,8 +95,31 @@ fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, onOpen: (Int) -> U
             }
         }
 
+        // "Vault unlocked • 6 hidden items ........ Encrypted"
+        val bannerShape = RoundedCornerShape(16.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+                .clip(bannerShape)
+                .background(Brush.linearGradient(listOf(PillCyan.copy(alpha = 0.14f), PillOcean.copy(alpha = 0.16f))))
+                .border(1.dp, PillCyan.copy(alpha = 0.28f), bannerShape)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Vault unlocked") }
+                    append(" • ${itemsLabel(items.size)} hidden")
+                },
+                fontSize = 12.sp
+            )
+            Text("Encrypted", color = PillCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+
         if (items.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.TopCenter) {
                 Text(
                     "Nothing hidden yet. Open Albums, open a folder, and tap the eye icon to hide it here.",
                     textAlign = TextAlign.Center
@@ -85,10 +127,10 @@ fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, onOpen: (Int) -> U
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = TabBarClearance),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
@@ -149,7 +191,7 @@ private fun VaultThumb(
     Box(
         Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
@@ -161,8 +203,12 @@ private fun VaultThumb(
         }
         if (item.isVideo) {
             Icon(
-                Icons.Filled.PlayCircle, null, tint = Color.White,
-                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(20.dp)
+                Icons.Filled.PlayArrow, null, tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd).padding(4.dp)
+                    .background(Color(0xB80D101D), CircleShape)
+                    .padding(2.dp)
+                    .size(12.dp)
             )
         }
         if (selected) {

@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
@@ -34,12 +35,25 @@ fun AlbumDetailRoute(
     onBack: () -> Unit,
     onOpen: (List<GalleryItem>, Int) -> Unit,
     onSetupLock: () -> Unit,
-    onCollage: (List<GalleryItem>) -> Unit = {}
+    onCollage: (List<GalleryItem>) -> Unit = {},
+    onOpenFolder: (Album) -> Unit = {},
+    columns: Int = 4,
+    onColumnsChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val all by vm.items.collectAsStateWithLifecycle()
-    val albumItems = remember(all, albumId) { all.filter { it.bucketId == albumId } }
+    val tree by vm.tree.collectAsStateWithLifecycle()
+    val folderPath = tree.byId[albumId]?.path
+    val hasSubfolders = folderPath != null && tree.children[folderPath].orEmpty().isNotEmpty()
+    // Only the files that sit directly in this folder (what the grid shows)
+    val directItems = remember(all, folderPath) {
+        if (folderPath == null) emptyList() else all.filter { it.folderPath == folderPath }
+    }
+    // Everything inside, subfolders included (what "Hide" works on)
+    val albumItems = remember(all, folderPath) {
+        if (folderPath == null) emptyList() else all.filter { it.folderPath.startsWith(folderPath) }
+    }
 
     var showConfirm by remember { mutableStateOf(false) }
     var showSetup by remember { mutableStateOf(false) }
@@ -91,12 +105,15 @@ fun AlbumDetailRoute(
             albumId = albumId,
             onBack = onBack,
             onOpen = onOpen,
+            onOpenFolder = onOpenFolder,
+            columns = columns,
+            onColumnsChange = onColumnsChange,
             onHide = { if (vault.lock.mode == null) showSetup = true else showConfirm = true }
         )
         SelectionOverlay(
             vm = vm,
             vault = vault,
-            scopeItems = { albumItems },
+            scopeItems = { directItems },
             onSetupLock = onSetupLock,
             onCollage = onCollage
         )
@@ -117,7 +134,8 @@ fun AlbumDetailRoute(
             title = { Text("Hide ${albumItems.size} item(s)?") },
             text = {
                 Text(
-                    "They will be encrypted and removed from your gallery and other apps. " +
+                    (if (hasSubfolders) "This includes everything inside its subfolders. " else "") +
+                            "They will be encrypted and removed from your gallery and other apps. " +
                             "Uninstalling Gallerix deletes them forever."
                 )
             },

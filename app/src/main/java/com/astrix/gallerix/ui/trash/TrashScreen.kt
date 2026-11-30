@@ -6,10 +6,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -23,11 +25,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
+import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.selection.ActionButton
+import com.astrix.gallerix.ui.theme.gallerix
+
+/** "28d" until Android empties the trash for this item, or null when unknown. */
+private fun daysLeft(item: GalleryItem): String? {
+    if (item.expiresAt <= 0) return null
+    val days = (item.expiresAt - System.currentTimeMillis() + 86_399_999L) / 86_400_000L
+    return "${days.coerceAtLeast(0)}d"
+}
 
 @Composable
 fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
@@ -68,56 +82,54 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize()) {
             // ---- header ----
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 if (selecting) {
-                    IconButton(onClick = { selected = emptySet() }) {
-                        Icon(Icons.Filled.Close, "Cancel selection")
-                    }
-                    Text(
-                        "${selected.size} selected",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                    RoundIconButton(Icons.Filled.Close, "Cancel selection", { selected = emptySet() })
+                    Spacer(Modifier.width(12.dp))
+                    Text("${selected.size} selected", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    RoundIconButton(
+                        Icons.Outlined.SelectAll, "Select all",
+                        { selected = trash.mapTo(HashSet()) { it.id } }
                     )
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { selected = trash.mapTo(HashSet()) { it.id } }) {
-                        Icon(Icons.Outlined.SelectAll, "Select all")
-                    }
                 } else {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                    Text(
-                        "Trash",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.weight(1f))
+                    RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Recently deleted", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
+                        Text(
+                            "${itemsLabel(trash.size)} • Android empties it after about 30 days",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (trash.isNotEmpty()) {
-                        TextButton(onClick = { confirmEmpty = true }) { Text("Empty") }
+                        TextButton(onClick = { confirmEmpty = true }) {
+                            Text("Empty", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
 
             if (trash.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Trash is empty", style = MaterialTheme.typography.bodyLarge)
-                }
-            } else {
-                if (!selecting) {
                     Text(
-                        "Android deletes items in the trash automatically after about 30 days.",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        "Trash is empty",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
-                    contentPadding = PaddingValues(
-                        start = 2.dp, end = 2.dp, top = 2.dp,
-                        bottom = if (selecting) 100.dp else 2.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(trash, key = { it.id }) { item ->
@@ -131,7 +143,8 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                             onOpen = { toggle(item.id) },
                             selectionMode = selecting,
                             selected = item.id in selected,
-                            onLongClick = { toggle(item.id) }
+                            onLongClick = { toggle(item.id) },
+                            badge = daysLeft(item)
                         )
                     }
                 }
@@ -141,13 +154,15 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
         // ---- bottom bar ----
         if (selecting) {
             Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 3.dp
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                shape = CircleShape,
+                color = MaterialTheme.gallerix.glass,
+                shadowElevation = 10.dp,
+                border = BorderStroke(1.dp, MaterialTheme.gallerix.border)
             ) {
                 Row(
-                    Modifier.fillMaxWidth().navigationBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     ActionButton(

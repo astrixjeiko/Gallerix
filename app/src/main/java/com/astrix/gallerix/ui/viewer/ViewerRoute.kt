@@ -34,6 +34,7 @@ fun ViewerRoute(
     vm: MediaViewModel,
     onBack: () -> Unit,
     loopVideo: Boolean = true,
+    muteVideo: Boolean = false,
     onEdit: (GalleryItem) -> Unit,
 ) {
     val context = LocalContext.current
@@ -96,6 +97,7 @@ fun ViewerRoute(
         },
         onInfo = { infoItem = it },
         loopVideo = loopVideo,
+        muteVideo = muteVideo,
     )
 
     moveItem?.let { item ->

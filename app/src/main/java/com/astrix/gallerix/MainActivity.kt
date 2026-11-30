@@ -4,16 +4,22 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -33,19 +39,25 @@ import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.albums.AlbumDetailRoute
 import com.astrix.gallerix.ui.albums.AlbumsScreen
 import com.astrix.gallerix.ui.collage.CollageScreen
+import com.astrix.gallerix.ui.components.FloatingTabBar
 import com.astrix.gallerix.ui.components.PermissionGate
+import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
+import com.astrix.gallerix.ui.theme.PillCyan
+import com.astrix.gallerix.ui.theme.PillOrchid
+import com.astrix.gallerix.ui.theme.PillViolet
+import com.astrix.gallerix.ui.theme.gallerix
 import com.astrix.gallerix.ui.trash.TrashScreen
 import com.astrix.gallerix.ui.vault.VaultScreen
 import com.astrix.gallerix.ui.vault.VaultViewerScreen
 import com.astrix.gallerix.ui.viewer.ViewerRoute
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    Recent("recent", "Recent", Icons.Outlined.Schedule),
+    Recent("recent", "Recent", Icons.Outlined.GridView),
     Albums("albums", "Albums", Icons.Outlined.PhotoLibrary),
     Vault("vault", "Vault", Icons.Outlined.Lock),
     Settings("settings", "Settings", Icons.Outlined.Settings)
@@ -77,6 +89,11 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     val vault: VaultViewModel = viewModel()
     val settings by settingsVm.settings.collectAsStateWithLifecycle()
 
+    // Tell the photo list how to sort and group itself
+    LaunchedEffect(settings.sortBy, settings.sortDescending, settings.groupBy) {
+        vm.setSort(settings.sortBy, settings.sortDescending, settings.groupBy)
+    }
+
     // The Vault locks itself whenever the app leaves the screen
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vault.relock() }
 
@@ -86,125 +103,146 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     val selecting = selected.isNotEmpty()
     val showBar = (currentRoute == null || Tab.entries.any { it.route == currentRoute }) && !selecting
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (showBar) {
-                NavigationBar {
-                    Tab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = {
-                                nav.navigate(tab.route) {
+    val tabSpecs = listOf(
+        TabSpec(Tab.Recent.label, Tab.Recent.icon, PillViolet),
+        TabSpec(Tab.Albums.label, Tab.Albums.icon, PillOrchid),
+        TabSpec(Tab.Vault.label, Tab.Vault.icon, PillCyan),
+        TabSpec(Tab.Settings.label, Tab.Settings.icon, MaterialTheme.gallerix.ocean)
+    )
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            NavHost(
+                navController = nav,
+                startDestination = Tab.Recent.route,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                // ---- the four tabs ----
+                composable(Tab.Recent.route) {
+                    PermissionGate {
+                        RecentScreen(
+                            vm,
+                            vault = vault,
+                            columns = settings.gridColumns,
+                            onColumnsChange = { settingsVm.setGrid(it) },
+                            onOpenTrash = { nav.navigate("trash") },
+                            onCollage = { vm.openCollage(it); nav.navigate("collage") },
+                            onSetupLock = {
+                                nav.navigate(Tab.Vault.route) {
                                     popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                                     launchSingleTop = true
                                     restoreState = true
                                 }
                             },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
+                            onOpen = { item ->
+                                val list = vm.items.value
+                                vm.openViewer(list, list.indexOfFirst { it.id == item.id })
+                                nav.navigate("viewer")
+                            })
+                    }
+                }
+                composable(Tab.Albums.route) {
+                    PermissionGate {
+                        AlbumsScreen(
+                            vm,
+                            grouped = settings.groupAlbums,
+                            onOpenAlbum = { nav.navigate("album/${it.id}") }
                         )
                     }
                 }
-            }
-        }
-    ) { padding ->
-        NavHost(
-            navController = nav,
-            startDestination = Tab.Recent.route,
-            modifier = Modifier.padding(padding)
-        ) {
-            // ---- the four tabs ----
-            composable(Tab.Recent.route) {
-                PermissionGate {
-                    RecentScreen(
-                        vm,
-                        vault = vault,
-                        columns = settings.gridColumns,
-                        onColumnsChange = { settingsVm.setGrid(it) },
-                        onOpenTrash = { nav.navigate("trash") },
-                        onCollage = { vm.openCollage(it); nav.navigate("collage") },
-                        onSetupLock = {
-                            nav.navigate(Tab.Vault.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        onOpen = { item ->
-                        val list = vm.items.value
-                        vm.openViewer(list, list.indexOfFirst { it.id == item.id })
-                        nav.navigate("viewer")
+                composable(Tab.Vault.route) {
+                    VaultScreen(vault, vm, columns = settings.gridColumns, onOpen = { index ->
+                        vault.openViewer(index)
+                        nav.navigate("vaultviewer")
                     })
                 }
-            }
-            composable(Tab.Albums.route) {
-                PermissionGate {
-                    AlbumsScreen(vm, onOpenAlbum = { nav.navigate("album/${it.id}") })
+                composable(Tab.Settings.route) { SettingsScreen(settingsVm, vault) }
+
+                // ---- other screens ----
+                composable(
+                    route = "album/{id}",
+                    arguments = listOf(navArgument("id") { type = NavType.LongType })
+                ) { entry ->
+                    val id = entry.arguments?.getLong("id") ?: 0L
+                    AlbumDetailRoute(
+                        vm = vm,
+                        vault = vault,
+                        albumId = id,
+                        onBack = { nav.popBackStack() },
+                        onOpen = { list, index ->
+                            vm.openViewer(list, index)
+                            nav.navigate("viewer")
+                        },
+                        onSetupLock = { nav.navigate(Tab.Vault.route) },
+                        onCollage = { vm.openCollage(it); nav.navigate("collage") },
+                        onOpenFolder = { nav.navigate("album/${it.id}") },
+                        columns = settings.gridColumns,
+                        onColumnsChange = { settingsVm.setGrid(it) }
+                    )
+                }
+                composable("viewer") {
+                    ViewerRoute(
+                        vm,
+                        onBack = { nav.popBackStack() },
+                        loopVideo = settings.loopVideo,
+                        muteVideo = settings.muteVideo,
+                        onEdit = { item ->
+                            if (item.isVideo || item.isGif) {
+                                Toast.makeText(context, "Only photos can be edited", Toast.LENGTH_SHORT).show()
+                            } else {
+                                vm.openEditor(item)
+                                nav.navigate("editor")
+                            }
+                        }
+                    )
+                }
+                composable("editor") {
+                    EditorScreen(
+                        vm,
+                        onClose = { nav.popBackStack() },
+                        defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                            .getOrDefault(ImageFormat.JPEG),
+                        defaultQuality = settings.saveQuality,
+                        preserveExif = settings.preserveExif
+                    )
+                }
+                composable("collage") {
+                    CollageScreen(
+                        vm,
+                        onClose = { nav.popBackStack() },
+                        defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                            .getOrDefault(ImageFormat.JPEG),
+                        defaultQuality = settings.saveQuality
+                    )
+                }
+                composable("trash") { TrashScreen(vm, onBack = { nav.popBackStack() }) }
+                composable("vaultviewer") {
+                    VaultViewerScreen(vault, onBack = { nav.popBackStack() }, muteVideo = settings.muteVideo)
                 }
             }
-            composable(Tab.Vault.route) {
-                VaultScreen(vault, vm, onOpen = { index ->
-                    vault.openViewer(index)
-                    nav.navigate("vaultviewer")
-                })
-            }
-            composable(Tab.Settings.route) { SettingsScreen(settingsVm, vault) }
 
-            // ---- other screens ----
-            composable(
-                route = "album/{id}",
-                arguments = listOf(navArgument("id") { type = NavType.LongType })
-            ) { entry ->
-                val id = entry.arguments?.getLong("id") ?: 0L
-                AlbumDetailRoute(
-                    vm = vm,
-                    vault = vault,
-                    albumId = id,
-                    onBack = { nav.popBackStack() },
-                    onOpen = { list, index ->
-                        vm.openViewer(list, index)
-                        nav.navigate("viewer")
-                    },
-                    onSetupLock = { nav.navigate(Tab.Vault.route) },
-                    onCollage = { vm.openCollage(it); nav.navigate("collage") }
-                )
-            }
-            composable("viewer") {
-                ViewerRoute(
-                    vm,
-                    onBack = { nav.popBackStack() },
-                    loopVideo = settings.loopVideo,
-                    onEdit = { item ->
-                        if (item.isVideo || item.isGif) {
-                            Toast.makeText(context, "Only photos can be edited", Toast.LENGTH_SHORT).show()
-                        } else {
-                            vm.openEditor(item)
-                            nav.navigate("editor")
+            // The floating glass tab bar, only on the four main screens
+            if (showBar) {
+                FloatingTabBar(
+                    tabs = tabSpecs,
+                    selectedIndex = Tab.entries.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0),
+                    onSelect = { index ->
+                        nav.navigate(Tab.entries[index].route) {
+                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                    }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                 )
             }
-            composable("editor") {
-                EditorScreen(
-                    vm,
-                    onClose = { nav.popBackStack() },
-                    defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
-                        .getOrDefault(ImageFormat.JPEG),
-                    defaultQuality = settings.saveQuality
-                )
-            }
-            composable("collage") {
-                CollageScreen(
-                    vm,
-                    onClose = { nav.popBackStack() },
-                    defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
-                        .getOrDefault(ImageFormat.JPEG),
-                    defaultQuality = settings.saveQuality
-                )
-            }
-            composable("trash") { TrashScreen(vm, onBack = { nav.popBackStack() }) }
-            composable("vaultviewer") { VaultViewerScreen(vault, onBack = { nav.popBackStack() }) }
         }
     }
 }

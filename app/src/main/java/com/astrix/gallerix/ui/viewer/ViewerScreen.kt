@@ -64,6 +64,7 @@ fun ViewerScreen(
     vm: MediaViewModel,
     onBack: () -> Unit,
     loopVideo: Boolean = true,
+    muteVideo: Boolean = false,
     onEdit: (GalleryItem) -> Unit = {},
     onMove: (GalleryItem) -> Unit = {},
     onDelete: (GalleryItem) -> Unit = {},
@@ -88,6 +89,9 @@ fun ViewerScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player?.pause() }
     LaunchedEffect(loopVideo, player) {
         player?.repeatMode = if (loopVideo) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+    }
+    LaunchedEffect(muteVideo, player) {
+        player?.volume = if (muteVideo) 0f else 1f
     }
 
     val settled = pagerState.settledPage

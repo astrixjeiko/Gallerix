@@ -9,19 +9,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.astrix.gallerix.ui.theme.PillViolet
 
 object MediaPermissions {
     fun required(): Array<String> = when {
@@ -69,18 +70,18 @@ fun PermissionGate(content: @Composable () -> Unit) {
         content()
     } else {
         Column(
-            modifier = Modifier.fillMaxSize().padding(32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally
+            Modifier.fillMaxSize().statusBarsPadding().padding(16.dp),
+            verticalArrangement = Arrangement.Center
         ) {
-            Text("Gallerix needs access", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Allow access to your photos and videos so Gallerix can show them. " +
+            EmblemCard(
+                icon = Icons.Outlined.PhotoLibrary,
+                title = "Gallerix needs access",
+                subtitle = "Allow access to your photos and videos so Gallerix can show them. " +
                         "Nothing leaves your phone.",
-                textAlign = TextAlign.Center
-            )
-            Button(onClick = { launcher.launch(MediaPermissions.required()) }) {
-                Text("Allow access")
+                accent = PillViolet
+            ) {
+                Spacer(Modifier.height(20.dp))
+                GradientButton("Allow access", onClick = { launcher.launch(MediaPermissions.required()) })
             }
         }
     }

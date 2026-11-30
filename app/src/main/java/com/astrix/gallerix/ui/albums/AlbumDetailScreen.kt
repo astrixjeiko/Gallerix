@@ -1,14 +1,15 @@
 package com.astrix.gallerix.ui.albums
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,11 +18,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.pinchToChangeColumns
 
 @Composable
 fun AlbumDetailScreen(
@@ -29,38 +35,100 @@ fun AlbumDetailScreen(
     albumId: Long,
     onBack: () -> Unit,
     onOpen: (List<GalleryItem>, Int) -> Unit,
-    onHide: () -> Unit = {}
+    onOpenFolder: (Album) -> Unit = {},
+    onHide: () -> Unit = {},
+    columns: Int = 4,
+    onColumnsChange: (Int) -> Unit = {}
 ) {
     val all by vm.items.collectAsStateWithLifecycle()
-    val list = remember(all, albumId) { all.filter { it.bucketId == albumId } }
-    val name = list.firstOrNull()?.bucketName ?: "Album"
+    val tree by vm.tree.collectAsStateWithLifecycle()
+    val album = tree.byId[albumId]
+    val subAlbums = if (album == null) emptyList() else tree.children[album.path].orEmpty()
+    // Only the files that sit directly in this album
+    val list = remember(all, album?.path) {
+        if (album == null) emptyList() else all.filter { it.folderPath == album.path }
+    }
+    val name = album?.name ?: "Album"
+    // "Albums / DCIM" : the albums above this one
+    val crumbs = remember(album?.path) {
+        val parents = album?.path?.split('/')?.filter { it.isNotEmpty() }?.dropLast(1).orEmpty()
+        (listOf("Albums") + parents).joinToString(" / ")
+    }
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty()
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text(
-                name,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onHide) {
-                Icon(Icons.Outlined.VisibilityOff, "Hide in Vault")
-            }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            contentPadding = PaddingValues(
-                start = 2.dp, end = 2.dp, top = 2.dp,
-                bottom = if (selecting) 100.dp else 2.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxSize()
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            itemsIndexed(list, key = { _, item -> item.id }) { index, item ->
+            RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "← $crumbs",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClick = onBack)
+                )
+                Text(
+                    name,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.4).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            RoundIconButton(Icons.Outlined.VisibilityOff, "Hide in Vault", onHide)
+        }
+
+        // The grid has twice as many slots as photos per row: a photo takes 2, an album tile takes
+        // `columns`, so two album tiles always fit side by side whatever the photo size.
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns * 2),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .pinchToChangeColumns(columns, onChange = onColumnsChange)
+        ) {
+            if (subAlbums.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "albums_title") {
+                    SectionTitle("Albums")
+                }
+                items(subAlbums, key = { "album_${it.id}" }, span = { GridItemSpan(columns) }) { sub ->
+                    AlbumCard(
+                        sub,
+                        onClick = { if (!selecting) onOpenFolder(it) },
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                    )
+                }
+                if (list.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "media_title") {
+                        SectionTitle("Photos & videos")
+                    }
+                }
+            }
+            if (subAlbums.isEmpty() && list.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                    Text(
+                        "Nothing here",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(24.dp)
+                    )
+                }
+            }
+            itemsIndexed(
+                list,
+                key = { _, item -> item.id },
+                span = { _, _ -> GridItemSpan(2) }
+            ) { index, item ->
                 Thumb(
                     item = item,
                     onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(list, index) },
@@ -71,4 +139,15 @@ fun AlbumDetailScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 2.dp, top = 10.dp, bottom = 4.dp)
+    )
 }

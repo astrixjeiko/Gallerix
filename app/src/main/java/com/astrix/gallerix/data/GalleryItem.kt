@@ -7,10 +7,23 @@ data class GalleryItem(
     val uri: Uri,
     val mime: String,
     val isVideo: Boolean,
-    val dateAdded: Long,
+    val dateAdded: Long,      // seconds: when Android first saw the file
+    val dateCreated: Long,    // milliseconds: when it was taken, or added if that is unknown
+    val dateModified: Long,   // milliseconds: last time the file was changed
+    val size: Long,           // bytes
+    val durationMs: Long,     // videos only, 0 when unknown
+    val expiresAt: Long,      // milliseconds: when Android empties it from the trash, 0 when not trashed
+    val displayName: String,  // file name, for example IMG_2026.jpg
     val bucketId: Long,
     val bucketName: String,
     val relativePath: String
 ) {
     val isGif: Boolean get() = mime == "image/gif"
+
+    /** The folder this file lives in. Always ends with "/", for example "DCIM/Camera/". */
+    val folderPath: String = when {
+        relativePath.isBlank() -> "$bucketName/"
+        relativePath.endsWith("/") -> relativePath
+        else -> "$relativePath/"
+    }
 }

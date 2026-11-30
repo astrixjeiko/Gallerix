@@ -9,10 +9,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,10 @@ import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import com.astrix.gallerix.data.GalleryItem
 
+/**
+ * One square photo or video in a grid.
+ * badge replaces the automatic corner label (for example "28d" in the Trash).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Thumb(
@@ -43,7 +48,8 @@ fun Thumb(
     onOpen: (GalleryItem) -> Unit,
     selectionMode: Boolean = false,
     selected: Boolean = false,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    badge: String? = null
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -62,7 +68,7 @@ fun Thumb(
     Box(
         Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(
                 onClick = { onOpen(item) },
@@ -88,19 +94,30 @@ fun Thumb(
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
             )
         }
-        if (item.isVideo) {
-            Icon(
-                Icons.Filled.PlayCircle, contentDescription = "Video",
-                tint = Color.White,
-                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).size(20.dp)
-            )
-        } else if (item.isGif) {
+
+        // Small dark pill in the bottom corner: duration, GIF, or a custom badge
+        val label = badge ?: when {
+            item.isVideo && item.durationMs > 0 -> formatDuration(item.durationMs)
+            item.isGif -> "GIF"
+            else -> null
+        }
+        if (label != null) {
             Text(
-                "GIF", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .align(Alignment.BottomStart).padding(4.dp)
-                    .background(Color(0x99000000), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                    .align(Alignment.BottomEnd).padding(4.dp)
+                    .background(Color(0xB80D101D), CircleShape)
+                    .padding(horizontal = 5.dp, vertical = 2.dp)
+            )
+        } else if (item.isVideo) {
+            Icon(
+                Icons.Filled.PlayArrow, contentDescription = "Video",
+                tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd).padding(4.dp)
+                    .background(Color(0xB80D101D), CircleShape)
+                    .padding(2.dp)
+                    .size(12.dp)
             )
         }
         if (selectionMode) {

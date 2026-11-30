@@ -19,6 +19,12 @@ class MediaRepository(private val context: Context) {
             FileColumns.MEDIA_TYPE,
             FileColumns.MIME_TYPE,
             FileColumns.DATE_ADDED,
+            FileColumns.DATE_TAKEN,
+            FileColumns.DATE_MODIFIED,
+            FileColumns.SIZE,
+            FileColumns.DURATION,
+            FileColumns.DATE_EXPIRES,
+            FileColumns.DISPLAY_NAME,
             FileColumns.BUCKET_ID,
             FileColumns.BUCKET_DISPLAY_NAME,
             FileColumns.RELATIVE_PATH
@@ -50,7 +56,13 @@ class MediaRepository(private val context: Context) {
             val idCol = c.getColumnIndexOrThrow(FileColumns._ID)
             val typeCol = c.getColumnIndexOrThrow(FileColumns.MEDIA_TYPE)
             val mimeCol = c.getColumnIndexOrThrow(FileColumns.MIME_TYPE)
-            val dateCol = c.getColumnIndexOrThrow(FileColumns.DATE_ADDED)
+            val addedCol = c.getColumnIndexOrThrow(FileColumns.DATE_ADDED)
+            val takenCol = c.getColumnIndexOrThrow(FileColumns.DATE_TAKEN)
+            val modifiedCol = c.getColumnIndexOrThrow(FileColumns.DATE_MODIFIED)
+            val sizeCol = c.getColumnIndexOrThrow(FileColumns.SIZE)
+            val durationCol = c.getColumnIndexOrThrow(FileColumns.DURATION)
+            val expiresCol = c.getColumnIndexOrThrow(FileColumns.DATE_EXPIRES)
+            val fileNameCol = c.getColumnIndexOrThrow(FileColumns.DISPLAY_NAME)
             val bucketCol = c.getColumnIndexOrThrow(FileColumns.BUCKET_ID)
             val nameCol = c.getColumnIndexOrThrow(FileColumns.BUCKET_DISPLAY_NAME)
             val pathCol = c.getColumnIndexOrThrow(FileColumns.RELATIVE_PATH)
@@ -61,13 +73,21 @@ class MediaRepository(private val context: Context) {
                 val isVideo = c.getInt(typeCol) == FileColumns.MEDIA_TYPE_VIDEO
                 val base = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
                 else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                val added = c.getLong(addedCol)
+                val taken = c.getLong(takenCol)   // milliseconds, 0 when the file has none
                 out.add(
                     GalleryItem(
                         id = id,
                         uri = ContentUris.withAppendedId(base, id),
                         mime = c.getString(mimeCol) ?: "",
                         isVideo = isVideo,
-                        dateAdded = c.getLong(dateCol),
+                        dateAdded = added,
+                        dateCreated = if (taken > 0) taken else added * 1000,
+                        dateModified = c.getLong(modifiedCol) * 1000,
+                        size = c.getLong(sizeCol),
+                        durationMs = if (isVideo) c.getLong(durationCol) else 0L,
+                        expiresAt = c.getLong(expiresCol) * 1000,   // seconds -> milliseconds, 0 when empty
+                        displayName = c.getString(fileNameCol) ?: "",
                         bucketId = c.getLong(bucketCol),
                         bucketName = c.getString(nameCol) ?: "Unknown",
                         relativePath = c.getString(pathCol) ?: ""

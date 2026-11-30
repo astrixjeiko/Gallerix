@@ -48,7 +48,8 @@ fun EditorScreen(
     vm: MediaViewModel,
     onClose: () -> Unit,
     defaultFormat: ImageFormat = ImageFormat.JPEG,
-    defaultQuality: Int = 92
+    defaultQuality: Int = 92,
+    preserveExif: Boolean = false
 ) {
     val item = vm.editorItem
     if (item == null) {
@@ -196,7 +197,7 @@ fun EditorScreen(
                 showSave = false
                 scope.launch {
                     busy = true
-                    val uri = BitmapOps.save(context, current, format, quality)
+                    val uri = BitmapOps.save(context, current, format, quality, if (preserveExif) item.uri else null)
                     busy = false
                     if (uri != null) {
                         Toast.makeText(context, "Saved to Pictures/Gallerix", Toast.LENGTH_SHORT).show()
