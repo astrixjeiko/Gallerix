@@ -95,6 +95,7 @@ fun CollageScreen(
     var adjusts by remember(photos) { mutableStateOf(List(photos.size) { CellAdjust() }) }
     var selectedCell by remember { mutableStateOf<Int?>(null) }
     var swapping by remember { mutableStateOf(false) }
+    var showDiscard by remember { mutableStateOf(false) }
 
     val fitSel = if (fitIndex in fitTemplates.indices) fitIndex
     else FitTemplates.defaultIndex(fitTemplates, photos.size)
@@ -107,6 +108,9 @@ fun CollageScreen(
     }
     val orderedAdjusts = remember(adjusts, order) { order.map { adjusts[it] } }
     val orderedSources = remember(sources, order) { sources?.let { s -> order.map { s[it] } } }
+
+    // True once you have swapped, moved or zoomed a photo
+    val edited = order != photos.indices.toList() || adjusts.any { it != CellAdjust() }
 
     // Small versions of the photos, loaded once, for the preview
     LaunchedEffect(photos) {
@@ -211,6 +215,8 @@ fun CollageScreen(
         )
     }
 
+    BackHandler(enabled = edited && selectedCell == null && busy == null) { showDiscard = true }
+
     // Back deselects first; while saving, back does nothing
     BackHandler(enabled = selectedCell != null) {
         selectedCell = null
@@ -228,7 +234,10 @@ fun CollageScreen(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onClose, enabled = busy == null) { Text("Cancel") }
+            TextButton(
+                onClick = { if (edited) showDiscard = true else onClose() },
+                enabled = busy == null
+            ) { Text("Cancel") }
             Text(
                 "Collage",
                 style = MaterialTheme.typography.titleLarge,
@@ -422,6 +431,18 @@ fun CollageScreen(
                     }
                 }
             }
+        )
+    }
+
+    if (showDiscard) {
+        AlertDialog(
+            onDismissRequest = { showDiscard = false },
+            title = { Text("Discard this collage?") },
+            text = { Text("Your changes to the photos will be lost.") },
+            confirmButton = {
+                Button(onClick = { showDiscard = false; onClose() }) { Text("Discard") }
+            },
+            dismissButton = { TextButton(onClick = { showDiscard = false }) { Text("Keep editing") } }
         )
     }
 

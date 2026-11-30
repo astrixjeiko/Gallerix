@@ -242,9 +242,9 @@ object FitTemplates {
     fun forCount(n: Int): List<FitTemplate> {
         if (n < 1) return emptyList()
         val out = ArrayList<FitTemplate>()
-        out.add(FitTemplate("1 row", false, listOf(n)))
+        out.add(FitTemplate("Horizontal strip", false, listOf(n)))
         for (r in 2..minOf(3, n - 1)) out.add(FitTemplate("$r rows", false, split(n, r)))
-        out.add(FitTemplate("1 column", true, listOf(n)))
+        out.add(FitTemplate("Vertical strip", true, listOf(n)))
         for (c in 2..minOf(3, n - 1)) out.add(FitTemplate("$c columns", true, split(n, c)))
         return out
     }
