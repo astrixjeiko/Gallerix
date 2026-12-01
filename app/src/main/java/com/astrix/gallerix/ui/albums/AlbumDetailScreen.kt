@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -25,7 +26,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
 
@@ -56,6 +59,7 @@ fun AlbumDetailScreen(
     }
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty()
+    val gridState = rememberLazyGridState()
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -89,54 +93,65 @@ fun AlbumDetailScreen(
 
         // The grid has twice as many slots as photos per row: a photo takes 2, an album tile takes
         // `columns`, so two album tiles always fit side by side whatever the photo size.
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns * 2),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .pinchToChangeColumns(columns, onChange = onColumnsChange)
-        ) {
-            if (subAlbums.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "albums_title") {
-                    SectionTitle("Albums")
-                }
-                items(subAlbums, key = { "album_${it.id}" }, span = { GridItemSpan(columns) }) { sub ->
-                    AlbumCard(
-                        sub,
-                        onClick = { if (!selecting) onOpenFolder(it) },
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
-                    )
-                }
-                if (list.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "media_title") {
-                        SectionTitle("Photos & videos")
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyVerticalGrid(
+                state = gridState,
+                columns = GridCells.Fixed(columns * 2),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pinchToChangeColumns(columns, onChange = onColumnsChange)
+            ) {
+                if (subAlbums.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "albums_title") {
+                        SectionTitle("Albums")
+                    }
+                    items(subAlbums, key = { "album_${it.id}" }, span = { GridItemSpan(columns) }) { sub ->
+                        AlbumCard(
+                            sub,
+                            onClick = { if (!selecting) onOpenFolder(it) },
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                        )
+                    }
+                    if (list.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "media_title") {
+                            SectionTitle("Photos & videos")
+                        }
                     }
                 }
-            }
-            if (subAlbums.isEmpty() && list.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
-                    Text(
-                        "Nothing here",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(24.dp)
+                if (subAlbums.isEmpty() && list.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
+                        Text(
+                            "Nothing here",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(24.dp)
+                        )
+                    }
+                }
+                itemsIndexed(
+                    list,
+                    key = { _, item -> item.id },
+                    span = { _, _ -> GridItemSpan(2) }
+                ) { index, item ->
+                    Thumb(
+                        item = item,
+                        onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(list, index) },
+                        selectionMode = selecting,
+                        selected = item.id in selected,
+                        onLongClick = { vm.toggleSelect(item.id) }
                     )
                 }
             }
-            itemsIndexed(
-                list,
-                key = { _, item -> item.id },
-                span = { _, _ -> GridItemSpan(2) }
-            ) { index, item ->
-                Thumb(
-                    item = item,
-                    onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(list, index) },
-                    selectionMode = selecting,
-                    selected = item.id in selected,
-                    onLongClick = { vm.toggleSelect(item.id) }
-                )
-            }
+            ScrollToTopPill(
+                state = gridState,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+            )
+            FastScrollbar(
+                state = gridState,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, bottom = 120.dp)
+            )
         }
     }
 }

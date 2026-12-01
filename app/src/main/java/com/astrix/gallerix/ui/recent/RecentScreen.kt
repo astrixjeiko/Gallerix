@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -13,10 +14,13 @@ import com.astrix.gallerix.data.GridEntry
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.DateLabel
+import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.TabBarClearance
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
 import com.astrix.gallerix.ui.selection.SelectionOverlay
 
@@ -29,12 +33,14 @@ fun RecentScreen(
     onSetupLock: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
     onCollage: (List<GalleryItem>) -> Unit = {},
+    onHideBar: (Boolean) -> Unit = {},
     onOpen: (GalleryItem) -> Unit = {}
 ) {
     val entries by vm.entries.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty()
     val trash by vm.trash.collectAsStateWithLifecycle()
+    val gridState = rememberLazyGridState()
     LaunchedEffect(Unit) { vm.refresh() }
 
     Box(Modifier.fillMaxSize()) {
@@ -47,44 +53,72 @@ fun RecentScreen(
                     badge = trash.size
                 )
             }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                // Extra room at the bottom so the floating bars never hide the last row
-                contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 0.dp, bottom = TabBarClearance
-                ),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pinchToChangeColumns(columns, onChange = onColumnsChange)
-            ) {
-                items(
-                    items = entries,
-                    key = { it.key },
-                    span = { e ->
-                        if (e is GridEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1)
-                    },
-                    contentType = { if (it is GridEntry.Header) 0 else 1 }
-                ) { entry ->
-                    when (entry) {
-                        is GridEntry.Header -> DateLabel(
-                            entry.label, entry.count,
-                            first = entry === entries.firstOrNull()
-                        )
-                        is GridEntry.Media -> {
-                            val item = entry.item
-                            Thumb(
-                                item = item,
-                                // While selecting, a tap adds or removes instead of opening
-                                onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(item) },
-                                selectionMode = selecting,
-                                selected = item.id in selected,
-                                onLongClick = { vm.toggleSelect(item.id) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(columns),
+                    // Extra room at the bottom so the floating bars never hide the last row
+                    contentPadding = PaddingValues(
+                        start = 16.dp, end = 16.dp, top = 0.dp, bottom = TabBarClearance
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hideBarOnScroll(onHideBar)
+                        .pinchToChangeColumns(columns, onChange = onColumnsChange)
+                ) {
+                    items(
+                        items = entries,
+                        key = { it.key },
+                        span = { e ->
+                            if (e is GridEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1)
+                        },
+                        contentType = { if (it is GridEntry.Header) 0 else 1 }
+                    ) { entry ->
+                        when (entry) {
+                            is GridEntry.Header -> DateLabel(
+                                entry.label, entry.count,
+                                first = entry === entries.firstOrNull()
                             )
+                            is GridEntry.Media -> {
+                                val item = entry.item
+                                Thumb(
+                                    item = item,
+                                    // While selecting, a tap adds or removes instead of opening
+                                    onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(item) },
+                                    selectionMode = selecting,
+                                    selected = item.id in selected,
+                                    onLongClick = { vm.toggleSelect(item.id) }
+                                )
+                            }
                         }
                     }
                 }
+
+                ScrollToTopPill(
+                    state = gridState,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    onJumped = { onHideBar(false) }   // bring the tab bar back
+                )
+
+                // Fast-scroll handle. The bubble shows the date section you are passing.
+                FastScrollbar(
+                    state = gridState,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, bottom = TabBarClearance),
+                    label = { index ->
+                        // The nearest date header at or above this position
+                        var i = index.coerceAtMost(entries.lastIndex)
+                        var found: String? = null
+                        while (i >= 0 && found == null) {
+                            (entries[i] as? GridEntry.Header)?.let { found = it.label }
+                            i--
+                        }
+                        found
+                    }
+                )
             }
         }
 

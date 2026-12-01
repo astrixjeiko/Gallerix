@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
+import com.astrix.gallerix.ui.components.DeleteChoiceDialog
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import kotlinx.coroutines.Dispatchers
@@ -46,17 +47,31 @@ fun ViewerRoute(
     var copyItem by remember { mutableStateOf<GalleryItem?>(null) }
     var pendingMove by remember { mutableStateOf<Pair<GalleryItem, String>?>(null) }
     var pendingDelete by remember { mutableStateOf(false) }
+    var pendingPermanent by remember { mutableStateOf(false) }
+    var deleteItem by remember { mutableStateOf<GalleryItem?>(null) }
+    var renameItem by remember { mutableStateOf<GalleryItem?>(null) }
+    var pendingRename by remember { mutableStateOf<Pair<GalleryItem, String>?>(null) }
 
     // Runs when the user answers the system's "Allow?" dialog
     val approval = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         val move = pendingMove
+        val rename = pendingRename
         val deleting = pendingDelete
+        val permanent = pendingPermanent
         pendingMove = null
+        pendingRename = null
         pendingDelete = false
+        pendingPermanent = false
         if (result.resultCode == Activity.RESULT_OK) {
-            if (move != null) {
+            if (rename != null) {
+                scope.launch {
+                    val ok = FileOps.rename(context, rename.first.uri, rename.second)
+                    Toast.makeText(context, if (ok) "Renamed" else "Could not rename", Toast.LENGTH_SHORT).show()
+                    vm.refresh()
+                }
+            } else if (move != null) {
                 scope.launch {
                     val ok = FileOps.moveToFolder(context, move.first.uri, move.second)
                     Toast.makeText(context, if (ok) "Moved" else "Could not move", Toast.LENGTH_SHORT).show()
@@ -65,6 +80,10 @@ fun ViewerRoute(
                 }
             } else if (deleting) {
                 Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
+                vm.refresh()
+                onBack()
+            } else if (permanent) {
+                Toast.makeText(context, "Deleted forever", Toast.LENGTH_SHORT).show()
                 vm.refresh()
                 onBack()
             }
@@ -88,17 +107,48 @@ fun ViewerRoute(
         vm = vm,
         onBack = onBack,
         onEdit = onEdit,
+        onRename = { renameItem = it },
         onMove = { moveItem = it },
-        onDelete = { item ->
-            pendingDelete = true
-            approval.launch(
-                IntentSenderRequest.Builder(FileOps.trashRequest(context, listOf(item.uri), true)).build()
-            )
-        },
+        onDelete = { item -> deleteItem = item },   // ask first: Trash or permanent
         onInfo = { infoItem = it },
         loopVideo = loopVideo,
         muteVideo = muteVideo,
     )
+
+    renameItem?.let { item ->
+        RenameDialog(
+            currentName = item.displayName,
+            onConfirm = { newName ->
+                renameItem = null
+                pendingRename = item to newName
+                approval.launch(
+                    IntentSenderRequest.Builder(FileOps.writeRequest(context, listOf(item.uri))).build()
+                )
+            },
+            onDismiss = { renameItem = null }
+        )
+    }
+
+    deleteItem?.let { item ->
+        DeleteChoiceDialog(
+            count = 1,
+            onTrash = {
+                deleteItem = null
+                pendingDelete = true
+                approval.launch(
+                    IntentSenderRequest.Builder(FileOps.trashRequest(context, listOf(item.uri), true)).build()
+                )
+            },
+            onPermanent = {
+                deleteItem = null
+                pendingPermanent = true
+                approval.launch(
+                    IntentSenderRequest.Builder(FileOps.deleteRequest(context, listOf(item.uri))).build()
+                )
+            },
+            onDismiss = { deleteItem = null }
+        )
+    }
 
     moveItem?.let { item ->
         // Only folders that Android allows for this kind of file
@@ -167,6 +217,38 @@ internal fun MoveDialog(
             Button(enabled = clean.isNotEmpty(), onClick = { onPick("$root/$clean/") }) {
                 Text("Create and move")
             }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+/** Asks for a new name. The file extension (.jpg and so on) stays as it is. */
+@Composable
+private fun RenameDialog(currentName: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    val dot = currentName.lastIndexOf('.')
+    val extension = if (dot > 0) currentName.substring(dot) else ""
+    val baseName = if (dot > 0) currentName.substring(0, dot) else currentName
+    var text by remember { mutableStateOf(baseName) }
+    // Characters that are not allowed in file names
+    val clean = text.trim().replace(Regex("[\\\\/:*?\"<>|]"), "")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text("Name") },
+                suffix = { Text(extension) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(
+                enabled = clean.isNotEmpty() && clean != baseName,
+                onClick = { onConfirm(clean + extension) }
+            ) { Text("Rename") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

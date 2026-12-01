@@ -66,6 +66,7 @@ fun ViewerScreen(
     loopVideo: Boolean = true,
     muteVideo: Boolean = false,
     onEdit: (GalleryItem) -> Unit = {},
+    onRename: (GalleryItem) -> Unit = {},
     onMove: (GalleryItem) -> Unit = {},
     onDelete: (GalleryItem) -> Unit = {},
     onInfo: (GalleryItem) -> Unit = {}
@@ -218,8 +219,8 @@ fun ViewerScreen(
                     .navigationBarsPadding().padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                ViewerAction(Icons.Outlined.Share, "Share") { shareItem(context, current) }
                 ViewerAction(Icons.Outlined.Edit, "Edit") { onEdit(current) }
+                ViewerAction(Icons.Outlined.DriveFileRenameOutline, "Rename") { onRename(current) }
                 ViewerAction(Icons.AutoMirrored.Outlined.DriveFileMove, "Move") { onMove(current) }
                 ViewerAction(Icons.Outlined.Delete, "Delete") { onDelete(current) }
                 ViewerAction(Icons.Outlined.Info, "Info") { onInfo(current) }

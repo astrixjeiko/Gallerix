@@ -70,7 +70,7 @@ fun ScreenHeader(
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)
-            .heightIn(min = 38.dp),
+            .heightIn(min = 38.dp),   // as tall as the round button, so every tab's header lines up
         verticalAlignment = Alignment.CenterVertically
     ) {
         Image(
@@ -129,7 +129,10 @@ fun RoundIconButton(
     }
 }
 
-/** "Today ......... 8 items" above a group of photos. */
+/**
+ * "Today ......... 8 items" above a group of photos.
+ * first = true for the section right under the header, which sits closer to it.
+ */
 @Composable
 fun DateLabel(label: String, count: Int, modifier: Modifier = Modifier, first: Boolean = false) {
     Row(
@@ -235,7 +238,7 @@ fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun SettingLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = modifier)
+    Text(text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = modifier)
 }
 
 @Composable
@@ -243,6 +246,7 @@ fun SettingHint(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
         fontSize = 11.sp,
+        lineHeight = 15.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
     )

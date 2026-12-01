@@ -2,6 +2,20 @@ package com.astrix.gallerix
 
 import android.os.Bundle
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.navigation.NavBackStackEntry
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
@@ -15,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,6 +78,33 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Settings("settings", "Settings", Icons.Outlined.Settings)
 }
 
+private fun tabIndexOf(route: String?) = Tab.entries.indexOfFirst { it.route == route }
+
+/** Moving between two tabs slides sideways, in the direction of the swipe. Everything else fades. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnter(): EnterTransition {
+    val from = tabIndexOf(initialState.destination.route)
+    val to = tabIndexOf(targetState.destination.route)
+    return if (from >= 0 && to >= 0 && from != to) {
+        val dir = if (to > from) AnimatedContentTransitionScope.SlideDirection.Left
+        else AnimatedContentTransitionScope.SlideDirection.Right
+        slideIntoContainer(dir, tween(260)) + fadeIn(tween(260))
+    } else {
+        fadeIn(tween(220))
+    }
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabExit(): ExitTransition {
+    val from = tabIndexOf(initialState.destination.route)
+    val to = tabIndexOf(targetState.destination.route)
+    return if (from >= 0 && to >= 0 && from != to) {
+        val dir = if (to > from) AnimatedContentTransitionScope.SlideDirection.Left
+        else AnimatedContentTransitionScope.SlideDirection.Right
+        slideOutOfContainer(dir, tween(260)) + fadeOut(tween(260))
+    } else {
+        fadeOut(tween(220))
+    }
+}
+
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -103,6 +145,21 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     val selecting = selected.isNotEmpty()
     val showBar = (currentRoute == null || Tab.entries.any { it.route == currentRoute }) && !selecting
 
+    // Scrolling down in Recent hides the tab bar. Any new screen shows it again.
+    var barHidden by remember { mutableStateOf(false) }
+    LaunchedEffect(currentRoute) { barHidden = false }
+
+    val tabIndex = tabIndexOf(currentRoute)
+    val swipeEnabled = tabIndex >= 0 && !selecting
+
+    fun goToTab(index: Int) {
+        nav.navigate(Tab.entries[index].route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     val tabSpecs = listOf(
         TabSpec(Tab.Recent.label, Tab.Recent.icon, PillViolet),
         TabSpec(Tab.Albums.label, Tab.Albums.icon, PillOrchid),
@@ -119,7 +176,28 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
             NavHost(
                 navController = nav,
                 startDestination = Tab.Recent.route,
-                modifier = Modifier.fillMaxSize()
+                enterTransition = { tabEnter() },
+                exitTransition = { tabExit() },
+                popEnterTransition = { tabEnter() },
+                popExitTransition = { tabExit() },
+                modifier = Modifier
+                    .fillMaxSize()
+                    // Swipe sideways to move to the next or previous tab
+                    .pointerInput(tabIndex, swipeEnabled) {
+                        if (!swipeEnabled) return@pointerInput
+                        var total = 0f
+                        val threshold = 72.dp.toPx()
+                        detectHorizontalDragGestures(
+                            onDragStart = { total = 0f },
+                            onDragEnd = {
+                                if (total < -threshold && tabIndex < Tab.entries.lastIndex) goToTab(tabIndex + 1)
+                                else if (total > threshold && tabIndex > 0) goToTab(tabIndex - 1)
+                                total = 0f
+                            },
+                            onDragCancel = { total = 0f },
+                            onHorizontalDrag = { _, dragAmount -> total += dragAmount }
+                        )
+                    }
             ) {
                 // ---- the four tabs ----
                 composable(Tab.Recent.route) {
@@ -130,6 +208,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             columns = settings.gridColumns,
                             onColumnsChange = { settingsVm.setGrid(it) },
                             onOpenTrash = { nav.navigate("trash") },
+                            onHideBar = { barHidden = it },
                             onCollage = { vm.openCollage(it); nav.navigate("collage") },
                             onSetupLock = {
                                 nav.navigate(Tab.Vault.route) {
@@ -225,20 +304,19 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                 }
             }
 
-            // The floating glass tab bar, only on the four main screens
-            if (showBar) {
+            // The floating glass tab bar: only on the four main screens, and it slides away
+            // while Recent scrolls down
+            AnimatedVisibility(
+                visible = showBar && !barHidden,
+                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
+                exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(220)),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
                 FloatingTabBar(
                     tabs = tabSpecs,
-                    selectedIndex = Tab.entries.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0),
-                    onSelect = { index ->
-                        nav.navigate(Tab.entries[index].route) {
-                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    selectedIndex = tabIndex.coerceAtLeast(0),
+                    onSelect = { index -> goToTab(index) },
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                 )

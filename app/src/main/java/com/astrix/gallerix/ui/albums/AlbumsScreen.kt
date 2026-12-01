@@ -54,10 +54,10 @@ fun AlbumsScreen(vm: MediaViewModel, grouped: Boolean = true, onOpenAlbum: (Albu
         ScreenHeader("Albums")
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = TabBarClearance),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = TabBarClearance),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().offset(y = (-10).dp)
         ) {
             items(albums, key = { it.id }) { album ->
                 AlbumCard(

@@ -58,6 +58,19 @@ object FileOps {
             }
         }
 
+    /** Call this only AFTER the user approved a writeRequest for this uri. */
+    suspend fun rename(context: Context, uri: Uri, newDisplayName: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, newDisplayName)
+            }
+            try {
+                context.contentResolver.update(uri, values, null, null) > 0
+            } catch (_: Exception) {
+                false
+            }
+        }
+
     fun describe(context: Context, uri: Uri): String {
         val columns = arrayOf(
             MediaStore.MediaColumns.DISPLAY_NAME,

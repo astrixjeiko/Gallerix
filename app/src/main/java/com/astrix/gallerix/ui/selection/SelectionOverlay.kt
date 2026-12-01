@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
+import com.astrix.gallerix.ui.components.DeleteChoiceDialog
 import com.astrix.gallerix.ui.theme.gallerix
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +71,7 @@ fun BoxScope.SelectionOverlay(
     var pendingMove by remember { mutableStateOf<Pair<List<GalleryItem>, String>?>(null) }
     var copyBatch by remember { mutableStateOf<List<GalleryItem>?>(null) }
     var hideBatch by remember { mutableStateOf<List<GalleryItem>>(emptyList()) }
+    var deleteBatch by remember { mutableStateOf<List<GalleryItem>?>(null) }
 
     var showSetup by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
@@ -91,6 +93,17 @@ fun BoxScope.SelectionOverlay(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             toast("Moved to Trash")
+            vm.clearSelection()
+            vm.refresh()
+        }
+    }
+
+    // Delete permanently: one approval, then the files are gone for good
+    val permanentDeleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            toast("Deleted forever")
             vm.clearSelection()
             vm.refresh()
         }
@@ -169,13 +182,9 @@ fun BoxScope.SelectionOverlay(
     }
 
     fun doDelete() {
+        // Ask first: Trash or permanent
         val batch = vm.selectedItems()
-        if (batch.isEmpty()) return
-        deleteLauncher.launch(
-            IntentSenderRequest.Builder(
-                FileOps.trashRequest(context, batch.map { it.uri }, true)
-            ).build()
-        )
+        if (batch.isNotEmpty()) deleteBatch = batch
     }
 
     fun doMove() {
@@ -312,6 +321,29 @@ fun BoxScope.SelectionOverlay(
                 folderPicker.launch(null)
             },
             onDismiss = { moveBatch = null }
+        )
+    }
+
+    deleteBatch?.let { batch ->
+        DeleteChoiceDialog(
+            count = batch.size,
+            onTrash = {
+                deleteBatch = null
+                deleteLauncher.launch(
+                    IntentSenderRequest.Builder(
+                        FileOps.trashRequest(context, batch.map { it.uri }, true)
+                    ).build()
+                )
+            },
+            onPermanent = {
+                deleteBatch = null
+                permanentDeleteLauncher.launch(
+                    IntentSenderRequest.Builder(
+                        FileOps.deleteRequest(context, batch.map { it.uri })
+                    ).build()
+                )
+            },
+            onDismiss = { deleteBatch = null }
         )
     }
 

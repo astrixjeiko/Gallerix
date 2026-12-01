@@ -59,6 +59,8 @@ fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                // 16 dp margin + 66 dp tab bar + the phone's nav bar, then 14 dp more.
+                // With the footer's own 6 dp that is a 20 dp gap, like the one above the pills.
                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -168,6 +170,7 @@ fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
                     Text(
                         "Unlock the Vault first to change how it unlocks.",
                         fontSize = 13.sp,
+                        lineHeight = 18.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
@@ -194,9 +197,9 @@ fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
                         modifier = Modifier.size(64.dp).clip(RoundedCornerShape(18.dp))
                     )
                     Column {
-                        Text("Gallerix", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Version $versionName", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("© 2026 Astrix", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Gallerix", fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Version $versionName", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("© 2026 Astrix", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
