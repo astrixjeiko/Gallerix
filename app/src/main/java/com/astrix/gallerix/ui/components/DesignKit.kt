@@ -1,13 +1,19 @@
 package com.astrix.gallerix.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -16,6 +22,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -23,7 +30,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -130,27 +140,48 @@ fun RoundIconButton(
 }
 
 /**
- * "Today ......... 8 items" above a group of photos.
+ * "Today ......... 8 items (o)" above a group of photos.
  * first = true for the section right under the header, which sits closer to it.
+ * onSelect adds a round button that selects the whole section; selected shows it ticked.
  */
 @Composable
-fun DateLabel(label: String, count: Int, modifier: Modifier = Modifier, first: Boolean = false) {
+fun DateLabel(
+    label: String,
+    count: Int,
+    modifier: Modifier = Modifier,
+    first: Boolean = false,
+    selected: Boolean = false,
+    onSelect: (() -> Unit)? = null
+) {
     Row(
         modifier.fillMaxWidth().padding(
             start = 2.dp, end = 2.dp,
             top = if (first) 3.dp else 14.dp,
             bottom = 8.dp
         ),
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             label, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
         )
         Text(
             itemsLabel(count), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (onSelect != null) {
+            Icon(
+                if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = if (selected) "Unselect all in $label" else "Select all in $label",
+                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.gallerix.textTertiary,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onSelect)
+            )
+        }
     }
 }
 
@@ -451,5 +482,60 @@ fun BrandFooter(modifier: Modifier = Modifier) {
         listOf(PillViolet, PillOrchid, PillCyan, PillOcean).forEach {
             Box(Modifier.width(20.dp).height(6.dp).background(it, CircleShape))
         }
+    }
+}
+
+/**
+ * A smooth 0 to 1 slider. The handle is drawn from `value`, so it always moves with it.
+ * onValueChangeFinished is called when the finger lifts (or after a tap), a good moment to save.
+ */
+@Composable
+fun SoftSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onValueChangeFinished: () -> Unit = {}
+) {
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val active = MaterialTheme.gallerix.ocean
+    val latestChange by rememberUpdatedState(onValueChange)
+    val latestFinished by rememberUpdatedState(onValueChangeFinished)
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .alpha(if (enabled) 1f else 0.4f)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                val pad = 14.dp.toPx()
+                detectTapGestures { p ->
+                    latestChange(((p.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
+                    latestFinished()
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                val pad = 14.dp.toPx()
+                detectHorizontalDragGestures(
+                    onDragStart = { p ->
+                        latestChange(((p.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = { latestFinished() },
+                    onDragCancel = { latestFinished() },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        latestChange(((change.position.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
+                    }
+                )
+            }
+    ) {
+        val pad = 14.dp.toPx()
+        val usable = size.width - 2 * pad
+        val cy = size.height / 2f
+        val x = pad + usable * value.coerceIn(0f, 1f)
+        drawLine(track, Offset(pad, cy), Offset(pad + usable, cy), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(active, Offset(pad, cy), Offset(x, cy), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
+        drawCircle(active, 11.dp.toPx(), Offset(x, cy))
     }
 }

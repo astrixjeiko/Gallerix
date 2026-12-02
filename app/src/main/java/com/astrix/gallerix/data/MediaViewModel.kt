@@ -91,6 +91,14 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         _selected.value = items.mapTo(HashSet()) { it.id }
     }
 
+    /** Selects every item of a day or month. If they are all selected already, unselects them. */
+    fun toggleGroup(items: List<GalleryItem>) {
+        val ids = items.map { it.id }
+        _selected.update { current ->
+            if (ids.isNotEmpty() && ids.all { it in current }) current - ids.toSet() else current + ids
+        }
+    }
+
     fun clearSelection() {
         if (_selected.value.isNotEmpty()) _selected.value = emptySet()
     }
@@ -152,6 +160,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         editorItem = item
     }
 
+    var joinItems: List<GalleryItem> = emptyList()
+        private set
+
+    fun openJoin(list: List<GalleryItem>) {
+        joinItems = list
+    }
+
     var collageItems: List<GalleryItem> = emptyList()
         private set
 
@@ -208,10 +223,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sortItems(list: List<GalleryItem>, by: String, descending: Boolean): List<GalleryItem> {
         val base: Comparator<GalleryItem> = when (by) {
-            SortBy.MODIFIED -> compareBy<GalleryItem> { it.dateModified }
-            SortBy.NAME -> compareBy<GalleryItem, String>(String.CASE_INSENSITIVE_ORDER) { it.displayName }
-            SortBy.SIZE -> compareBy<GalleryItem> { it.size }
-            else -> compareBy<GalleryItem> { it.dateCreated }   // exact time, so a day is ordered by time too
+            SortBy.MODIFIED -> compareBy { it.dateModified }
+            SortBy.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName }
+            SortBy.SIZE -> compareBy { it.size }
+            else -> compareBy { it.dateCreated }   // exact time, so a day is ordered by time too
         }
         val full = base.thenBy { it.id }
         return list.sortedWith(if (descending) full.reversed() else full)
@@ -314,8 +329,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             if (key != lastKey) {
                 closeSection()
                 val label = if (byMonth) {
-                    val month = key as YearMonth
-                    when (month) {
+                    when (val month = key as YearMonth) {
                         thisMonth -> "This month"
                         thisMonth.minusMonths(1) -> "Last month"
                         else -> month.format(monthFormat)

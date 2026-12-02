@@ -22,7 +22,9 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import com.astrix.gallerix.ui.components.RenameDialog
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,7 +55,8 @@ fun BoxScope.SelectionOverlay(
     vault: VaultViewModel,
     scopeItems: () -> List<GalleryItem>,
     onSetupLock: () -> Unit,
-    onCollage: (List<GalleryItem>) -> Unit = {}
+    onCollage: (List<GalleryItem>) -> Unit = {},
+    onJoin: (List<GalleryItem>) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -61,6 +64,11 @@ fun BoxScope.SelectionOverlay(
     val selecting = selected.isNotEmpty()
 
     // The Collage button only appears for 2 to 9 photos (no videos or GIFs)
+    // Join: two or more videos and nothing else
+    val canJoin = remember(selected) {
+        val chosen = vm.selectedItems()
+        chosen.size in 2..10 && chosen.all { it.isVideo }
+    }
     val canCollage = remember(selected) {
         val chosen = vm.selectedItems()
         chosen.size in 2..9 && chosen.none { it.isVideo || it.isGif }
@@ -72,6 +80,8 @@ fun BoxScope.SelectionOverlay(
     var copyBatch by remember { mutableStateOf<List<GalleryItem>?>(null) }
     var hideBatch by remember { mutableStateOf<List<GalleryItem>>(emptyList()) }
     var deleteBatch by remember { mutableStateOf<List<GalleryItem>?>(null) }
+    var renameItem by remember { mutableStateOf<GalleryItem?>(null) }
+    var pendingRename by remember { mutableStateOf<Pair<GalleryItem, String>?>(null) }
 
     var showSetup by remember { mutableStateOf(false) }
     var showConfirm by remember { mutableStateOf(false) }
@@ -106,6 +116,22 @@ fun BoxScope.SelectionOverlay(
             toast("Deleted forever")
             vm.clearSelection()
             vm.refresh()
+        }
+    }
+
+    // Rename: after approval, change the file's name
+    val renameLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val rename = pendingRename
+        pendingRename = null
+        if (result.resultCode == Activity.RESULT_OK && rename != null) {
+            scope.launch {
+                val ok = FileOps.rename(context, rename.first.uri, rename.second)
+                toast(if (ok) "Renamed" else "Could not rename")
+                vm.clearSelection()
+                vm.refresh()
+            }
         }
     }
 
@@ -172,7 +198,18 @@ fun BoxScope.SelectionOverlay(
 
     // ---------- actions ----------
 
-    fun doShare() = FileOps.share(context, vm.selectedItems())
+    fun doRename() {
+        // Only offered when exactly one item is selected
+        val item = vm.selectedItems().singleOrNull() ?: return
+        renameItem = item
+    }
+
+    fun doJoin() {
+        val videos = vm.selectedItems()
+        if (videos.size !in 2..10 || videos.any { !it.isVideo }) return
+        vm.clearSelection()
+        onJoin(videos)
+    }
 
     fun doCollage() {
         val photos = vm.selectedItems()
@@ -274,13 +311,19 @@ fun BoxScope.SelectionOverlay(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                ActionButton(Icons.Outlined.Share, "Share", { doShare() }, Modifier.weight(1f))
+                // One slot that changes: Rename for a single item, Collage for several photos,
+                // Join for several videos.
+                // So the bar always keeps the same number of buttons.
+                if (selected.size == 1) {
+                    ActionButton(Icons.Outlined.DriveFileRenameOutline, "Rename", { doRename() }, Modifier.weight(1f))
+                } else if (canCollage) {
+                    ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.weight(1f))
+                } else if (canJoin) {
+                    ActionButton(Icons.Outlined.VideoLibrary, "Join", { doJoin() }, Modifier.weight(1f))
+                }
                 ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.weight(1f))
                 ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.weight(1f))
                 ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.weight(1f))
-                if (canCollage) {
-                    ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.weight(1f))
-                }
             }
         }
     }
@@ -344,6 +387,20 @@ fun BoxScope.SelectionOverlay(
                 )
             },
             onDismiss = { deleteBatch = null }
+        )
+    }
+
+    renameItem?.let { item ->
+        RenameDialog(
+            currentName = item.displayName,
+            onConfirm = { newName ->
+                renameItem = null
+                pendingRename = item to newName
+                renameLauncher.launch(
+                    IntentSenderRequest.Builder(FileOps.writeRequest(context, listOf(item.uri))).build()
+                )
+            },
+            onDismiss = { renameItem = null }
         )
     }
 

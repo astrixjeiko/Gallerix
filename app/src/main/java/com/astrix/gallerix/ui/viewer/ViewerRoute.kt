@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.ui.components.DeleteChoiceDialog
+import com.astrix.gallerix.ui.components.RenameDialog
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import kotlinx.coroutines.Dispatchers
@@ -217,38 +218,6 @@ internal fun MoveDialog(
             Button(enabled = clean.isNotEmpty(), onClick = { onPick("$root/$clean/") }) {
                 Text("Create and move")
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
-}
-
-/** Asks for a new name. The file extension (.jpg and so on) stays as it is. */
-@Composable
-private fun RenameDialog(currentName: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    val dot = currentName.lastIndexOf('.')
-    val extension = if (dot > 0) currentName.substring(dot) else ""
-    val baseName = if (dot > 0) currentName.substring(0, dot) else currentName
-    var text by remember { mutableStateOf(baseName) }
-    // Characters that are not allowed in file names
-    val clean = text.trim().replace(Regex("[\\\\/:*?\"<>|]"), "")
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Rename") },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text("Name") },
-                suffix = { Text(extension) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            Button(
-                enabled = clean.isNotEmpty() && clean != baseName,
-                onClick = { onConfirm(clean + extension) }
-            ) { Text("Rename") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

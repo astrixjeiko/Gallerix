@@ -4,16 +4,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +34,7 @@ import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SettingToggleRow
 import com.astrix.gallerix.ui.components.SettingsGroup
+import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlin.math.roundToInt
 
@@ -155,7 +152,11 @@ fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
                         color = MaterialTheme.gallerix.ocean
                     )
                 }
-                Slider(state = rememberSliderState(value = quality, steps = 0, trackRange = 50f..100f), onValueChange = { quality = it }, modifier = Modifier, enabled = true, onValueChangeFinished = { settingsVm.setQuality(quality.roundToInt()) }, colors = SliderDefaults.colors(thumbColor = MaterialTheme.gallerix.ocean, activeTrackColor = MaterialTheme.gallerix.ocean), interactionSource = remember { MutableInteractionSource() })
+                SoftSlider(
+                    value = (quality - 50f) / 50f,                  // 50% to 100% shown as 0 to 1
+                    onValueChange = { quality = (50f + it * 50f).roundToInt().toFloat() },
+                    onValueChangeFinished = { settingsVm.setQuality(quality.roundToInt()) }
+                )
                 SettingDivider()
                 SettingToggleRow(
                     title = "Keep photo details",

@@ -36,6 +36,7 @@ fun AlbumDetailRoute(
     onOpen: (List<GalleryItem>, Int) -> Unit,
     onSetupLock: () -> Unit,
     onCollage: (List<GalleryItem>) -> Unit = {},
+    onJoin: (List<GalleryItem>) -> Unit = {},
     onOpenFolder: (Album) -> Unit = {},
     columns: Int = 4,
     onColumnsChange: (Int) -> Unit = {}
@@ -115,7 +116,8 @@ fun AlbumDetailRoute(
             vault = vault,
             scopeItems = { directItems },
             onSetupLock = onSetupLock,
-            onCollage = onCollage
+            onCollage = onCollage,
+            onJoin = onJoin
         )
     }
 

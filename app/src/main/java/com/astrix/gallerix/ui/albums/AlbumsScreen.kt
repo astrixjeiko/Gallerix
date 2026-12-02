@@ -33,7 +33,6 @@ import coil3.request.ImageRequest
 import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ScreenHeader
-import com.astrix.gallerix.ui.components.TabBarClearance
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.theme.PillCyan
 import com.astrix.gallerix.ui.theme.PillOrchid
@@ -49,12 +48,17 @@ fun AlbumsScreen(vm: MediaViewModel, grouped: Boolean = true, onOpenAlbum: (Albu
     val top by vm.albums.collectAsStateWithLifecycle()
     val flat by vm.flatAlbums.collectAsStateWithLifecycle()
     val albums = if (grouped) top else flat
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Albums")
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = TabBarClearance),
+            // Bottom: tab bar (66 dp + 16 dp margin + the phone's nav bar) + 20 dp, the same gap as between
+            // two rows of cards (16 dp spacing + 4 dp card top padding). The grid sits 10 dp higher, hence 92.
+            // The grid starts 10 dp higher (over the empty space under the header) so the tilted card
+            // behind a collection is not cut off, and 10 dp of padding puts the cards back where they were.
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 92.dp + navBottom),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize().offset(y = (-10).dp)
@@ -109,7 +113,7 @@ internal fun AlbumCard(
         }
         Column(
             Modifier
-                .padding(top = 4.dp)
+                .padding(top = 4.dp)   // room for the tilted card behind a collection; also sets the gap under the header
                 .fillMaxWidth()
                 .shadow(6.dp, cardShape, ambientColor = x.shadow, spotColor = x.shadow)
                 .clip(cardShape)

@@ -59,6 +59,8 @@ import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
+import com.astrix.gallerix.ui.editor.JoinVideosScreen
+import com.astrix.gallerix.ui.editor.VideoEditorScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
@@ -210,6 +212,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onOpenTrash = { nav.navigate("trash") },
                             onHideBar = { barHidden = it },
                             onCollage = { vm.openCollage(it); nav.navigate("collage") },
+                            onJoin = { vm.openJoin(it); nav.navigate("join") },
                             onSetupLock = {
                                 nav.navigate(Tab.Vault.route) {
                                     popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -258,6 +261,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         },
                         onSetupLock = { nav.navigate(Tab.Vault.route) },
                         onCollage = { vm.openCollage(it); nav.navigate("collage") },
+                        onJoin = { vm.openJoin(it); nav.navigate("join") },
                         onOpenFolder = { nav.navigate("album/${it.id}") },
                         columns = settings.gridColumns,
                         onColumnsChange = { settingsVm.setGrid(it) }
@@ -270,11 +274,17 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         loopVideo = settings.loopVideo,
                         muteVideo = settings.muteVideo,
                         onEdit = { item ->
-                            if (item.isVideo || item.isGif) {
-                                Toast.makeText(context, "Only photos can be edited", Toast.LENGTH_SHORT).show()
-                            } else {
-                                vm.openEditor(item)
-                                nav.navigate("editor")
+                            when {
+                                item.isGif ->
+                                    Toast.makeText(context, "GIFs can't be edited", Toast.LENGTH_SHORT).show()
+                                item.isVideo -> {
+                                    vm.openEditor(item)
+                                    nav.navigate("videoeditor")
+                                }
+                                else -> {
+                                    vm.openEditor(item)
+                                    nav.navigate("editor")
+                                }
                             }
                         }
                     )
@@ -288,6 +298,12 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         defaultQuality = settings.saveQuality,
                         preserveExif = settings.preserveExif
                     )
+                }
+                composable("join") {
+                    JoinVideosScreen(vm, onClose = { nav.popBackStack() })
+                }
+                composable("videoeditor") {
+                    VideoEditorScreen(vm, onClose = { nav.popBackStack() })
                 }
                 composable("collage") {
                     CollageScreen(

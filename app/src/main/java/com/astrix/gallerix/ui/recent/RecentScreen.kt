@@ -33,6 +33,7 @@ fun RecentScreen(
     onSetupLock: () -> Unit = {},
     onOpenTrash: () -> Unit = {},
     onCollage: (List<GalleryItem>) -> Unit = {},
+    onJoin: (List<GalleryItem>) -> Unit = {},
     onHideBar: (Boolean) -> Unit = {},
     onOpen: (GalleryItem) -> Unit = {}
 ) {
@@ -41,6 +42,25 @@ fun RecentScreen(
     val selecting = selected.isNotEmpty()
     val trash by vm.trash.collectAsStateWithLifecycle()
     val gridState = rememberLazyGridState()
+
+    // The photos of each day or month, so a header can select its whole section
+    val sections = remember(entries) {
+        val map = HashMap<String, List<GalleryItem>>()
+        var key: String? = null
+        var current = ArrayList<GalleryItem>()
+        for (e in entries) {
+            when (e) {
+                is GridEntry.Header -> {
+                    key?.let { map[it] = current }
+                    key = e.key
+                    current = ArrayList()
+                }
+                is GridEntry.Media -> current.add(e.item)
+            }
+        }
+        key?.let { map[it] = current }
+        map
+    }
     LaunchedEffect(Unit) { vm.refresh() }
 
     Box(Modifier.fillMaxSize()) {
@@ -77,10 +97,15 @@ fun RecentScreen(
                         contentType = { if (it is GridEntry.Header) 0 else 1 }
                     ) { entry ->
                         when (entry) {
-                            is GridEntry.Header -> DateLabel(
-                                entry.label, entry.count,
-                                first = entry === entries.firstOrNull()
-                            )
+                            is GridEntry.Header -> {
+                                val group = sections[entry.key].orEmpty()
+                                DateLabel(
+                                    entry.label, entry.count,
+                                    first = entry === entries.firstOrNull(),
+                                    selected = group.isNotEmpty() && group.all { it.id in selected },
+                                    onSelect = { vm.toggleGroup(group) }
+                                )
+                            }
                             is GridEntry.Media -> {
                                 val item = entry.item
                                 Thumb(
@@ -127,7 +152,8 @@ fun RecentScreen(
             vault = vault,
             scopeItems = { vm.items.value },
             onSetupLock = onSetupLock,
-            onCollage = onCollage
+            onCollage = onCollage,
+            onJoin = onJoin
         )
     }
 }
