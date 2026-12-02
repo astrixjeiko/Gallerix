@@ -16,15 +16,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +39,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -43,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,8 +62,15 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.ui.components.IconCarousel
 import com.astrix.gallerix.data.MediaViewModel
 import kotlinx.coroutines.launch
+
+/** Hold-to-fast-forward: playback speed while a side of the screen is held. */
+private const val HOLD_SPEED = 2f
+
+/** How much of the screen width, on each side, reacts to the hold (0.30 = 30% left and 30% right). */
+private const val HOLD_EDGE_FRACTION = 0.30f
 
 @SuppressLint("ConfigurationScreenWidthHeight")
 @Composable
@@ -83,11 +97,17 @@ fun ViewerScreen(
     ) { items.size }
     var zoomed by remember { mutableStateOf(false) }
     var barsVisible by remember { mutableStateOf(true) }
+    var fastForward by remember { mutableStateOf(false) }   // true while a side is held
+    val haptic = LocalHapticFeedback.current
 
     // ONE player for the whole viewer, created only when the first video is shown
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { player?.release() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player?.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        player?.pause()
+        player?.setPlaybackSpeed(1f)
+        fastForward = false
+    }
     LaunchedEffect(loopVideo, player) {
         player?.repeatMode = if (loopVideo) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
     }
@@ -105,6 +125,8 @@ fun ViewerScreen(
             val p = player ?: ExoPlayer.Builder(context).build().apply {
                 repeatMode = Player.REPEAT_MODE_ALL   // videos loop forever
             }.also { player = it }
+            p.setPlaybackSpeed(1f)
+            fastForward = false
             p.setMediaItem(MediaItem.fromUri(item.uri))
             p.prepare()
             p.playWhenReady = true
@@ -158,6 +180,33 @@ fun ViewerScreen(
                     }
                 }
             }
+            // Hold the left or right side of a video to play it at 2x. Let go to go back to normal.
+            .pointerInput(current.isVideo, player) {
+                if (!current.isVideo) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val edge = size.width * HOLD_EDGE_FRACTION
+                    val onSide = down.position.x < edge || down.position.x > size.width - edge
+                    if (!onSide) return@awaitEachGesture
+                    val p = player ?: return@awaitEachGesture
+                    // Returns null when the finger moved (a swipe) or lifted early (a tap)
+                    awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+
+                    fastForward = true
+                    p.setPlaybackSpeed(HOLD_SPEED)
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    try {
+                        // Keep the finger's events away from the pager until it lifts
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.forEach { it.consume() }
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        fastForward = false
+                        p.setPlaybackSpeed(1f)
+                    }
+                }
+            }
     ) {
         HorizontalPager(
             state = pagerState,
@@ -188,7 +237,27 @@ fun ViewerScreen(
         }
 
         AnimatedVisibility(
-            visible = barsVisible && dragY == 0f,
+            visible = fastForward,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Row(
+                Modifier
+                    .statusBarsPadding()
+                    .padding(top = 16.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Filled.FastForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Text("${HOLD_SPEED.toInt()}x", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = barsVisible && dragY == 0f && !fastForward,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
@@ -209,21 +278,21 @@ fun ViewerScreen(
         }
 
         AnimatedVisibility(
-            visible = barsVisible && dragY == 0f,
+            visible = barsVisible && dragY == 0f && !fastForward,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Row(
-                Modifier.fillMaxWidth()
+            IconCarousel(
+                Modifier
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
                     .navigationBarsPadding().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                dotColor = Color.White
             ) {
-                ViewerAction(Icons.Outlined.Edit, "Edit") { onEdit(current) }
-                ViewerAction(Icons.Outlined.DriveFileRenameOutline, "Rename") { onRename(current) }
-                ViewerAction(Icons.AutoMirrored.Outlined.DriveFileMove, "Move") { onMove(current) }
-                ViewerAction(Icons.Outlined.Delete, "Delete") { onDelete(current) }
-                ViewerAction(Icons.Outlined.Info, "Info") { onInfo(current) }
+                item { ViewerAction(Icons.Outlined.Edit, "Edit") { onEdit(current) } }
+                item { ViewerAction(Icons.Outlined.DriveFileRenameOutline, "Rename") { onRename(current) } }
+                item { ViewerAction(Icons.AutoMirrored.Outlined.DriveFileMove, "Move") { onMove(current) } }
+                item { ViewerAction(Icons.Outlined.Delete, "Delete") { onDelete(current) } }
+                item { ViewerAction(Icons.Outlined.Info, "Info") { onInfo(current) } }
             }
         }
     }

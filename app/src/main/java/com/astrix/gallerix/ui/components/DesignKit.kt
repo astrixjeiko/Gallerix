@@ -1,6 +1,29 @@
 package com.astrix.gallerix.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import kotlin.math.sqrt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -23,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -189,6 +213,24 @@ fun DateLabel(
 
 class TabSpec(val label: String, val icon: ImageVector, val accent: Color)
 
+// Sizes of the floating-circle tab bar
+private val TabBarTop = 36.dp        // empty room above the bar where the circle floats
+private val TabBarHeight = 64.dp
+private val TabBarInset = 22.dp      // keeps the cut-out away from the rounded ends of the bar
+private val CircleRadius = 25.dp
+private val NotchGap = 5.dp          // see-through ring between the circle and the bar
+private val NotchFillet = 9.dp       // rounding of the bar where it meets the cut-out
+private val IconRestY = 24.dp        // where an icon sits in the bar, measured from the bar's top edge
+
+/**
+ * The floating glass tab bar. The bar stays detached from the screen edges and every tab keeps its
+ * label. Only the active tab's icon rises out of the bar into a circle, sitting in a round cut-out.
+ *
+ * When you pick another tab the circle sinks into the bar, glides across, and pops up again with a
+ * little bounce, while the cut-out in the bar follows it.
+ *
+ * Up to 5 tabs fit. With more, the bar becomes a swipeable carousel (IconCarousel).
+ */
 @Composable
 fun FloatingTabBar(
     tabs: List<TabSpec>,
@@ -196,37 +238,200 @@ fun FloatingTabBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(66.dp)
-            .shadow(12.dp, CircleShape)
-            .clip(CircleShape)
-            .background(MaterialTheme.gallerix.glass)
-            .border(1.dp, MaterialTheme.gallerix.border, CircleShape)
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.SpaceAround,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        tabs.forEachIndexed { index, tab ->
-            val active = index == selectedIndex
-            val color by animateColorAsState(
-                if (active) tab.accent else MaterialTheme.gallerix.textTertiary, label = "tabColor"
-            )
-            Column(
-                Modifier
-                    .clip(CircleShape)
-                    .background(if (active) tab.accent.copy(alpha = 0.14f) else Color.Transparent)
-                    .clickable { onSelect(index) }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Icon(tab.icon, tab.label, tint = color, modifier = Modifier.size(20.dp))
-                Text(tab.label, color = color, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    if (tabs.size <= ICON_ROW_MAX_VISIBLE) {
+        CircleTabs(tabs, selectedIndex, onSelect, modifier)
+    } else {
+        // Many tabs: the plain glass bar with a swipeable row
+        Box(
+            modifier
+                .fillMaxWidth()
+                .height(66.dp)
+                .shadow(12.dp, CircleShape)
+                .clip(CircleShape)
+                .background(MaterialTheme.gallerix.glass)
+                .border(1.dp, MaterialTheme.gallerix.border, CircleShape)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            IconCarousel(dotColor = MaterialTheme.gallerix.textTertiary) {
+                tabs.forEachIndexed { index, tab ->
+                    item {
+                        val active = index == selectedIndex
+                        val color by animateColorAsState(
+                            if (active) tab.accent else MaterialTheme.gallerix.textTertiary, label = "tabColor"
+                        )
+                        Column(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (active) tab.accent.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable { onSelect(index) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(tab.icon, tab.label, tint = color, modifier = Modifier.size(20.dp))
+                            Text(tab.label, color = color, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun CircleTabs(
+    tabs: List<TabSpec>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier
+) {
+    val x = MaterialTheme.gallerix
+    val haptic = LocalHapticFeedback.current
+    val count = tabs.size
+    val selected = selectedIndex.coerceIn(0, count - 1)
+
+    val pos = remember { Animatable(selected.toFloat()) }   // where the circle is, in tab slots
+    val lift = remember { Animatable(1f) }                  // 0 = sunk into the bar, 1 = floating out
+    var lifted by remember { mutableIntStateOf(selected) }  // whose icon is in the circle
+
+    // The move: sink, glide across, pop up with a bounce
+    LaunchedEffect(selected) {
+        if (lifted == selected && pos.value == selected.toFloat()) return@LaunchedEffect
+        lift.animateTo(0f, tween(130, easing = FastOutSlowInEasing))
+        lifted = selected
+        pos.animateTo(selected.toFloat(), tween(320, easing = FastOutSlowInEasing))
+        lift.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 380f))
+    }
+    val accent by animateColorAsState(tabs[selected].accent, tween(450), label = "circleColor")
+
+    Box(modifier.fillMaxWidth().height(TabBarTop + TabBarHeight)) {
+
+        // The bar with its cut-out, and the circle
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val top = TabBarTop.toPx()
+            val barH = TabBarHeight.toPx()
+            val inset = TabBarInset.toPx()
+            val slotW = (w - 2 * inset) / count
+            val cx = inset + slotW * (pos.value + 0.5f)
+            val l = lift.value.coerceAtLeast(0f)
+
+            val path = barPath(
+                w, top, barH, cx,
+                notch = (CircleRadius + NotchGap).toPx() * l,
+                fillet = NotchFillet.toPx() * minOf(1f, l)
+            )
+
+            // Soft shadow, drawn only outside the bar so it does not darken the glass
+            clipPath(path, clipOp = ClipOp.Difference) {
+                translate(top = 6.dp.toPx()) {
+                    for (i in 1..6) {
+                        drawPath(path, x.shadow.copy(alpha = 0.05f), style = Stroke(width = i * 4.dp.toPx()))
+                    }
+                }
+            }
+            // Glass body in the original flat color, and the thin edge (it follows the cut-out too)
+            drawPath(path, x.glass)
+            drawPath(path, x.border, style = Stroke(1.dp.toPx()))
+
+            // The circle. Sunk in the bar it is a small disc behind the icon; floating it is the full circle.
+            val radius = 15.dp.toPx() + (CircleRadius.toPx() - 15.dp.toPx()) * l
+            val center = Offset(cx, top + IconRestY.toPx() * (1f - l))
+            val glow = minOf(1f, l)
+            for (i in 1..4) {
+                drawCircle(accent.copy(alpha = 0.08f * glow), radius + i * 3.dp.toPx(), center)
+            }
+            drawCircle(
+                Brush.linearGradient(
+                    listOf(accent, lerp(accent, Color.White, 0.30f)),
+                    start = Offset(center.x - radius, center.y - radius),
+                    end = Offset(center.x + radius, center.y + radius)
+                ),
+                radius, center
+            )
+            drawCircle(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
+                    startY = center.y - radius, endY = center.y
+                ),
+                radius, center
+            )
+        }
+
+        // Icons and labels. Every tab keeps its label; the lifted tab's icon rides up into the circle.
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(start = TabBarInset, end = TabBarInset, top = TabBarTop)
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                val l = if (index == lifted) lift.value.coerceAtLeast(0f) else 0f
+                val amount = minOf(1f, l)
+                val source = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(interactionSource = source, indication = null) {
+                            if (index != selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(index)
+                            }
+                        }
+                ) {
+                    Icon(
+                        tab.icon, tab.label,
+                        tint = lerp(x.textTertiary, Color.White, amount),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .offset { IntOffset(0, (IconRestY * (1f - l) - 11.dp).roundToPx()) }
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = 1f + 0.1f * amount
+                                scaleY = 1f + 0.1f * amount
+                            }
+                    )
+                    Text(
+                        tab.label,
+                        color = lerp(x.textTertiary, tab.accent, amount),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 9.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The bar as a shape: a capsule with a round cut-out of radius [notch] centered on its top edge at [cx],
+ * and rounded shoulders ([fillet]) where the cut-out meets the top edge.
+ * Near the rounded ends of the bar the shoulder shrinks so no thin spike is left behind.
+ */
+private fun barPath(w: Float, top: Float, h: Float, cx: Float, notch: Float, fillet: Float): Path {
+    val bar = Path().apply { addRoundRect(RoundRect(0f, top, w, top + h, CornerRadius(h / 2f))) }
+    if (notch <= 0.5f) return bar
+
+    var hole = Path().apply { addOval(Rect(Offset(cx, top), notch)) }
+    val capR = h / 2f
+    for (side in intArrayOf(-1, 1)) {
+        val room = if (side < 0) cx - capR else w - capR - cx   // flat top edge left on this side
+        val fMax = if (room > notch) maxOf(0f, (room * room - notch * notch) / (2f * notch)) else 0f
+        val f = minOf(fillet, notch * 0.5f, fMax)
+        if (f > 0.5f) {
+            val dx = sqrt(notch * notch + 2f * notch * f)
+            val x0 = if (side < 0) cx - dx else cx
+            val x1 = if (side < 0) cx else cx + dx
+            val corner = Path().apply { addRect(Rect(x0, top, x1, top + f)) }
+            val disc = Path().apply { addOval(Rect(Offset(cx + side * dx, top + f), f)) }
+            val shoulder = Path.combine(PathOperation.Difference, corner, disc)
+            hole = Path.combine(PathOperation.Union, hole, shoulder)
+        }
+    }
+    return Path.combine(PathOperation.Difference, bar, hole)
 }
 
 // ---------------------------------------------------------------- cards and settings pieces

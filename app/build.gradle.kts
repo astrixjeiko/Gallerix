@@ -86,4 +86,7 @@ dependencies {
 
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.effect)
+
+    // Background removal
+    implementation(libs.mlkit.subject.segmentation)
 }

@@ -40,6 +40,7 @@ import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.IconCarousel
 import com.astrix.gallerix.ui.viewer.MoveDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -307,23 +308,19 @@ fun BoxScope.SelectionOverlay(
             shadowElevation = 10.dp,
             border = BorderStroke(1.dp, MaterialTheme.gallerix.border)
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
+            IconCarousel(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                 // One slot that changes: Rename for a single item, Collage for several photos,
                 // Join for several videos.
-                // So the bar always keeps the same number of buttons.
                 if (selected.size == 1) {
-                    ActionButton(Icons.Outlined.DriveFileRenameOutline, "Rename", { doRename() }, Modifier.weight(1f))
+                    item { ActionButton(Icons.Outlined.DriveFileRenameOutline, "Rename", { doRename() }, Modifier.fillMaxWidth()) }
                 } else if (canCollage) {
-                    ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.weight(1f))
+                    item { ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.fillMaxWidth()) }
                 } else if (canJoin) {
-                    ActionButton(Icons.Outlined.VideoLibrary, "Join", { doJoin() }, Modifier.weight(1f))
+                    item { ActionButton(Icons.Outlined.VideoLibrary, "Join", { doJoin() }, Modifier.fillMaxWidth()) }
                 }
-                ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.weight(1f))
-                ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.weight(1f))
-                ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.weight(1f))
+                item { ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.fillMaxWidth()) }
+                item { ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.fillMaxWidth()) }
+                item { ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.fillMaxWidth()) }
             }
         }
     }

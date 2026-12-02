@@ -8,16 +8,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
-import androidx.compose.material3.Slider
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,12 +34,23 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.Checkerboard
+import com.astrix.gallerix.ui.components.ColorMath
+import com.astrix.gallerix.ui.components.ColorSelector
+import com.astrix.gallerix.ui.components.IconCarousel
+import com.astrix.gallerix.ui.components.SoftSlider
+import com.astrix.gallerix.ui.components.TRANSPARENT_ARGB
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class Tool { None, Tilt, Crop }
+private enum class Tool { None, Tilt, Crop, Background }
+
+/** One step of the edit history. [transparent] is true when the picture has see-through areas. */
+private class Snap(val bitmap: Bitmap, val transparent: Boolean)
 
 @Composable
 fun EditorScreen(
@@ -59,28 +68,72 @@ fun EditorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var history by remember { mutableStateOf<List<Bitmap>>(emptyList()) } // for Undo
+    var history by remember { mutableStateOf<List<Snap>>(emptyList()) } // for Undo
     var tool by remember { mutableStateOf(Tool.None) }
     var angle by remember { mutableFloatStateOf(0f) }
     var crop by remember { mutableStateOf(Rect(0f, 0f, 1f, 1f)) }
     var showSave by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
+    // Background tool
+    var cutout by remember { mutableStateOf<Bitmap?>(null) }          // the subject, background transparent
+    var bgColor by remember { mutableIntStateOf(TRANSPARENT_ARGB) }   // what goes behind it
+    var bgNotice by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(item.uri) {
-        BitmapOps.load(context, item.uri)?.let { history = listOf(it) }
+        BitmapOps.load(context, item.uri)?.let { history = listOf(Snap(it, false)) }
     }
-    val current = history.lastOrNull()
+    val current = history.lastOrNull()?.bitmap
+    val currentTransparent = history.lastOrNull()?.transparent == true
+
+    // Finds the subject whenever the Background tool is opened (and drops it when it is closed)
+    LaunchedEffect(tool, current) {
+        if (tool == Tool.Background && current != null) {
+            cutout = null
+            bgNotice = null
+            try {
+                cutout = BackgroundRemover.cutout(current) {
+                    bgNotice = "Getting the cutout model ready. This only happens the first time, please wait..."
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: BackgroundRemover.RemovalException) {
+                val message = when (e.reason) {
+                    BackgroundRemover.Reason.NO_SUBJECT -> "No subject found in this photo"
+                    BackgroundRemover.Reason.MODEL_UNAVAILABLE -> "Background removal is not available right now. Check your internet and Google Play services, then try again."
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                tool = Tool.None
+            } catch (e: OutOfMemoryError) {
+                Toast.makeText(context, "Not enough memory for this photo", Toast.LENGTH_LONG).show()
+                tool = Tool.None
+            }
+        } else {
+            cutout = null
+        }
+    }
 
     // Runs one edit in the background and pushes the result onto the history
-    fun edit(op: (Bitmap) -> Bitmap) {
+    fun edit(makesTransparent: Boolean? = null, op: (Bitmap) -> Bitmap) {
         val src = current ?: return
         scope.launch {
             busy = true
-            val result = withContext(Dispatchers.Default) { op(src) }
-            history = (history + result).takeLast(4)
-            crop = Rect(0f, 0f, 1f, 1f)
-            busy = false
+            try {
+                val result = withContext(Dispatchers.Default) { op(src) }
+                history = (history + Snap(result, makesTransparent ?: currentTransparent)).takeLast(4)
+                crop = Rect(0f, 0f, 1f, 1f)
+            } catch (e: OutOfMemoryError) {
+                Toast.makeText(context, "Not enough memory for this photo", Toast.LENGTH_LONG).show()
+            } finally {
+                busy = false
+            }
         }
+    }
+
+    // Rotate, mirror and flip: close the Background tool first, because the photo changes
+    fun quickEdit(op: (Bitmap) -> Bitmap) {
+        if (tool == Tool.Background) tool = Tool.None
+        edit(op = op)
     }
 
     Column(
@@ -107,12 +160,23 @@ fun EditorScreen(
             Modifier.weight(1f).fillMaxWidth().padding(12.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (current == null || busy) CircularProgressIndicator()
+            val cut = cutout
+            val working = current == null || busy || (tool == Tool.Background && cut == null)
             if (current != null) {
-                val picture = remember(current) { current.asImageBitmap() }
-                val aspect = current.width.toFloat() / current.height
-                val zoom = BitmapOps.tiltScale(current.width, current.height, angle)
+                val showCut = tool == Tool.Background && cut != null
+                val shown: Bitmap = if (cut != null && tool == Tool.Background) cut else current
+                val picture = remember(shown) { shown.asImageBitmap() }
+                val aspect = shown.width.toFloat() / shown.height
+                val zoom = BitmapOps.tiltScale(shown.width, shown.height, angle)
                 Box(Modifier.aspectRatio(aspect).clipToBounds()) {
+                    if (showCut) {
+                        // What is behind the subject: checkerboard for transparent, otherwise the color
+                        if (ColorMath.alphaOf(bgColor) == 0) {
+                            Checkerboard(Modifier.fillMaxSize())
+                        } else {
+                            Box(Modifier.fillMaxSize().background(Color(bgColor)))
+                        }
+                    }
                     Image(
                         bitmap = picture,
                         contentDescription = null,
@@ -126,13 +190,20 @@ fun EditorScreen(
                     if (tool == Tool.Crop) CropOverlay(crop) { crop = it }
                 }
             }
+            if (working) CircularProgressIndicator()
         }
 
         // Options for the selected tool
         when (tool) {
             Tool.Tilt -> Column(Modifier.padding(horizontal = 24.dp)) {
-                Text("Tilt: ${angle.roundToInt()}°")
-                Slider(state = rememberSliderState(value = angle, steps = 0, trackRange = -45f..45f), onValueChange = { angle = it }, modifier = Modifier, enabled = true, onValueChangeFinished = null, colors = SliderDefaults.colors(), interactionSource = remember { MutableInteractionSource() })
+                Text("Tilt: ${angle.roundToInt()}\u00B0")
+                SoftSlider(
+                    value = (angle + 45f) / 90f,
+                    onValueChange = { v ->
+                        val a = v * 90f - 45f
+                        angle = if (abs(a) < 1f) 0f else a   // easy to land exactly on 0
+                    }
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { angle = 0f; tool = Tool.None }) { Text("Cancel") }
                     Button(onClick = {
@@ -166,24 +237,74 @@ fun EditorScreen(
                     }) { Text("Apply") }
                 }
             }
+            Tool.Background -> Column(
+                Modifier
+                    .padding(horizontal = 16.dp)
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val cut = cutout
+                if (cut == null) {
+                    Text(
+                        bgNotice ?: "Finding the subject...",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    Text("Background", style = MaterialTheme.typography.labelLarge)
+                    ColorSelector(
+                        color = bgColor,
+                        onColorChange = { bgColor = it },
+                        allowTransparent = true
+                    )
+                    if (ColorMath.alphaOf(bgColor) == 0) {
+                        Text(
+                            "Transparent is kept in PNG and WEBP. JPG fills it with white.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { tool = Tool.None }) { Text("Cancel") }
+                    Button(
+                        enabled = cut != null,
+                        onClick = {
+                            val color = bgColor
+                            cut?.let { subject ->
+                                tool = Tool.None
+                                edit(makesTransparent = ColorMath.alphaOf(color) == 0) {
+                                    BackgroundRemover.composite(subject, color)
+                                }
+                            }
+                        }
+                    ) { Text("Apply") }
+                }
+            }
             Tool.None -> {}
         }
 
-        // Tool buttons
-        Row(
-            Modifier.fillMaxWidth().padding(8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            ToolButton(Icons.AutoMirrored.Outlined.RotateRight, "Rotate") { edit { BitmapOps.rotate90(it) } }
-            ToolButton(Icons.Outlined.Flip, "Mirror") { edit { BitmapOps.flipHorizontal(it) } }
-            ToolButton(Icons.Outlined.SwapVert, "Flip") { edit { BitmapOps.flipVertical(it) } }
-            ToolButton(Icons.Outlined.Straighten, "Tilt", tool == Tool.Tilt) {
-                angle = 0f
-                tool = if (tool == Tool.Tilt) Tool.None else Tool.Tilt
+        // Tool buttons: 5 at a time, a swipeable carousel when there are more
+        IconCarousel(Modifier.padding(8.dp)) {
+            item { ToolButton(Icons.AutoMirrored.Outlined.RotateRight, "Rotate") { quickEdit { BitmapOps.rotate90(it) } } }
+            item { ToolButton(Icons.Outlined.Flip, "Mirror") { quickEdit { BitmapOps.flipHorizontal(it) } } }
+            item { ToolButton(Icons.Outlined.SwapVert, "Flip") { quickEdit { BitmapOps.flipVertical(it) } } }
+            item {
+                ToolButton(Icons.Outlined.Straighten, "Tilt", tool == Tool.Tilt) {
+                    angle = 0f
+                    tool = if (tool == Tool.Tilt) Tool.None else Tool.Tilt
+                }
             }
-            ToolButton(Icons.Outlined.Crop, "Crop", tool == Tool.Crop) {
-                angle = 0f
-                tool = if (tool == Tool.Crop) Tool.None else Tool.Crop
+            item {
+                ToolButton(Icons.Outlined.Crop, "Crop", tool == Tool.Crop) {
+                    angle = 0f
+                    tool = if (tool == Tool.Crop) Tool.None else Tool.Crop
+                }
+            }
+            item {
+                ToolButton(Icons.Outlined.Wallpaper, "Background", tool == Tool.Background) {
+                    angle = 0f
+                    tool = if (tool == Tool.Background) Tool.None else Tool.Background
+                }
             }
         }
     }
@@ -192,6 +313,7 @@ fun EditorScreen(
         SaveDialog(
             defaultFormat,
             defaultQuality,
+            transparent = currentTransparent,
             onDismiss = { showSave = false },
             onSave = { format, quality ->
                 showSave = false
@@ -231,14 +353,14 @@ private fun ToolButton(
 ) {
     Column(
         Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             icon, label,
             tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
         )
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
     }
 }
 
@@ -318,10 +440,14 @@ private fun CropOverlay(crop: Rect, onChange: (Rect) -> Unit) {
 private fun SaveDialog(
     defaultFormat: ImageFormat,
     defaultQuality: Int,
+    transparent: Boolean,
     onDismiss: () -> Unit,
     onSave: (ImageFormat, Int) -> Unit
 ) {
-    var format by remember { mutableStateOf(defaultFormat) }
+    // A photo with transparent areas starts on PNG, because JPG cannot be transparent
+    var format by remember {
+        mutableStateOf(if (transparent && defaultFormat == ImageFormat.JPEG) ImageFormat.PNG else defaultFormat)
+    }
     var quality by remember { mutableFloatStateOf(defaultQuality.toFloat()) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -338,12 +464,18 @@ private fun SaveDialog(
                         )
                     }
                 }
+                if (transparent && format == ImageFormat.JPEG) {
+                    Text(
+                        "JPG cannot be transparent, so the see-through areas become white. Choose PNG or WEBP to keep them.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 if (format != ImageFormat.PNG) {
                     Text("Quality: ${quality.roundToInt()}")
-                    Slider(state = rememberSliderState(
-                        value = quality,
-                        steps = 0, trackRange = 50f..100f
-                    ), onValueChange = { quality = it }, modifier = Modifier, enabled = true, onValueChangeFinished = null, colors = SliderDefaults.colors(), interactionSource = remember { MutableInteractionSource() })
+                    SoftSlider(
+                        value = (quality - 50f) / 50f,
+                        onValueChange = { quality = 50f + it * 50f }
+                    )
                 }
             }
         },
