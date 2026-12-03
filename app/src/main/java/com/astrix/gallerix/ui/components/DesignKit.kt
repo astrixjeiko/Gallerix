@@ -1,6 +1,14 @@
 package com.astrix.gallerix.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import kotlin.math.sqrt
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -73,6 +81,7 @@ import com.astrix.gallerix.ui.theme.PillOcean
 import com.astrix.gallerix.ui.theme.PillViolet
 import com.astrix.gallerix.ui.theme.gallerix
 import java.text.NumberFormat
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Empty space left at the bottom of scrolling screens so the floating bars never cover content. */
 val TabBarClearance = 120.dp
@@ -227,9 +236,7 @@ private val IconRestY = 24.dp        // where an icon sits in the bar, measured 
  * label. Only the active tab's icon rises out of the bar into a circle, sitting in a round cut-out.
  *
  * When you pick another tab the circle sinks into the bar, glides across, and pops up again with a
- * little bounce, while the cut-out in the bar follows it.
- *
- * Up to 5 tabs fit. With more, the bar becomes a swipeable carousel (IconCarousel).
+ * little bounce, while the cut-out in the bar follows it. Made for up to 5 tabs.
  */
 @Composable
 fun FloatingTabBar(
@@ -238,45 +245,7 @@ fun FloatingTabBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (tabs.size <= ICON_ROW_MAX_VISIBLE) {
-        CircleTabs(tabs, selectedIndex, onSelect, modifier)
-    } else {
-        // Many tabs: the plain glass bar with a swipeable row
-        Box(
-            modifier
-                .fillMaxWidth()
-                .height(66.dp)
-                .shadow(12.dp, CircleShape)
-                .clip(CircleShape)
-                .background(MaterialTheme.gallerix.glass)
-                .border(1.dp, MaterialTheme.gallerix.border, CircleShape)
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            IconCarousel(dotColor = MaterialTheme.gallerix.textTertiary) {
-                tabs.forEachIndexed { index, tab ->
-                    item {
-                        val active = index == selectedIndex
-                        val color by animateColorAsState(
-                            if (active) tab.accent else MaterialTheme.gallerix.textTertiary, label = "tabColor"
-                        )
-                        Column(
-                            Modifier
-                                .clip(CircleShape)
-                                .background(if (active) tab.accent.copy(alpha = 0.14f) else Color.Transparent)
-                                .clickable { onSelect(index) }
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(tab.icon, tab.label, tint = color, modifier = Modifier.size(20.dp))
-                            Text(tab.label, color = color, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-        }
-    }
+    CircleTabs(tabs, selectedIndex, onSelect, modifier)
 }
 
 @Composable
@@ -678,14 +647,73 @@ fun EmblemCard(
 }
 
 /** The four small pills from the app icon. */
+/**
+ * The four color bars at the bottom of a screen.
+ * With [onSecret] set, holding them lights the bars up one after another; if you keep holding until
+ * the last one glows, [onSecret] is called. Let go early and everything fades back.
+ */
 @Composable
-fun BrandFooter(modifier: Modifier = Modifier) {
+fun BrandFooter(modifier: Modifier = Modifier, onSecret: (() -> Unit)? = null) {
+    val colors = listOf(PillViolet, PillOrchid, PillCyan, PillOcean)
+    val lit = remember { List(colors.size) { Animatable(0f) } }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val latestSecret by rememberUpdatedState(onSecret)
+
+    val holdModifier = if (onSecret == null) Modifier else Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var done = false
+            val sequence = scope.launch {
+                delay(350.milliseconds)
+                for (i in colors.indices) {
+                    launch { lit[i].animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 400f)) }
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    delay(380.milliseconds)
+                }
+                delay(250.milliseconds)
+                done = true
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestSecret?.invoke()
+                // reset quietly once the new screen is covering this one
+                delay(700.milliseconds)
+                lit.forEach { it.snapTo(0f) }
+            }
+            waitForUpOrCancellation()
+            if (!done) {
+                sequence.cancel()
+                scope.launch { lit.forEach { launch { it.animateTo(0f, tween(250)) } } }
+            }
+        }
+    }
+
     Row(
-        modifier.fillMaxWidth().padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+        modifier
+            .fillMaxWidth()
+            .height(18.dp)
+            .then(holdModifier),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        listOf(PillViolet, PillOrchid, PillCyan, PillOcean).forEach {
-            Box(Modifier.width(20.dp).height(6.dp).background(it, CircleShape))
+        colors.forEachIndexed { i, base ->
+            val a = lit[i].value
+            val glow = minOf(1f, a)
+            Box(
+                Modifier
+                    .drawBehind {
+                        for (k in 1..3) {
+                            val g = k * 2.5.dp.toPx()
+                            drawRoundRect(
+                                base.copy(alpha = 0.10f * glow),
+                                Offset(-g, -g), Size(size.width + 2 * g, size.height + 2 * g),
+                                CornerRadius(size.height / 2f + g)
+                            )
+                        }
+                    }
+                    .width(20.dp + 6.dp * a)
+                    .height(6.dp + 4.dp * a)
+                    .background(lerp(base, Color.White, 0.30f * glow), CircleShape)
+            )
         }
     }
 }

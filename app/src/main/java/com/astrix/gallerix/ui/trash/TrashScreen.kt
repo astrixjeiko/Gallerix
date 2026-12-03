@@ -30,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
-import com.astrix.gallerix.ui.components.IconCarousel
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.itemsLabel
@@ -104,7 +103,7 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("Recently deleted", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
                         Text(
-                            "${itemsLabel(trash.size)} • Android empties it after about 30 days",
+                            "${itemsLabel(trash.size)} \u2022 Android empties it after about 30 days",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -162,35 +161,34 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                 shadowElevation = 10.dp,
                 border = BorderStroke(1.dp, MaterialTheme.gallerix.border)
             ) {
-                IconCarousel(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    item {
-                        ActionButton(
-                            Icons.Outlined.Restore, "Restore",
-                            {
-                                val uris = trash.filter { it.id in selected }.map { it.uri }
-                                if (uris.isNotEmpty()) restoreLauncher.launch(
-                                    IntentSenderRequest.Builder(
-                                        FileOps.trashRequest(context, uris, false)
-                                    ).build()
-                                )
-                            },
-                            Modifier.fillMaxWidth()
-                        )
-                    }
-                    item {
-                        ActionButton(
-                            Icons.Outlined.DeleteForever, "Delete forever",
-                            {
-                                val uris = trash.filter { it.id in selected }.map { it.uri }
-                                if (uris.isNotEmpty()) deleteLauncher.launch(
-                                    IntentSenderRequest.Builder(
-                                        FileOps.deleteRequest(context, uris)
-                                    ).build()
-                                )
-                            },
-                            Modifier.fillMaxWidth()
-                        )
-                    }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    ActionButton(
+                        Icons.Outlined.Restore, "Restore",
+                        {
+                            val uris = trash.filter { it.id in selected }.map { it.uri }
+                            if (uris.isNotEmpty()) restoreLauncher.launch(
+                                IntentSenderRequest.Builder(
+                                    FileOps.trashRequest(context, uris, false)
+                                ).build()
+                            )
+                        },
+                        Modifier.weight(1f)
+                    )
+                    ActionButton(
+                        Icons.Outlined.DeleteForever, "Delete forever",
+                        {
+                            val uris = trash.filter { it.id in selected }.map { it.uri }
+                            if (uris.isNotEmpty()) deleteLauncher.launch(
+                                IntentSenderRequest.Builder(
+                                    FileOps.deleteRequest(context, uris)
+                                ).build()
+                            )
+                        },
+                        Modifier.weight(1f)
+                    )
                 }
             }
         }

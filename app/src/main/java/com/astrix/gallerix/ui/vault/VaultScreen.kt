@@ -19,6 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.LockOpen
+import com.astrix.gallerix.ui.components.SettingLabel
+import com.astrix.gallerix.ui.components.SettingHint
+import com.astrix.gallerix.ui.components.ChoiceRow
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,7 +47,6 @@ import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.SecureScreen
-import com.astrix.gallerix.ui.components.TabBarClearance
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.theme.PillCyan
 import com.astrix.gallerix.ui.theme.PillOcean
@@ -51,7 +54,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, columns: Int = 4, onOpen: (Int) -> Unit) {
+fun VaultScreen(
+    vault: VaultViewModel,
+    media: MediaViewModel,
+    columns: Int = 4,
+    onBack: () -> Unit,
+    onOpen: (Int) -> Unit
+) {
     SecureScreen()
     val unlocked by vault.unlocked.collectAsStateWithLifecycle()
     if (!unlocked) {
@@ -63,15 +72,23 @@ fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, columns: Int = 4, 
     val items by vault.items.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showLockSettings by remember { mutableStateOf(false) }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
 
     Column(Modifier.fillMaxSize()) {
         if (selected.isEmpty()) {
             ScreenHeader("Vault") {
                 RoundIconButton(
+                    icon = Icons.Outlined.Settings,
+                    description = "Vault lock settings",
+                    onClick = { showLockSettings = true },
+                    tint = PillCyan
+                )
+                Spacer(Modifier.width(8.dp))
+                RoundIconButton(
                     icon = Icons.Outlined.LockOpen,
-                    description = "Lock now",
-                    onClick = { vault.relock() },
+                    description = "Lock and leave",
+                    onClick = { vault.relock(); onBack() },
                     tint = PillCyan
                 )
             }
@@ -95,7 +112,7 @@ fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, columns: Int = 4, 
             }
         }
 
-        // "Vault unlocked • 6 hidden items ........ Encrypted"
+        // "Vault unlocked \u2022 6 hidden items ........ Encrypted"
         val bannerShape = RoundedCornerShape(16.dp)
         Row(
             Modifier
@@ -111,7 +128,7 @@ fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, columns: Int = 4, 
             Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Vault unlocked") }
-                    append(" • ${itemsLabel(items.size)} hidden")
+                    append(" \u2022 ${itemsLabel(items.size)} hidden")
                 },
                 fontSize = 12.sp
             )
@@ -128,7 +145,10 @@ fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, columns: Int = 4, 
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = TabBarClearance),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 0.dp,
+                    bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                ),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxSize()
@@ -170,6 +190,29 @@ fun VaultScreen(vault: VaultViewModel, media: MediaViewModel, columns: Int = 4, 
                 }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showLockSettings) {
+        var lockMode by remember { mutableStateOf(vault.lock.mode) }
+        AlertDialog(
+            onDismissRequest = { showLockSettings = false },
+            title = { Text("Vault lock") },
+            text = {
+                Column {
+                    SettingLabel("Unlock with")
+                    ChoiceRow(
+                        listOf("device" to "Phone lock", "pin" to "Gallerix PIN"),
+                        selected = lockMode ?: "device",
+                        onSelect = { vault.lock.mode = it; lockMode = it }
+                    )
+                    SettingHint(
+                        "If you pick Gallerix PIN and have not made one yet, you will create it the next time the Vault locks.",
+                        Modifier.padding(top = 8.dp)
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLockSettings = false }) { Text("Done") } }
         )
     }
 }

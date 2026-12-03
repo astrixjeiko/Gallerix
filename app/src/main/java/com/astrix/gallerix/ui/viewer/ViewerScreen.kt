@@ -62,7 +62,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.astrix.gallerix.data.GalleryItem
-import com.astrix.gallerix.ui.components.IconCarousel
 import com.astrix.gallerix.data.MediaViewModel
 import kotlinx.coroutines.launch
 
@@ -282,17 +281,17 @@ fun ViewerScreen(
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            IconCarousel(
-                Modifier
+            Row(
+                Modifier.fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
                     .navigationBarsPadding().padding(vertical = 8.dp),
-                dotColor = Color.White
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                item { ViewerAction(Icons.Outlined.Edit, "Edit") { onEdit(current) } }
-                item { ViewerAction(Icons.Outlined.DriveFileRenameOutline, "Rename") { onRename(current) } }
-                item { ViewerAction(Icons.AutoMirrored.Outlined.DriveFileMove, "Move") { onMove(current) } }
-                item { ViewerAction(Icons.Outlined.Delete, "Delete") { onDelete(current) } }
-                item { ViewerAction(Icons.Outlined.Info, "Info") { onInfo(current) } }
+                ViewerAction(Icons.Outlined.Edit, "Edit") { onEdit(current) }
+                ViewerAction(Icons.Outlined.DriveFileRenameOutline, "Rename") { onRename(current) }
+                ViewerAction(Icons.AutoMirrored.Outlined.DriveFileMove, "Move") { onMove(current) }
+                ViewerAction(Icons.Outlined.Delete, "Delete") { onDelete(current) }
+                ViewerAction(Icons.Outlined.Info, "Info") { onInfo(current) }
             }
         }
     }

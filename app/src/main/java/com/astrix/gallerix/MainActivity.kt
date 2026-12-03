@@ -53,14 +53,13 @@ import com.astrix.gallerix.data.SettingsViewModel
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.albums.AlbumDetailRoute
 import com.astrix.gallerix.ui.albums.AlbumsScreen
+import com.astrix.gallerix.ui.background.BackgroundRemoverScreen
 import com.astrix.gallerix.ui.collage.CollageScreen
 import com.astrix.gallerix.ui.components.FloatingTabBar
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
-import com.astrix.gallerix.ui.editor.JoinVideosScreen
-import com.astrix.gallerix.ui.editor.VideoEditorScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
@@ -68,17 +67,25 @@ import com.astrix.gallerix.ui.theme.PillCyan
 import com.astrix.gallerix.ui.theme.PillOrchid
 import com.astrix.gallerix.ui.theme.PillViolet
 import com.astrix.gallerix.ui.theme.gallerix
+import com.astrix.gallerix.ui.tools.MediaPickerScreen
+import com.astrix.gallerix.ui.tools.ToolKind
+import com.astrix.gallerix.ui.tools.ToolsScreen
 import com.astrix.gallerix.ui.trash.TrashScreen
 import com.astrix.gallerix.ui.vault.VaultScreen
 import com.astrix.gallerix.ui.vault.VaultViewerScreen
+import com.astrix.gallerix.ui.video.JoinVideosScreen
+import com.astrix.gallerix.ui.video.VideoEditorScreen
 import com.astrix.gallerix.ui.viewer.ViewerRoute
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Recent("recent", "Recent", Icons.Outlined.GridView),
     Albums("albums", "Albums", Icons.Outlined.PhotoLibrary),
-    Vault("vault", "Vault", Icons.Outlined.Lock),
+    Tools("tools", "Tools", Icons.Outlined.Build),
     Settings("settings", "Settings", Icons.Outlined.Settings)
 }
+
+/** The Vault is not a tab any more. It opens from the color bars at the bottom of Settings. */
+private const val VAULT_ROUTE = "vault"
 
 private fun tabIndexOf(route: String?) = Tab.entries.indexOfFirst { it.route == route }
 
@@ -143,6 +150,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    val inVault = currentRoute == VAULT_ROUTE || currentRoute == "vaultviewer"
+    LaunchedEffect(inVault) { if (!inVault) vault.relock() }
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty()
     val showBar = (currentRoute == null || Tab.entries.any { it.route == currentRoute }) && !selecting
@@ -165,7 +174,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     val tabSpecs = listOf(
         TabSpec(Tab.Recent.label, Tab.Recent.icon, PillViolet),
         TabSpec(Tab.Albums.label, Tab.Albums.icon, PillOrchid),
-        TabSpec(Tab.Vault.label, Tab.Vault.icon, PillCyan),
+        TabSpec(Tab.Tools.label, Tab.Tools.icon, PillCyan),
         TabSpec(Tab.Settings.label, Tab.Settings.icon, MaterialTheme.gallerix.ocean)
     )
 
@@ -213,13 +222,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onHideBar = { barHidden = it },
                             onCollage = { vm.openCollage(it); nav.navigate("collage") },
                             onJoin = { vm.openJoin(it); nav.navigate("join") },
-                            onSetupLock = {
-                                nav.navigate(Tab.Vault.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onSetupLock = { nav.navigate(VAULT_ROUTE) },
                             onOpen = { item ->
                                 val list = vm.items.value
                                 vm.openViewer(list, list.indexOfFirst { it.id == item.id })
@@ -236,13 +239,65 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         )
                     }
                 }
-                composable(Tab.Vault.route) {
-                    VaultScreen(vault, vm, columns = settings.gridColumns, onOpen = { index ->
-                        vault.openViewer(index)
-                        nav.navigate("vaultviewer")
-                    })
+                composable(Tab.Tools.route) {
+                    ToolsScreen(onOpenTool = { tool -> nav.navigate("picker/${tool.name}") })
                 }
-                composable(Tab.Settings.route) { SettingsScreen(settingsVm, vault) }
+                composable(Tab.Settings.route) {
+                    SettingsScreen(settingsVm, onOpenVault = { nav.navigate(VAULT_ROUTE) })
+                }
+
+                // ---- the Vault (hidden: opens from the color bars in Settings) ----
+                composable(VAULT_ROUTE) {
+                    VaultScreen(
+                        vault, vm,
+                        columns = settings.gridColumns,
+                        onBack = { nav.popBackStack() },
+                        onOpen = { index ->
+                            vault.openViewer(index)
+                            nav.navigate("vaultviewer")
+                        }
+                    )
+                }
+
+                // ---- Tools: gallery picker, then the tool itself ----
+                composable(
+                    route = "picker/{tool}",
+                    arguments = listOf(navArgument("tool") { type = NavType.StringType })
+                ) { entry ->
+                    val tool = runCatching { ToolKind.valueOf(entry.arguments?.getString("tool") ?: "") }.getOrNull()
+                    if (tool == null) {
+                        LaunchedEffect(Unit) { nav.popBackStack() }
+                    } else {
+                        PermissionGate {
+                            MediaPickerScreen(
+                                vm = vm,
+                                tool = tool,
+                                columns = settings.gridColumns,
+                                onBack = { nav.popBackStack() },
+                                onConfirm = { chosen ->
+                                    val destination = when (tool) {
+                                        ToolKind.COLLAGE -> { vm.openCollage(chosen); "collage" }
+                                        ToolKind.JOIN -> { vm.openJoin(chosen); "join" }
+                                        ToolKind.BACKGROUND -> { vm.openEditor(chosen.first()); "background" }
+                                    }
+                                    // Back from the tool returns to the Tools tab, not to the picker
+                                    nav.navigate(destination) {
+                                        popUpTo("picker/{tool}") { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                composable("background") {
+                    BackgroundRemoverScreen(
+                        vm,
+                        onClose = { nav.popBackStack() },
+                        defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                            .getOrDefault(ImageFormat.JPEG),
+                        defaultQuality = settings.saveQuality
+                    )
+                }
 
                 // ---- other screens ----
                 composable(
@@ -259,7 +314,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             vm.openViewer(list, index)
                             nav.navigate("viewer")
                         },
-                        onSetupLock = { nav.navigate(Tab.Vault.route) },
+                        onSetupLock = { nav.navigate(VAULT_ROUTE) },
                         onCollage = { vm.openCollage(it); nav.navigate("collage") },
                         onJoin = { vm.openJoin(it); nav.navigate("join") },
                         onOpenFolder = { nav.navigate("album/${it.id}") },

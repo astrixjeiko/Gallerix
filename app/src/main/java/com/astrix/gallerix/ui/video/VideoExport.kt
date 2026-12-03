@@ -1,7 +1,7 @@
 @file:OptIn(UnstableApi::class)
 @file:Suppress("DEPRECATION", "OPT_IN_ARGUMENT_IS_NOT_MARKER")
 
-package com.astrix.gallerix.ui.editor
+package com.astrix.gallerix.ui.video
 
 import android.content.ContentValues
 import android.content.Context

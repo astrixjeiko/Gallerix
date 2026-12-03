@@ -1,4 +1,4 @@
-package com.astrix.gallerix.ui.editor
+package com.astrix.gallerix.ui.video
 
 import android.content.Context
 import android.media.MediaMetadataRetriever

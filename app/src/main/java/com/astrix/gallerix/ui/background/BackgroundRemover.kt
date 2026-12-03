@@ -1,4 +1,4 @@
-package com.astrix.gallerix.ui.editor
+package com.astrix.gallerix.ui.background
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -7,6 +7,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
@@ -21,7 +22,6 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import androidx.core.graphics.scale
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -80,7 +80,8 @@ object BackgroundRemover {
             }
             if (small !== source) small.recycle()
 
-            val colors = IntArray(sw * sh) { (clean[it] * 255f).roundToInt().coerceIn(0, 255) shl 24 }
+            val colors =
+                IntArray(sw * sh) { (clean[it] * 255f).roundToInt().coerceIn(0, 255) shl 24 }
             val mask = Bitmap.createBitmap(colors, sw, sh, Bitmap.Config.ARGB_8888)
             val result = applyMask(source, mask)
             mask.recycle()

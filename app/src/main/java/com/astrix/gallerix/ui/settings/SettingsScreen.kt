@@ -24,7 +24,6 @@ import com.astrix.gallerix.R
 import com.astrix.gallerix.data.GroupBy
 import com.astrix.gallerix.data.SettingsViewModel
 import com.astrix.gallerix.data.SortBy
-import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.BrandFooter
 import com.astrix.gallerix.ui.components.ChoiceRow
 import com.astrix.gallerix.ui.components.ScreenHeader
@@ -39,10 +38,8 @@ import com.astrix.gallerix.ui.theme.gallerix
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
+fun SettingsScreen(settingsVm: SettingsViewModel, onOpenVault: () -> Unit) {
     val s by settingsVm.settings.collectAsStateWithLifecycle()
-    val unlocked by vault.unlocked.collectAsStateWithLifecycle()
-    var lockMode by remember { mutableStateOf(vault.lock.mode) }
     val context = LocalContext.current
     val versionName = remember { appVersionName(context) }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -166,28 +163,6 @@ fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
                 )
             }
 
-            SettingsGroup("Vault lock") {
-                if (!unlocked) {
-                    Text(
-                        "Unlock the Vault first to change how it unlocks.",
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    SettingLabel("Unlock with")
-                    ChoiceRow(
-                        listOf("device" to "Phone lock", "pin" to "Gallerix PIN"),
-                        selected = lockMode ?: "device",
-                        onSelect = { vault.lock.mode = it; lockMode = it }
-                    )
-                    SettingHint(
-                        "If you pick Gallerix PIN and have not made one yet, you will create it the next time the Vault locks.",
-                        Modifier.padding(top = 8.dp)
-                    )
-                }
-            }
-
             SettingsGroup("About") {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -200,12 +175,13 @@ fun SettingsScreen(settingsVm: SettingsViewModel, vault: VaultViewModel) {
                     Column {
                         Text("Gallerix", fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
                         Text("Version $versionName", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("© 2026 Astrix", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("\u00A9 2026 Astrix", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
 
-            BrandFooter()
+            // Hold the color bars to open the Vault (they light up one after another)
+            BrandFooter(onSecret = onOpenVault)
         }
     }
 }

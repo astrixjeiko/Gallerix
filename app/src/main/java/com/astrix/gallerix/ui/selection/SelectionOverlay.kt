@@ -40,7 +40,6 @@ import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
-import com.astrix.gallerix.ui.components.IconCarousel
 import com.astrix.gallerix.ui.viewer.MoveDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -308,19 +307,23 @@ fun BoxScope.SelectionOverlay(
             shadowElevation = 10.dp,
             border = BorderStroke(1.dp, MaterialTheme.gallerix.border)
         ) {
-            IconCarousel(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
                 // One slot that changes: Rename for a single item, Collage for several photos,
                 // Join for several videos.
+                // So the bar always keeps the same number of buttons.
                 if (selected.size == 1) {
-                    item { ActionButton(Icons.Outlined.DriveFileRenameOutline, "Rename", { doRename() }, Modifier.fillMaxWidth()) }
+                    ActionButton(Icons.Outlined.DriveFileRenameOutline, "Rename", { doRename() }, Modifier.weight(1f))
                 } else if (canCollage) {
-                    item { ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.fillMaxWidth()) }
+                    ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.weight(1f))
                 } else if (canJoin) {
-                    item { ActionButton(Icons.Outlined.VideoLibrary, "Join", { doJoin() }, Modifier.fillMaxWidth()) }
+                    ActionButton(Icons.Outlined.VideoLibrary, "Join", { doJoin() }, Modifier.weight(1f))
                 }
-                item { ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.fillMaxWidth()) }
-                item { ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.fillMaxWidth()) }
-                item { ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.fillMaxWidth()) }
+                ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.weight(1f))
+                ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.weight(1f))
+                ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.weight(1f))
             }
         }
     }
@@ -405,7 +408,7 @@ fun BoxScope.SelectionOverlay(
         AlertDialog(
             onDismissRequest = { showSetup = false },
             title = { Text("Set up your Vault lock first") },
-            text = { Text("Open the Vault tab once to choose how it unlocks, then come back and hide these items.") },
+            text = { Text("Open the Vault once to choose how it unlocks, then come back and hide these items.") },
             confirmButton = {
                 Button(onClick = {
                     showSetup = false

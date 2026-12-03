@@ -1,4 +1,4 @@
-package com.astrix.gallerix.ui.editor
+package com.astrix.gallerix.ui.background
 
 import kotlin.math.max
 import kotlin.math.min

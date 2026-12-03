@@ -1,4 +1,4 @@
-package com.astrix.gallerix.ui.editor
+package com.astrix.gallerix.ui.video
 
 import android.text.format.Formatter
 import android.view.TextureView
@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -340,7 +341,7 @@ private fun ClipRow(
 
 @Composable
 private fun MiniButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     description: String,
     enabled: Boolean,
     onClick: () -> Unit

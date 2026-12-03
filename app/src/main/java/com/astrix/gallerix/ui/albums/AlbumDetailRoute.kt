@@ -125,7 +125,7 @@ fun AlbumDetailRoute(
         AlertDialog(
             onDismissRequest = { showSetup = false },
             title = { Text("Set up your Vault lock first") },
-            text = { Text("Open the Vault tab once to choose how it unlocks, then come back and hide this folder.") },
+            text = { Text("Open the Vault once to choose how it unlocks, then come back and hide this folder.") },
             confirmButton = { Button(onClick = { showSetup = false; onSetupLock() }) { Text("Open Vault") } },
             dismissButton = { TextButton(onClick = { showSetup = false }) { Text("Not now") } }
         )
