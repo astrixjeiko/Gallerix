@@ -6,8 +6,8 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.graphics.RectF
 import androidx.core.graphics.createBitmap
-import androidx.core.graphics.scale
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
@@ -22,6 +22,7 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.core.graphics.scale
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -80,8 +81,7 @@ object BackgroundRemover {
             }
             if (small !== source) small.recycle()
 
-            val colors =
-                IntArray(sw * sh) { (clean[it] * 255f).roundToInt().coerceIn(0, 255) shl 24 }
+            val colors = IntArray(sw * sh) { (clean[it] * 255f).roundToInt().coerceIn(0, 255) shl 24 }
             val mask = Bitmap.createBitmap(colors, sw, sh, Bitmap.Config.ARGB_8888)
             val result = applyMask(source, mask)
             mask.recycle()
@@ -94,6 +94,78 @@ object BackgroundRemover {
         val canvas = Canvas(out)
         if ((background ushr 24) != 0) canvas.drawColor(background)
         canvas.drawBitmap(cutout, 0f, 0f, null)
+        return out
+    }
+
+    /**
+     * A tight box around the subject, as fractions of the cutout (left, top, right, bottom, all 0 to 1).
+     * Used so the Ratio tool snaps the subject's real edges, not the edges of the whole photo.
+     */
+    fun subjectBounds(cutout: Bitmap): RectF {
+        val scale = min(1f, 256f / max(cutout.width, cutout.height))
+        val w = max(1, (cutout.width * scale).roundToInt())
+        val h = max(1, (cutout.height * scale).roundToInt())
+        val small = if (scale < 1f) cutout.scale(w, h) else cutout
+        val pixels = IntArray(w * h)
+        small.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (small !== cutout) small.recycle()
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if ((pixels[y * w + x] ushr 24) > 32) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        if (maxX < 0) return RectF(0f, 0f, 1f, 1f)
+        return RectF(minX.toFloat() / w, minY.toFloat() / h, (maxX + 1).toFloat() / w, (maxY + 1).toFloat() / h)
+    }
+
+    /**
+     * The final picture: a canvas of the chosen [ratio] (width divided by height), filled with [background]
+     * (alpha 0 = transparent), with the cutout placed on it.
+     * [scale] 1 means "fits inside the canvas". [offsetX] and [offsetY] move the cutout's middle away from the
+     * canvas middle, as fractions of the canvas width and height.
+     * The long side of the result matches the long side of the cutout (at most 4096).
+     */
+    fun composeOnCanvas(
+        cutout: Bitmap,
+        background: Int,
+        ratio: Float,
+        scale: Float,
+        offsetX: Float,
+        offsetY: Float
+    ): Bitmap {
+        val longSide = min(4096, max(cutout.width, cutout.height))
+        val cw: Int
+        val ch: Int
+        if (ratio >= 1f) {
+            cw = longSide
+            ch = max(1, (longSide / ratio).roundToInt())
+        } else {
+            ch = longSide
+            cw = max(1, (longSide * ratio).roundToInt())
+        }
+        val srcRatio = cutout.width.toFloat() / cutout.height
+        val w = CanvasMath.fitWidth(srcRatio, ratio) * scale * cw
+        val h = CanvasMath.fitHeight(srcRatio, ratio) * scale * ch
+        val cx = (0.5f + offsetX) * cw
+        val cy = (0.5f + offsetY) * ch
+
+        val out = createBitmap(cw, ch)
+        val canvas = Canvas(out)
+        if ((background ushr 24) != 0) canvas.drawColor(background)
+        canvas.drawBitmap(
+            cutout, null,
+            RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f),
+            Paint(Paint.FILTER_BITMAP_FLAG)
+        )
         return out
     }
 

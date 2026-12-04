@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.LockOpen
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.pinchToChangeColumns
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,7 +60,8 @@ fun VaultScreen(
     media: MediaViewModel,
     columns: Int = 4,
     onBack: () -> Unit,
-    onOpen: (Int) -> Unit
+    onOpen: (Int) -> Unit,
+    onColumnsChange: (Int) -> Unit = {}
 ) {
     SecureScreen()
     val unlocked by vault.unlocked.collectAsStateWithLifecycle()
@@ -73,6 +75,9 @@ fun VaultScreen(
     var selected by remember { mutableStateOf(setOf<String>()) }
     var confirmDelete by remember { mutableStateOf(false) }
     var showLockSettings by remember { mutableStateOf(false) }
+    // The grid's own column count: pinching changes it right away, and the setting is saved too
+    var cols by remember { mutableIntStateOf(columns) }
+    LaunchedEffect(columns) { cols = columns }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
 
     Column(Modifier.fillMaxSize()) {
@@ -144,14 +149,17 @@ fun VaultScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
+                columns = GridCells.Fixed(cols),
                 contentPadding = PaddingValues(
                     start = 16.dp, end = 16.dp, top = 0.dp,
                     bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 ),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().pinchToChangeColumns(cols) {
+                    cols = it
+                    onColumnsChange(it)
+                }
             ) {
                 itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
                     VaultThumb(

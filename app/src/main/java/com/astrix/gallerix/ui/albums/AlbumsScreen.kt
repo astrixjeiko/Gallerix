@@ -13,7 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,17 +20,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.SafeThumbnail
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.theme.PillCyan
@@ -89,10 +85,6 @@ internal fun AlbumCard(
     modifier: Modifier = Modifier,
     hint: String? = null
 ) {
-    val context = LocalContext.current
-    val request = remember(album.cover.uri) {
-        ImageRequest.Builder(context).data(album.cover.uri).size(400).build()
-    }
     val isCollection = album.subfolders > 0
     val x = MaterialTheme.gallerix
     val cardShape = RoundedCornerShape(20.dp)
@@ -128,10 +120,10 @@ internal fun AlbumCard(
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                AsyncImage(
-                    model = request,
+                SafeThumbnail(
+                    item = album.cover,
+                    size = 400,
                     contentDescription = album.name,
-                    contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
                 if (isCollection) {
@@ -159,8 +151,8 @@ internal fun AlbumCard(
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             val meta = when {
-                isCollection -> "${albumsLabel(album.subfolders)} • ${itemsLabel(album.count)}"
-                hint != null -> "$hint • ${itemsLabel(album.count)}"
+                isCollection -> "${albumsLabel(album.subfolders)} \u2022 ${itemsLabel(album.count)}"
+                hint != null -> "$hint \u2022 ${itemsLabel(album.count)}"
                 else -> itemsLabel(album.count)
             }
             Text(

@@ -190,13 +190,82 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * A thumbnail gave up loading. If the file really cannot be opened, the database entry is stale:
+     * hide it, and ask Android to drop it.
+     */
+    fun reportUnreadable(item: GalleryItem) {
+        if (item.id in ghostIds) return
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            if (!LibraryRepair.isReadable(app, item.uri)) {
+                ghostIds.add(item.id)
+                publish(rawItems)
+                LibraryRepair.scan(app, listOf(LibraryRepair.absolutePath(item)))
+            }
+        }
+    }
+
+    private val _repairing = MutableStateFlow(false)
+    val repairing: StateFlow<Boolean> = _repairing
+
+    /**
+     * "Fix missing thumbnails": checks every file, hides entries whose file is gone, asks Android to re-read
+     * the folders (so files moved by other apps are found at their new place), then checks again.
+     */
+    fun repairLibrary(onDone: (String) -> Unit) {
+        if (_repairing.value) return
+        _repairing.value = true
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val message = try {
+                val all = repo.load()
+                val broken = LibraryRepair.findUnreadable(app, all)
+                ghostIds.clear()
+                ghostIds.addAll(broken.map { it.id })
+                publish(all)
+
+                val paths = broken.map { LibraryRepair.absolutePath(it) } + LibraryRepair.rootFolders(all)
+                LibraryRepair.scan(app, paths.distinct())
+                delay(1000.milliseconds)
+
+                val after = repo.load()
+                val stillBroken = LibraryRepair.findUnreadable(app, after.filter { it.id in ghostIds })
+                ghostIds.clear()
+                ghostIds.addAll(stillBroken.map { it.id })
+                publish(after)
+                pruneSelection()
+                _trash.value = repo.load(trashed = true)
+
+                when {
+                    broken.isEmpty() -> "All ${all.size} files open fine. Nothing to fix."
+                    stillBroken.isEmpty() -> "Fixed ${broken.size} broken entries."
+                    else -> "Fixed ${broken.size - stillBroken.size}. ${stillBroken.size} entries point to files " +
+                            "that no longer exist, so they are hidden."
+                }
+            } catch (e: SecurityException) {
+                "Allow access to photos first"
+            } catch (e: Exception) {
+                "Could not check the library"
+            }
+            _repairing.value = false
+            onDone(message)
+        }
+    }
+
     private class Published(
         val sorted: List<GalleryItem>,
         val entries: List<GridEntry>,
         val tree: FolderTree
     )
 
-    private suspend fun publish(list: List<GalleryItem>) {
+    // Entries of the photo database whose files are gone (for example moved by another app).
+    // They would show as blank pictures, so they are kept out of every list.
+    private val ghostIds = HashSet<Long>()
+
+    private suspend fun publish(all: List<GalleryItem>) {
+        if (ghostIds.isNotEmpty()) ghostIds.retainAll(all.mapTo(HashSet()) { it.id })   // Android dropped some
+        val list = if (ghostIds.isEmpty()) all else all.filter { it.id !in ghostIds }
         rawItems = list
         val by = sortBy
         val descending = sortDescending

@@ -33,12 +33,18 @@ import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SettingToggleRow
 import com.astrix.gallerix.ui.components.SettingsGroup
+import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(settingsVm: SettingsViewModel, onOpenVault: () -> Unit) {
+fun SettingsScreen(
+    settingsVm: SettingsViewModel,
+    onOpenVault: () -> Unit,
+    repairing: Boolean = false,
+    onRepairLibrary: () -> Unit = {}
+) {
     val s by settingsVm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val versionName = remember { appVersionName(context) }
@@ -160,6 +166,20 @@ fun SettingsScreen(settingsVm: SettingsViewModel, onOpenVault: () -> Unit) {
                     subtitle = "Copy camera details and the original date into edited JPG photos",
                     checked = s.preserveExif,
                     onChange = settingsVm::setPreserveExif
+                )
+            }
+
+            SettingsGroup("Library") {
+                SettingLabel("Fix missing thumbnails")
+                SettingHint(
+                    "If photos moved by another app show a blank picture, this checks every file, hides leftover " +
+                            "entries whose file is gone, and asks Android to re-read your folders.",
+                    Modifier.padding(top = 4.dp, bottom = 10.dp)
+                )
+                GradientButton(
+                    text = if (repairing) "Checking..." else "Check and fix now",
+                    enabled = !repairing,
+                    onClick = onRepairLibrary
                 )
             }
 

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import com.astrix.gallerix.ui.albums.AlbumsScreen
 import com.astrix.gallerix.ui.background.BackgroundRemoverScreen
 import com.astrix.gallerix.ui.collage.CollageScreen
 import com.astrix.gallerix.ui.components.FloatingTabBar
+import com.astrix.gallerix.ui.components.LocalMediaProblemReporter
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.editor.EditorScreen
@@ -183,214 +185,228 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
-        Box(Modifier.fillMaxSize()) {
-            NavHost(
-                navController = nav,
-                startDestination = Tab.Recent.route,
-                enterTransition = { tabEnter() },
-                exitTransition = { tabExit() },
-                popEnterTransition = { tabEnter() },
-                popExitTransition = { tabExit() },
-                modifier = Modifier
-                    .fillMaxSize()
-                    // Swipe sideways to move to the next or previous tab
-                    .pointerInput(tabIndex, swipeEnabled) {
-                        if (!swipeEnabled) return@pointerInput
-                        var total = 0f
-                        val threshold = 72.dp.toPx()
-                        detectHorizontalDragGestures(
-                            onDragStart = { total = 0f },
-                            onDragEnd = {
-                                if (total < -threshold && tabIndex < Tab.entries.lastIndex) goToTab(tabIndex + 1)
-                                else if (total > threshold && tabIndex > 0) goToTab(tabIndex - 1)
-                                total = 0f
-                            },
-                            onDragCancel = { total = 0f },
-                            onHorizontalDrag = { _, dragAmount -> total += dragAmount }
-                        )
-                    }
-            ) {
-                // ---- the four tabs ----
-                composable(Tab.Recent.route) {
-                    PermissionGate {
-                        RecentScreen(
-                            vm,
-                            vault = vault,
-                            columns = settings.gridColumns,
-                            onColumnsChange = { settingsVm.setGrid(it) },
-                            onOpenTrash = { nav.navigate("trash") },
-                            onHideBar = { barHidden = it },
-                            onCollage = { vm.openCollage(it); nav.navigate("collage") },
-                            onJoin = { vm.openJoin(it); nav.navigate("join") },
-                            onSetupLock = { nav.navigate(VAULT_ROUTE) },
-                            onOpen = { item ->
-                                val list = vm.items.value
-                                vm.openViewer(list, list.indexOfFirst { it.id == item.id })
-                                nav.navigate("viewer")
-                            })
-                    }
-                }
-                composable(Tab.Albums.route) {
-                    PermissionGate {
-                        AlbumsScreen(
-                            vm,
-                            grouped = settings.groupAlbums,
-                            onOpenAlbum = { nav.navigate("album/${it.id}") }
-                        )
-                    }
-                }
-                composable(Tab.Tools.route) {
-                    ToolsScreen(onOpenTool = { tool -> nav.navigate("picker/${tool.name}") })
-                }
-                composable(Tab.Settings.route) {
-                    SettingsScreen(settingsVm, onOpenVault = { nav.navigate(VAULT_ROUTE) })
-                }
-
-                // ---- the Vault (hidden: opens from the color bars in Settings) ----
-                composable(VAULT_ROUTE) {
-                    VaultScreen(
-                        vault, vm,
-                        columns = settings.gridColumns,
-                        onBack = { nav.popBackStack() },
-                        onOpen = { index ->
-                            vault.openViewer(index)
-                            nav.navigate("vaultviewer")
+        CompositionLocalProvider(LocalMediaProblemReporter provides { vm.reportUnreadable(it) }) {
+            Box(Modifier.fillMaxSize()) {
+                NavHost(
+                    navController = nav,
+                    startDestination = Tab.Recent.route,
+                    enterTransition = { tabEnter() },
+                    exitTransition = { tabExit() },
+                    popEnterTransition = { tabEnter() },
+                    popExitTransition = { tabExit() },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Swipe sideways to move to the next or previous tab
+                        .pointerInput(tabIndex, swipeEnabled) {
+                            if (!swipeEnabled) return@pointerInput
+                            var total = 0f
+                            val threshold = 72.dp.toPx()
+                            detectHorizontalDragGestures(
+                                onDragStart = { total = 0f },
+                                onDragEnd = {
+                                    if (total < -threshold && tabIndex < Tab.entries.lastIndex) goToTab(tabIndex + 1)
+                                    else if (total > threshold && tabIndex > 0) goToTab(tabIndex - 1)
+                                    total = 0f
+                                },
+                                onDragCancel = { total = 0f },
+                                onHorizontalDrag = { _, dragAmount -> total += dragAmount }
+                            )
                         }
-                    )
-                }
-
-                // ---- Tools: gallery picker, then the tool itself ----
-                composable(
-                    route = "picker/{tool}",
-                    arguments = listOf(navArgument("tool") { type = NavType.StringType })
-                ) { entry ->
-                    val tool = runCatching { ToolKind.valueOf(entry.arguments?.getString("tool") ?: "") }.getOrNull()
-                    if (tool == null) {
-                        LaunchedEffect(Unit) { nav.popBackStack() }
-                    } else {
+                ) {
+                    // ---- the four tabs ----
+                    composable(Tab.Recent.route) {
                         PermissionGate {
-                            MediaPickerScreen(
-                                vm = vm,
-                                tool = tool,
+                            RecentScreen(
+                                vm,
+                                vault = vault,
                                 columns = settings.gridColumns,
-                                onBack = { nav.popBackStack() },
-                                onConfirm = { chosen ->
-                                    val destination = when (tool) {
-                                        ToolKind.COLLAGE -> { vm.openCollage(chosen); "collage" }
-                                        ToolKind.JOIN -> { vm.openJoin(chosen); "join" }
-                                        ToolKind.BACKGROUND -> { vm.openEditor(chosen.first()); "background" }
-                                    }
-                                    // Back from the tool returns to the Tools tab, not to the picker
-                                    nav.navigate(destination) {
-                                        popUpTo("picker/{tool}") { inclusive = true }
-                                    }
-                                }
+                                onColumnsChange = { settingsVm.setGrid(it) },
+                                onOpenTrash = { nav.navigate("trash") },
+                                onHideBar = { barHidden = it },
+                                onCollage = { vm.openCollage(it); nav.navigate("collage") },
+                                onJoin = { vm.openJoin(it); nav.navigate("join") },
+                                onSetupLock = { nav.navigate(VAULT_ROUTE) },
+                                onOpen = { item ->
+                                    val list = vm.items.value
+                                    vm.openViewer(list, list.indexOfFirst { it.id == item.id })
+                                    nav.navigate("viewer")
+                                })
+                        }
+                    }
+                    composable(Tab.Albums.route) {
+                        PermissionGate {
+                            AlbumsScreen(
+                                vm,
+                                grouped = settings.groupAlbums,
+                                onOpenAlbum = { nav.navigate("album/${it.id}") }
                             )
                         }
                     }
-                }
-                composable("background") {
-                    BackgroundRemoverScreen(
-                        vm,
-                        onClose = { nav.popBackStack() },
-                        defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
-                            .getOrDefault(ImageFormat.JPEG),
-                        defaultQuality = settings.saveQuality
-                    )
-                }
-
-                // ---- other screens ----
-                composable(
-                    route = "album/{id}",
-                    arguments = listOf(navArgument("id") { type = NavType.LongType })
-                ) { entry ->
-                    val id = entry.arguments?.getLong("id") ?: 0L
-                    AlbumDetailRoute(
-                        vm = vm,
-                        vault = vault,
-                        albumId = id,
-                        onBack = { nav.popBackStack() },
-                        onOpen = { list, index ->
-                            vm.openViewer(list, index)
-                            nav.navigate("viewer")
-                        },
-                        onSetupLock = { nav.navigate(VAULT_ROUTE) },
-                        onCollage = { vm.openCollage(it); nav.navigate("collage") },
-                        onJoin = { vm.openJoin(it); nav.navigate("join") },
-                        onOpenFolder = { nav.navigate("album/${it.id}") },
-                        columns = settings.gridColumns,
-                        onColumnsChange = { settingsVm.setGrid(it) }
-                    )
-                }
-                composable("viewer") {
-                    ViewerRoute(
-                        vm,
-                        onBack = { nav.popBackStack() },
-                        loopVideo = settings.loopVideo,
-                        muteVideo = settings.muteVideo,
-                        onEdit = { item ->
-                            when {
-                                item.isGif ->
-                                    Toast.makeText(context, "GIFs can't be edited", Toast.LENGTH_SHORT).show()
-                                item.isVideo -> {
-                                    vm.openEditor(item)
-                                    nav.navigate("videoeditor")
-                                }
-                                else -> {
-                                    vm.openEditor(item)
-                                    nav.navigate("editor")
+                    composable(Tab.Tools.route) {
+                        ToolsScreen(onOpenTool = { tool -> nav.navigate("picker/${tool.name}") })
+                    }
+                    composable(Tab.Settings.route) {
+                        val repairing by vm.repairing.collectAsStateWithLifecycle()
+                        SettingsScreen(
+                            settingsVm,
+                            onOpenVault = { nav.navigate(VAULT_ROUTE) },
+                            repairing = repairing,
+                            onRepairLibrary = {
+                                vm.repairLibrary { message ->
+                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                                 }
                             }
-                        }
-                    )
-                }
-                composable("editor") {
-                    EditorScreen(
-                        vm,
-                        onClose = { nav.popBackStack() },
-                        defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
-                            .getOrDefault(ImageFormat.JPEG),
-                        defaultQuality = settings.saveQuality,
-                        preserveExif = settings.preserveExif
-                    )
-                }
-                composable("join") {
-                    JoinVideosScreen(vm, onClose = { nav.popBackStack() })
-                }
-                composable("videoeditor") {
-                    VideoEditorScreen(vm, onClose = { nav.popBackStack() })
-                }
-                composable("collage") {
-                    CollageScreen(
-                        vm,
-                        onClose = { nav.popBackStack() },
-                        defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
-                            .getOrDefault(ImageFormat.JPEG),
-                        defaultQuality = settings.saveQuality
-                    )
-                }
-                composable("trash") { TrashScreen(vm, onBack = { nav.popBackStack() }) }
-                composable("vaultviewer") {
-                    VaultViewerScreen(vault, onBack = { nav.popBackStack() }, muteVideo = settings.muteVideo)
-                }
-            }
+                        )
+                    }
 
-            // The floating glass tab bar: only on the four main screens, and it slides away
-            // while Recent scrolls down
-            AnimatedVisibility(
-                visible = showBar && !barHidden,
-                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
-                exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(220)),
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                FloatingTabBar(
-                    tabs = tabSpecs,
-                    selectedIndex = tabIndex.coerceAtLeast(0),
-                    onSelect = { index -> goToTab(index) },
-                    modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                )
+                    // ---- the Vault (hidden: opens from the color bars in Settings) ----
+                    composable(VAULT_ROUTE) {
+                        VaultScreen(
+                            vault, vm,
+                            columns = settings.gridColumns,
+                            onBack = { nav.popBackStack() },
+                            onOpen = { index ->
+                                vault.openViewer(index)
+                                nav.navigate("vaultviewer")
+                            },
+                            onColumnsChange = { settingsVm.setGrid(it) }
+                        )
+                    }
+
+                    // ---- Tools: gallery picker, then the tool itself ----
+                    composable(
+                        route = "picker/{tool}",
+                        arguments = listOf(navArgument("tool") { type = NavType.StringType })
+                    ) { entry ->
+                        val tool = runCatching { ToolKind.valueOf(entry.arguments?.getString("tool") ?: "") }.getOrNull()
+                        if (tool == null) {
+                            LaunchedEffect(Unit) { nav.popBackStack() }
+                        } else {
+                            PermissionGate {
+                                MediaPickerScreen(
+                                    vm = vm,
+                                    tool = tool,
+                                    columns = settings.gridColumns,
+                                    onBack = { nav.popBackStack() },
+                                    onColumnsChange = { settingsVm.setGrid(it) },
+                                    onConfirm = { chosen ->
+                                        val destination = when (tool) {
+                                            ToolKind.COLLAGE -> { vm.openCollage(chosen); "collage" }
+                                            ToolKind.JOIN -> { vm.openJoin(chosen); "join" }
+                                            ToolKind.BACKGROUND -> { vm.openEditor(chosen.first()); "background" }
+                                        }
+                                        // Back from the tool returns to the Tools tab, not to the picker
+                                        nav.navigate(destination) {
+                                            popUpTo("picker/{tool}") { inclusive = true }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    composable("background") {
+                        BackgroundRemoverScreen(
+                            vm,
+                            onClose = { nav.popBackStack() },
+                            defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                                .getOrDefault(ImageFormat.JPEG),
+                            defaultQuality = settings.saveQuality
+                        )
+                    }
+
+                    // ---- other screens ----
+                    composable(
+                        route = "album/{id}",
+                        arguments = listOf(navArgument("id") { type = NavType.LongType })
+                    ) { entry ->
+                        val id = entry.arguments?.getLong("id") ?: 0L
+                        AlbumDetailRoute(
+                            vm = vm,
+                            vault = vault,
+                            albumId = id,
+                            onBack = { nav.popBackStack() },
+                            onOpen = { list, index ->
+                                vm.openViewer(list, index)
+                                nav.navigate("viewer")
+                            },
+                            onSetupLock = { nav.navigate(VAULT_ROUTE) },
+                            onCollage = { vm.openCollage(it); nav.navigate("collage") },
+                            onJoin = { vm.openJoin(it); nav.navigate("join") },
+                            onOpenFolder = { nav.navigate("album/${it.id}") },
+                            columns = settings.gridColumns,
+                            onColumnsChange = { settingsVm.setGrid(it) }
+                        )
+                    }
+                    composable("viewer") {
+                        ViewerRoute(
+                            vm,
+                            onBack = { nav.popBackStack() },
+                            loopVideo = settings.loopVideo,
+                            muteVideo = settings.muteVideo,
+                            onEdit = { item ->
+                                when {
+                                    item.isGif ->
+                                        Toast.makeText(context, "GIFs can't be edited", Toast.LENGTH_SHORT).show()
+                                    item.isVideo -> {
+                                        vm.openEditor(item)
+                                        nav.navigate("videoeditor")
+                                    }
+                                    else -> {
+                                        vm.openEditor(item)
+                                        nav.navigate("editor")
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    composable("editor") {
+                        EditorScreen(
+                            vm,
+                            onClose = { nav.popBackStack() },
+                            defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                                .getOrDefault(ImageFormat.JPEG),
+                            defaultQuality = settings.saveQuality,
+                            preserveExif = settings.preserveExif
+                        )
+                    }
+                    composable("join") {
+                        JoinVideosScreen(vm, onClose = { nav.popBackStack() })
+                    }
+                    composable("videoeditor") {
+                        VideoEditorScreen(vm, onClose = { nav.popBackStack() })
+                    }
+                    composable("collage") {
+                        CollageScreen(
+                            vm,
+                            onClose = { nav.popBackStack() },
+                            defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                                .getOrDefault(ImageFormat.JPEG),
+                            defaultQuality = settings.saveQuality
+                        )
+                    }
+                    composable("trash") { TrashScreen(vm, onBack = { nav.popBackStack() }) }
+                    composable("vaultviewer") {
+                        VaultViewerScreen(vault, onBack = { nav.popBackStack() }, muteVideo = settings.muteVideo)
+                    }
+                }
+
+                // The floating glass tab bar: only on the four main screens, and it slides away
+                // while Recent scrolls down
+                AnimatedVisibility(
+                    visible = showBar && !barHidden,
+                    enter = slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
+                    exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(220)),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
+                    FloatingTabBar(
+                        tabs = tabSpecs,
+                        selectedIndex = tabIndex.coerceAtLeast(0),
+                        onSelect = { index -> goToTab(index) },
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                    )
+                }
             }
         }
     }

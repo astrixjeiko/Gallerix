@@ -21,7 +21,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +40,7 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.itemsLabel
+import com.astrix.gallerix.ui.components.pinchToChangeColumns
 import com.astrix.gallerix.ui.theme.gallerix
 
 /**
@@ -52,7 +55,8 @@ fun MediaPickerScreen(
     tool: ToolKind,
     columns: Int,
     onBack: () -> Unit,
-    onConfirm: (List<GalleryItem>) -> Unit
+    onConfirm: (List<GalleryItem>) -> Unit,
+    onColumnsChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     val all by vm.items.collectAsStateWithLifecycle()
@@ -62,6 +66,10 @@ fun MediaPickerScreen(
     val byId = remember(candidates) { candidates.associateBy { it.id } }
     var picked by remember { mutableStateOf(listOf<Long>()) }
     val single = tool.maxItems == 1
+
+    // The grid's own column count: pinching changes it right away, and the setting is saved too
+    var cols by remember { mutableIntStateOf(columns) }
+    LaunchedEffect(columns) { cols = columns }
     val noun = if (tool.wantsVideos) "videos" else "photos"
 
     Column(Modifier.fillMaxSize()) {
@@ -91,11 +99,17 @@ fun MediaPickerScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
+                columns = GridCells.Fixed(cols),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth()
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pinchToChangeColumns(cols) {
+                        cols = it
+                        onColumnsChange(it)
+                    }
             ) {
                 items(candidates, key = { it.id }) { item ->
                     val index = picked.indexOf(item.id)
