@@ -155,7 +155,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     val inVault = currentRoute == VAULT_ROUTE || currentRoute == "vaultviewer"
     LaunchedEffect(inVault) { if (!inVault) vault.relock() }
     val selected by vm.selected.collectAsStateWithLifecycle()
-    val selecting = selected.isNotEmpty()
+    val albumSelection by vm.albumSelection.collectAsStateWithLifecycle()
+    val selecting = selected.isNotEmpty() || albumSelection.isNotEmpty()
     val showBar = (currentRoute == null || Tab.entries.any { it.route == currentRoute }) && !selecting
 
     // Scrolling down in Recent hides the tab bar. Any new screen shows it again.
@@ -237,6 +238,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         PermissionGate {
                             AlbumsScreen(
                                 vm,
+                                settings = settings,
+                                onSetPinned = { paths, pin -> settingsVm.setPinned(paths, pin) },
                                 grouped = settings.groupAlbums,
                                 onOpenAlbum = { nav.navigate("album/${it.id}") }
                             )

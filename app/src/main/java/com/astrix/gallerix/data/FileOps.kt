@@ -71,6 +71,21 @@ object FileOps {
             }
         }
 
+    /** What the photo database knows about a file that GalleryItem does not carry. */
+    class FileDetails(val width: Int, val height: Int)
+
+    /** The picture size of a file, or null when it cannot be read. */
+    fun readDetails(context: Context, uri: Uri): FileDetails? {
+        val columns = arrayOf(MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT)
+        return try {
+            context.contentResolver.query(uri, columns, null, null, null)?.use { c ->
+                if (c.moveToFirst()) FileDetails(c.getInt(0), c.getInt(1)) else null
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun describe(context: Context, uri: Uri): String {
         val columns = arrayOf(
             MediaStore.MediaColumns.DISPLAY_NAME,

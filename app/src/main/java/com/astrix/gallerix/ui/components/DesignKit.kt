@@ -687,33 +687,39 @@ fun BrandFooter(modifier: Modifier = Modifier, onSecret: (() -> Unit)? = null) {
         }
     }
 
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(18.dp)
-            .then(holdModifier),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
+    // The full-width box only centers the bars. The hold is detected on the bars themselves (the inner Row),
+    // so pressing the empty space on either side does nothing.
+    Box(
+        modifier.fillMaxWidth().height(18.dp),
+        contentAlignment = Alignment.Center
     ) {
-        colors.forEachIndexed { i, base ->
-            val a = lit[i].value
-            val glow = minOf(1f, a)
-            Box(
-                Modifier
-                    .drawBehind {
-                        for (k in 1..3) {
-                            val g = k * 2.5.dp.toPx()
-                            drawRoundRect(
-                                base.copy(alpha = 0.10f * glow),
-                                Offset(-g, -g), Size(size.width + 2 * g, size.height + 2 * g),
-                                CornerRadius(size.height / 2f + g)
-                            )
+        Row(
+            Modifier
+                .height(18.dp)
+                .then(holdModifier),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            colors.forEachIndexed { i, base ->
+                val a = lit[i].value
+                val glow = minOf(1f, a)
+                Box(
+                    Modifier
+                        .drawBehind {
+                            for (k in 1..3) {
+                                val g = k * 2.5.dp.toPx()
+                                drawRoundRect(
+                                    base.copy(alpha = 0.10f * glow),
+                                    Offset(-g, -g), Size(size.width + 2 * g, size.height + 2 * g),
+                                    CornerRadius(size.height / 2f + g)
+                                )
+                            }
                         }
-                    }
-                    .width(20.dp + 6.dp * a)
-                    .height(6.dp + 4.dp * a)
-                    .background(lerp(base, Color.White, 0.30f * glow), CircleShape)
-            )
+                        .width(20.dp + 6.dp * a)
+                        .height(6.dp + 4.dp * a)
+                        .background(lerp(base, Color.White, 0.30f * glow), CircleShape)
+                )
+            }
         }
     }
 }

@@ -79,6 +79,22 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         if (rawItems.isNotEmpty()) viewModelScope.launch { publish(rawItems) }
     }
 
+    // ---- Albums tab multi-select: the folder paths of the selected albums ----
+    private val _albumSelection = MutableStateFlow<Set<String>>(emptySet())
+    val albumSelection: StateFlow<Set<String>> = _albumSelection
+
+    fun toggleAlbumSelect(path: String) {
+        _albumSelection.update { if (path in it) it - path else it + path }
+    }
+
+    fun clearAlbumSelection() {
+        _albumSelection.value = emptySet()
+    }
+
+    fun setAlbumSelection(paths: Set<String>) {
+        _albumSelection.value = paths
+    }
+
     // ---- Multi-select: the ids of the selected items ----
     private val _selected = MutableStateFlow<Set<Long>>(emptySet())
     val selected: StateFlow<Set<Long>> = _selected
@@ -263,7 +279,25 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     // They would show as blank pictures, so they are kept out of every list.
     private val ghostIds = HashSet<Long>()
 
-    private suspend fun publish(all: List<GalleryItem>) {
+    /**
+     * One spelling per folder: "Pictures" and "pictures" are the same folder on the phone, so they become one album.
+     * Only the folder text of the item changes, never the file.
+     */
+    private fun unifyFolderCase(items: List<GalleryItem>): List<GalleryItem> {
+        val counts = HashMap<String, Int>()
+        for (item in items) {
+            if (item.relativePath.isNotBlank()) counts[item.folderPath] = (counts[item.folderPath] ?: 0) + 1
+        }
+        val canonical = FolderCase.canonicalize(counts)
+        if (canonical.all { (path, spelling) -> path == spelling }) return items   // nothing to unify
+        return items.map { item ->
+            val spelling = if (item.relativePath.isBlank()) null else canonical[item.folderPath]
+            if (spelling != null && spelling != item.folderPath) item.copy(relativePath = spelling) else item
+        }
+    }
+
+    private suspend fun publish(loaded: List<GalleryItem>) {
+        val all = withContext(Dispatchers.Default) { unifyFolderCase(loaded) }
         if (ghostIds.isNotEmpty()) ghostIds.retainAll(all.mapTo(HashSet()) { it.id })   // Android dropped some
         val list = if (ghostIds.isEmpty()) all else all.filter { it.id !in ghostIds }
         rawItems = list
@@ -308,6 +342,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         var cover: GalleryItem? = null
         var direct = 0                    // files sitting directly in this folder
         var directCover: GalleryItem? = null
+        var modified = 0L                 // newest dateModified inside
+        var size = 0L                     // total bytes inside
     }
 
     private fun buildTree(list: List<GalleryItem>): FolderTree {
@@ -320,6 +356,8 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 path += "$part/"
                 val acc = folders.getOrPut(path) { Acc(path, part) }
                 acc.count++
+                acc.size += item.size
+                if (item.dateModified > acc.modified) acc.modified = item.dateModified
                 val best = acc.cover
                 if (best == null || item.dateCreated > best.dateCreated) acc.cover = item
                 if (path == item.folderPath) {
@@ -351,7 +389,9 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 subfolders = childrenOf[acc.path]?.size ?: 0,
                 cover = cover,
                 directCount = acc.direct,
-                directCover = acc.directCover
+                directCover = acc.directCover,
+                modified = acc.modified,
+                totalSize = acc.size
             )
             byId[album.id] = album
             byPath[acc.path] = album
@@ -431,5 +471,7 @@ data class Album(
     val subfolders: Int,     // how many folders sit directly inside
     val cover: GalleryItem,  // the newest item inside, used as the folder picture
     val directCount: Int = count,        // files directly in this folder, not in its subfolders
-    val directCover: GalleryItem? = null // newest of those files
+    val directCover: GalleryItem? = null, // newest of those files
+    val modified: Long = 0L,             // newest change of any file inside (milliseconds)
+    val totalSize: Long = 0L             // bytes of everything inside
 )

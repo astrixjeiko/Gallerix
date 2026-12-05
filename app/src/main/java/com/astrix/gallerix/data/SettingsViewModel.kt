@@ -25,4 +25,5 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setGroupAlbums(v: Boolean) { viewModelScope.launch { repo.setGroupAlbums(v) } }
     fun setMute(v: Boolean) { viewModelScope.launch { repo.setMute(v) } }
     fun setPreserveExif(v: Boolean) { viewModelScope.launch { repo.setPreserveExif(v) } }
+    fun setPinned(paths: Collection<String>, pinned: Boolean) { viewModelScope.launch { repo.setPinned(paths, pinned) } }
 }

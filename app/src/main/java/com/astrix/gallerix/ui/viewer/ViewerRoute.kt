@@ -2,6 +2,18 @@ package com.astrix.gallerix.ui.viewer
 
 import android.app.Activity
 import android.widget.Toast
+import java.util.Locale
+import java.time.ZoneId
+import com.astrix.gallerix.ui.components.formatDuration
+import com.astrix.gallerix.data.DateText
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import android.text.format.Formatter
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -226,13 +238,58 @@ internal fun MoveDialog(
 @Composable
 private fun InfoDialog(item: GalleryItem, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val info by produceState("Loading...", item.uri) {
-        value = withContext(Dispatchers.IO) { FileOps.describe(context, item.uri) }
+    val zone = remember { ZoneId.systemDefault() }
+    val locale = remember { Locale.getDefault() }
+    val use24h = remember { DateFormat.is24HourFormat(context) }
+    // The picture size is not in the list data, so it is read when the dialog opens
+    val details by produceState<FileOps.FileDetails?>(null, item.uri) {
+        value = withContext(Dispatchers.IO) { FileOps.readDetails(context, item.uri) }
     }
+    val kind = when {
+        item.isVideo -> "Video"
+        item.isGif -> "GIF"
+        else -> "Photo"
+    }
+    val size = details?.let { d ->
+        if (d.width > 0 && d.height > 0) {
+            val base = "${d.width} x ${d.height}"
+            if (item.isVideo) base else base + "  (" + String.format(Locale.US, "%.1f", d.width.toLong() * d.height / 1_000_000.0) + " MP)"
+        } else null
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Details") },
-        text = { Text(info) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DetailRow("Name", item.displayName)
+                DetailRow("Created", DateText.full(item.dateCreated, zone, locale, use24h))
+                DetailRow("Modified", DateText.full(item.dateModified, zone, locale, use24h))
+                DetailRow("Added to your phone", DateText.fullFromSeconds(item.dateAdded, zone, locale, use24h))
+                DetailRow("Type", "$kind  \u2022  ${item.mime}")
+                DetailRow("File size", Formatter.formatFileSize(context, item.size))
+                DetailRow("Dimensions", size ?: if (details == null) "Reading..." else "Unknown")
+                if (item.isVideo && item.durationMs > 0) DetailRow("Length", formatDuration(item.durationMs))
+                DetailRow("Folder", item.folderPath)
+            }
+        },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
+}
+
+/** A small grey label with its value under it. */
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Column {
+        Text(
+            label,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(value, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+    }
 }

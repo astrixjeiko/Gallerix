@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -36,7 +37,11 @@ data class AppSettings(
     val groupBy: String = GroupBy.DAY,
     val groupAlbums: Boolean = true,     // show folders with sub-albums as one stacked collection
     val muteVideo: Boolean = false,
-    val preserveExif: Boolean = false    // keep camera details when saving an edited photo
+    val preserveExif: Boolean = false,   // keep camera details when saving an edited photo
+    // Album pins, folder paths in lower case ("dcim/camera/"). Camera, Screenshots and other important
+    // folders are pinned by default; "unpinned" remembers the ones you took off.
+    val pinnedAlbums: Set<String> = emptySet(),
+    val unpinnedAlbums: Set<String> = emptySet()
 )
 
 class SettingsRepository(private val context: Context) {
@@ -51,6 +56,8 @@ class SettingsRepository(private val context: Context) {
     private val groupAlbumsKey = booleanPreferencesKey("group_albums")
     private val muteKey = booleanPreferencesKey("mute_video")
     private val exifKey = booleanPreferencesKey("preserve_exif")
+    private val pinnedKey = stringSetPreferencesKey("pinned_albums")
+    private val unpinnedKey = stringSetPreferencesKey("unpinned_albums")
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
         AppSettings(
@@ -64,7 +71,9 @@ class SettingsRepository(private val context: Context) {
             groupBy = p[groupByKey] ?: GroupBy.DAY,
             groupAlbums = p[groupAlbumsKey] ?: true,
             muteVideo = p[muteKey] ?: false,
-            preserveExif = p[exifKey] ?: false
+            preserveExif = p[exifKey] ?: false,
+            pinnedAlbums = p[pinnedKey] ?: emptySet(),
+            unpinnedAlbums = p[unpinnedKey] ?: emptySet()
         )
     }
 
@@ -87,4 +96,18 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGroupAlbums(v: Boolean) { context.dataStore.edit { it[groupAlbumsKey] = v } }
     suspend fun setMute(v: Boolean) { context.dataStore.edit { it[muteKey] = v } }
     suspend fun setPreserveExif(v: Boolean) { context.dataStore.edit { it[exifKey] = v } }
+
+    /** Pins or unpins folders. Paths are stored in lower case, so "Pictures/" and "pictures/" are one folder. */
+    suspend fun setPinned(paths: Collection<String>, pinned: Boolean) {
+        context.dataStore.edit { p ->
+            val pins = (p[pinnedKey] ?: emptySet()).toMutableSet()
+            val unpins = (p[unpinnedKey] ?: emptySet()).toMutableSet()
+            for (path in paths) {
+                val key = path.lowercase()
+                if (pinned) { pins += key; unpins -= key } else { pins -= key; unpins += key }
+            }
+            p[pinnedKey] = pins
+            p[unpinnedKey] = unpins
+        }
+    }
 }

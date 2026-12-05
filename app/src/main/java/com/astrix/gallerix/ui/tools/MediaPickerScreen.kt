@@ -61,7 +61,7 @@ fun MediaPickerScreen(
     val context = LocalContext.current
     val all by vm.items.collectAsStateWithLifecycle()
     val candidates = remember(all, tool) {
-        all.filter { if (tool.wantsVideos) it.isVideo else !it.isVideo && !it.isGif }
+        all.filter { tool.accepts(it) }
     }
     val byId = remember(candidates) { candidates.associateBy { it.id } }
     var picked by remember { mutableStateOf(listOf<Long>()) }
