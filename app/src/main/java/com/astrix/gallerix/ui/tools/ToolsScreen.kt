@@ -24,6 +24,7 @@ import com.astrix.gallerix.data.GalleryItem
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
 import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,7 @@ import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.TabBarClearance
 import com.astrix.gallerix.ui.theme.PillCyan
+import com.astrix.gallerix.ui.theme.PillOcean
 import com.astrix.gallerix.ui.theme.PillOrchid
 import com.astrix.gallerix.ui.theme.PillViolet
 import com.astrix.gallerix.ui.theme.gallerix
@@ -88,6 +90,12 @@ enum class ToolKind(
     BACKGROUND(
         "Remove background", "Cut out the subject of a photo, then keep it transparent or pick a new color.",
         Icons.Outlined.Wallpaper, PillOrchid, setOf(FileKind.PHOTO), 1, 1, "Choose a photo", ""
+    ),
+    RESIZE(
+        "Upscale & Resize",
+        "Change the resolution of a photo or video. Make it bigger and cleaner, or smaller to save space.",
+        Icons.Outlined.PhotoSizeSelectLarge, PillOcean, setOf(FileKind.PHOTO, FileKind.VIDEO), 1, 1,
+        "Choose a photo or video", ""
     );
 
     /** True when the picker is about videos (used for wording such as "Select 2 to 10 videos"). */
@@ -95,6 +103,14 @@ enum class ToolKind(
 
     /** True when this tool can use [item]. */
     fun accepts(item: GalleryItem): Boolean = accepts.any { it.matches(item) }
+
+    /** What the picker lists, in words: "photos", "videos" or "photos and videos". */
+    val noun: String
+        get() = when {
+            FileKind.PHOTO in accepts && FileKind.VIDEO in accepts -> "photos and videos"
+            FileKind.VIDEO in accepts -> "videos"
+            else -> "photos"
+        }
 }
 
 @Composable

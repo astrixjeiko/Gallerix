@@ -6,6 +6,8 @@ package com.astrix.gallerix.ui.video
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.media.MediaFormat
+import android.media.MediaExtractor
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -19,6 +21,10 @@ import androidx.media3.effect.Crop
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.VideoEncoderSettings
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.Codec
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
@@ -117,6 +123,72 @@ internal suspend fun exportJoined(context: Context, sources: List<Uri>, width: I
     return uri
 }
 
+/**
+ * Makes a NEW video in Movies/Gallerix at a different size and quality. The original is never touched.
+ * [targetHeight] is the height of the new video as it is watched (the video's longer side when it is
+ * upright), 0 keeps the size. [bitrate] is bits per second. Returns the new Uri, or null if it failed.
+ * [onProgress] gets 0 to 1. Cancelling the coroutine stops the export.
+ */
+internal suspend fun exportResized(
+    context: Context,
+    source: Uri,
+    targetHeight: Int,
+    bitrate: Int,
+    onProgress: (Float) -> Unit
+): Uri? {
+    val temp = File(context.cacheDir, "gallerix_resize_${System.currentTimeMillis()}.mp4")
+    val finished = try {
+        val encoder = DefaultEncoderFactory.Builder(context)
+            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+            .build()
+        runExport(context, temp, encoder, onProgress) { transformer, path ->
+            val video = ArrayList<Effect>()
+            if (targetHeight > 0) video.add(Presentation.createForHeight(targetHeight))
+            val edited = EditedMediaItem.Builder(MediaItem.fromUri(source))
+                .setEffects(Effects(emptyList(), video))
+                .build()
+            transformer.start(edited, path)
+        }
+    } catch (e: CancellationException) {
+        temp.delete()
+        throw e
+    }
+    if (!finished) {
+        temp.delete()
+        return null
+    }
+    val uri = withContext(Dispatchers.IO) { saveToMovies(context, temp) }
+    temp.delete()
+    return uri
+}
+
+/** Frames per second of the first video track, or 30 when it cannot be read. */
+internal fun readFrameRate(context: Context, uri: Uri): Float {
+    val extractor = MediaExtractor()
+    return try {
+        extractor.setDataSource(context, uri, null)
+        var rate = 30f
+        for (i in 0 until extractor.trackCount) {
+            val format = extractor.getTrackFormat(i)
+            if ((format.getString(MediaFormat.KEY_MIME) ?: "").startsWith("video/") &&
+                format.containsKey(MediaFormat.KEY_FRAME_RATE)
+            ) {
+                rate = try {
+                    format.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat()
+                } catch (_: Exception) {
+                    try { format.getFloat(MediaFormat.KEY_FRAME_RATE) } catch (_: Exception) { 30f }
+                }
+                break
+            }
+        }
+        rate.coerceIn(10f, 120f)
+    } catch (_: Exception) {
+        30f
+    } finally {
+        extractor.release()
+    }
+}
+
 private suspend fun runTransformer(
     context: Context,
     source: Uri,
@@ -179,11 +251,14 @@ private suspend fun runTransformer(
 private suspend fun runExport(
     context: Context,
     out: File,
+    encoderFactory: Codec.EncoderFactory? = null,
+    onProgress: ((Float) -> Unit)? = null,
     start: (Transformer, String) -> Unit
 ): Boolean = withContext(Dispatchers.Main) {
     suspendCancellableCoroutine { cont ->
         try {
             val transformer = Transformer.Builder(context)
+                .apply { if (encoderFactory != null) setEncoderFactory(encoderFactory) }
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         if (cont.isActive) cont.resume(true)
@@ -203,6 +278,22 @@ private suspend fun runExport(
                 Handler(Looper.getMainLooper()).post { transformer.cancel() }
             }
             start(transformer, out.absolutePath)
+
+            // Report how far along it is, a few times a second
+            if (onProgress != null) {
+                val handler = Handler(Looper.getMainLooper())
+                val holder = ProgressHolder()
+                val poll = object : Runnable {
+                    override fun run() {
+                        if (!cont.isActive) return
+                        if (transformer.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
+                            onProgress(holder.progress / 100f)
+                        }
+                        handler.postDelayed(this, 250)
+                    }
+                }
+                handler.postDelayed(poll, 250)
+            }
         } catch (_: Exception) {
             if (cont.isActive) cont.resume(false)
         }

@@ -63,6 +63,7 @@ import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.recent.RecentScreen
+import com.astrix.gallerix.ui.resize.ResizeScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
 import com.astrix.gallerix.ui.theme.PillCyan
@@ -297,6 +298,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                             ToolKind.COLLAGE -> { vm.openCollage(chosen); "collage" }
                                             ToolKind.JOIN -> { vm.openJoin(chosen); "join" }
                                             ToolKind.BACKGROUND -> { vm.openEditor(chosen.first()); "background" }
+                                            ToolKind.RESIZE -> { vm.openEditor(chosen.first()); "resize" }
                                         }
                                         // Back from the tool returns to the Tools tab, not to the picker
                                         nav.navigate(destination) {
@@ -306,6 +308,15 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 )
                             }
                         }
+                    }
+                    composable("resize") {
+                        ResizeScreen(
+                            vm,
+                            onClose = { nav.popBackStack() },
+                            defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
+                                .getOrDefault(ImageFormat.JPEG),
+                            defaultQuality = settings.saveQuality
+                        )
                     }
                     composable("background") {
                         BackgroundRemoverScreen(

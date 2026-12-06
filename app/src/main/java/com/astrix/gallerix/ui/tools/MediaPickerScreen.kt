@@ -70,7 +70,7 @@ fun MediaPickerScreen(
     // The grid's own column count: pinching changes it right away, and the setting is saved too
     var cols by remember { mutableIntStateOf(columns) }
     LaunchedEffect(columns) { cols = columns }
-    val noun = if (tool.wantsVideos) "videos" else "photos"
+    val noun = tool.noun
 
     Column(Modifier.fillMaxSize()) {
         Row(
