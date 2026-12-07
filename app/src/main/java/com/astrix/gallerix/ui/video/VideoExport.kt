@@ -44,7 +44,7 @@ import kotlin.coroutines.resume
 import kotlin.math.abs
 
 /** A rectangle as fractions (0 to 1) of the video frame. */
-internal data class NormRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+data class NormRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
     val width: Float get() = right - left
     val height: Float get() = bottom - top
     val isFull: Boolean get() = left <= 0.001f && top <= 0.001f && right >= 0.999f && bottom >= 0.999f

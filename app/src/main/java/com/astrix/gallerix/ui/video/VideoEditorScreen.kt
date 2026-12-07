@@ -332,17 +332,17 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
                         SettingLabel("Rotate")
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SoftButton("↺  Left", onClick = {
+                            SoftButton("\u21BA  Left", onClick = {
                                 rotation = (rotation + 270) % 360
                                 crop = NormRect.Full; cropAspect = null; cropChoice = "original"
                             })
-                            SoftButton("Right  ↻", onClick = {
+                            SoftButton("Right  \u21BB", onClick = {
                                 rotation = (rotation + 90) % 360
                                 crop = NormRect.Full; cropAspect = null; cropChoice = "original"
                             })
                         }
                         SettingHint(
-                            "Turned $rotation° clockwise. Turning the video resets the crop.",
+                            "Turned $rotation\u00B0 clockwise. Turning the video resets the crop.",
                             Modifier.padding(top = 10.dp)
                         )
                     }
@@ -419,7 +419,7 @@ private fun fitAspect(aspect: Float, frameAspect: Float): NormRect {
  * The crop window and shape lock for a ready-made choice. "free" is handled by the caller,
  * because it keeps the window where it is.
  */
-private fun cropFor(choice: String, frameAspect: Float): Pair<NormRect, Float?> = when (choice) {
+internal fun cropFor(choice: String, frameAspect: Float): Pair<NormRect, Float?> = when (choice) {
     "original" -> NormRect.Full to null
     else -> {
         val aspect = when (choice) {
@@ -470,7 +470,7 @@ private fun dragCrop(r: NormRect, mode: Int, dx: Float, dy: Float, aspect: Float
 }
 
 @Composable
-private fun CropOverlay(
+internal fun CropOverlay(
     rect: NormRect,
     aspect: Float?,
     frameAspect: Float,
@@ -557,7 +557,7 @@ private fun CropOverlay(
 
 /** A bar with two handles for the start and end of the part to keep, and a line for where playback is. */
 @Composable
-private fun TrimBar(
+internal fun TrimBar(
     start: Float,
     end: Float,
     total: Float,

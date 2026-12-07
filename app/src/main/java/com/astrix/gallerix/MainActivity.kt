@@ -62,6 +62,7 @@ import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
+import com.astrix.gallerix.ui.gif.GifEditorScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.resize.ResizeScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
@@ -309,6 +310,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             }
                         }
                     }
+                    composable("gifeditor") {
+                        GifEditorScreen(vm, onClose = { nav.popBackStack() })
+                    }
                     composable("resize") {
                         ResizeScreen(
                             vm,
@@ -359,8 +363,10 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             muteVideo = settings.muteVideo,
                             onEdit = { item ->
                                 when {
-                                    item.isGif ->
-                                        Toast.makeText(context, "GIFs can't be edited", Toast.LENGTH_SHORT).show()
+                                    item.isGif -> {
+                                        vm.openEditor(item)
+                                        nav.navigate("gifeditor")
+                                    }
                                     item.isVideo -> {
                                         vm.openEditor(item)
                                         nav.navigate("videoeditor")
