@@ -352,6 +352,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onJoin = { vm.openJoin(it); nav.navigate("join") },
                             onOpenFolder = { nav.navigate("album/${it.id}") },
                             columns = settings.gridColumns,
+                            settings = settings,
+                            onSetPinned = { paths, pin -> settingsVm.setPinned(paths, pin) },
                             onColumnsChange = { settingsVm.setGrid(it) }
                         )
                     }

@@ -7,10 +7,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -24,6 +27,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -39,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -173,47 +178,70 @@ fun AlbumsScreen(
             }
         }
 
-        AnimatedVisibility(
+        AlbumPinBar(
             visible = selecting,
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut() + slideOutVertically { it / 2 },
+            allPinned = allPinned,
+            onSelectAll = { vm.setAlbumSelection(albums.map { it.path.lowercase() }.toSet()) },
+            onPin = {
+                pinSelection(context, selectedAlbums, !allPinned, onSetPinned)
+                vm.clearAlbumSelection()
+            },
             modifier = Modifier.align(Alignment.BottomCenter)
+        )
+    }
+}
+
+/**
+ * The floating bar at the bottom while albums are selected: Select all and Pin / Unpin.
+ * Used by the Albums tab and by the folder screens (so folders inside folders can be pinned too).
+ */
+@Composable
+internal fun AlbumPinBar(
+    visible: Boolean,
+    allPinned: Boolean,
+    onSelectAll: () -> Unit,
+    onPin: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + slideInVertically { it / 2 },
+        exit = fadeOut() + slideOutVertically { it / 2 },
+        modifier = modifier
+    ) {
+        val shape = RoundedCornerShape(28.dp)
+        val x = MaterialTheme.gallerix
+        Row(
+            Modifier
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp + navBottom)
+                .fillMaxWidth()
+                .shadow(12.dp, shape, ambientColor = x.shadow, spotColor = x.shadow)
+                .clip(shape)
+                .background(x.glass)
+                .border(1.dp, x.border, shape)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            val shape = RoundedCornerShape(28.dp)
-            val x = MaterialTheme.gallerix
-            Row(
-                Modifier
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp + navBottom)
-                    .fillMaxWidth()
-                    .shadow(12.dp, shape, ambientColor = x.shadow, spotColor = x.shadow)
-                    .clip(shape)
-                    .background(x.glass)
-                    .border(1.dp, x.border, shape)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                ActionButton(
-                    Icons.Outlined.SelectAll, "Select all",
-                    { vm.setAlbumSelection(albums.map { it.path.lowercase() }.toSet()) },
-                    Modifier.weight(1f)
-                )
-                ActionButton(
-                    Icons.Outlined.PushPin, if (allPinned) "Unpin" else "Pin",
-                    {
-                        val paths = selectedAlbums.map { it.path }
-                        onSetPinned(paths, !allPinned)
-                        Toast.makeText(
-                            context,
-                            (if (allPinned) "Unpinned " else "Pinned ") +
-                                    (if (paths.size == 1) "1 album" else "${paths.size} albums"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        vm.clearAlbumSelection()
-                    },
-                    Modifier.weight(1f)
-                )
-            }
+            ActionButton(Icons.Outlined.SelectAll, "Select all", onSelectAll, Modifier.weight(1f))
+            ActionButton(Icons.Outlined.PushPin, if (allPinned) "Unpin" else "Pin", onPin, Modifier.weight(1f))
         }
     }
+}
+
+/** Pins or unpins the selected albums and says so in a small message. */
+internal fun pinSelection(
+    context: Context,
+    albums: List<Album>,
+    pin: Boolean,
+    onSetPinned: (Collection<String>, Boolean) -> Unit
+) {
+    val paths = albums.map { it.path }
+    onSetPinned(paths, pin)
+    Toast.makeText(
+        context,
+        (if (pin) "Pinned " else "Unpinned ") + (if (paths.size == 1) "1 album" else "${paths.size} albums"),
+        Toast.LENGTH_SHORT
+    ).show()
 }
 
 /** The "Pinned" title and its sideways-scrolling row of albums. */
@@ -290,14 +318,25 @@ internal fun AlbumCard(
     val haptic = LocalHapticFeedback.current
     // A selected album shrinks a little, like a selected photo
     val scale by animateFloatAsState(if (selected) 0.95f else 1f, label = "albumScale")
+    // Touch feedback: no square ripple. The card dips a little and gets a soft tint that is clipped to the
+    // card's own rounded shape (and to the tilted card behind a collection).
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 1f else 0f, tween(110), label = "albumPress")
     val isCollection = album.subfolders > 0
     val x = MaterialTheme.gallerix
     val cardShape = RoundedCornerShape(20.dp)
+    val tint = MaterialTheme.colorScheme.primary
 
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer {
+                val s = scale * (1f - 0.025f * press)
+                scaleX = s; scaleY = s
+            }
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 onClick = { onClick(album) },
                 onLongClick = onLongClick?.let { callback ->
                     {
@@ -318,6 +357,10 @@ internal fun AlbumCard(
                     .clip(cardShape)
                     .background(Brush.linearGradient(listOf(PillViolet.copy(alpha = 0.35f), PillCyan.copy(alpha = 0.35f))))
                     .border(1.dp, Color.White.copy(alpha = 0.45f), cardShape)
+                    .drawWithContent {
+                        drawContent()
+                        if (press > 0f) drawRect(tint.copy(alpha = 0.16f * press))
+                    }
             )
         }
         Column(
@@ -328,6 +371,10 @@ internal fun AlbumCard(
                 .clip(cardShape)
                 .background(MaterialTheme.colorScheme.surface)
                 .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else x.border, cardShape)
+                .drawWithContent {
+                    drawContent()
+                    if (press > 0f) drawRect(tint.copy(alpha = 0.12f * press))
+                }
                 .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 12.dp)
         ) {
             Box(

@@ -40,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrix.gallerix.ui.components.ScreenHeader
-import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.TabBarClearance
 import com.astrix.gallerix.ui.theme.PillCyan
 import com.astrix.gallerix.ui.theme.PillOcean
@@ -124,9 +123,7 @@ fun ToolsScreen(onOpenTool: (ToolKind) -> Unit) {
                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = TabBarClearance),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SettingHint("Special editing tools. Pick one, choose your files, and go.")
             ToolKind.entries.forEach { tool -> ToolCard(tool) { onOpenTool(tool) } }
-            SettingHint("More tools will arrive here over time.", Modifier.padding(top = 4.dp))
         }
     }
 }

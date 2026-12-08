@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
+import com.astrix.gallerix.data.AppSettings
+import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.FastScrollbar
@@ -40,6 +43,7 @@ fun AlbumDetailScreen(
     onOpen: (List<GalleryItem>, Int) -> Unit,
     onOpenFolder: (Album) -> Unit = {},
     onHide: () -> Unit = {},
+    settings: AppSettings = AppSettings(),
     columns: Int = 4,
     onColumnsChange: (Int) -> Unit = {}
 ) {
@@ -59,6 +63,9 @@ fun AlbumDetailScreen(
     }
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty()
+    // Albums inside this folder can be selected too (long press), to pin or unpin them
+    val albumSelection by vm.albumSelection.collectAsStateWithLifecycle()
+    val albumSelecting = albumSelection.isNotEmpty()
     val gridState = rememberLazyGridState()
 
     Column(Modifier.fillMaxSize()) {
@@ -67,28 +74,40 @@ fun AlbumDetailScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            if (albumSelecting) {
+                RoundIconButton(Icons.Outlined.Close, "Cancel selecting", { vm.clearAlbumSelection() })
+                Spacer(Modifier.width(12.dp))
                 Text(
-                    crumbs,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(onClick = onBack)
-                )
-                Text(
-                    name,
+                    "${albumSelection.size} selected",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.4).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.weight(1f)
                 )
+            } else {
+                RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        crumbs,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(onClick = onBack)
+                    )
+                    Text(
+                        name,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                RoundIconButton(Icons.Outlined.VisibilityOff, "Hide in Vault", onHide)
             }
-            RoundIconButton(Icons.Outlined.VisibilityOff, "Hide in Vault", onHide)
         }
 
         // The grid has twice as many slots as photos per row: a photo takes 2, an album tile takes
@@ -109,10 +128,22 @@ fun AlbumDetailScreen(
                         SectionTitle("Albums")
                     }
                     items(subAlbums, key = { "album_${it.id}" }, span = { GridItemSpan(columns) }) { sub ->
+                        val key = sub.path.lowercase()
                         AlbumCard(
                             sub,
-                            onClick = { if (!selecting) onOpenFolder(it) },
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                            onClick = {
+                                when {
+                                    albumSelecting -> vm.toggleAlbumSelect(key)
+                                    !selecting -> onOpenFolder(it)
+                                    else -> {}
+                                }
+                            },
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                            selectionMode = albumSelecting,
+                            selected = key in albumSelection,
+                            pinned = PinnedAlbums.isPinned(sub, settings.pinnedAlbums, settings.unpinnedAlbums),
+                            // Photos and albums are not selected together
+                            onLongClick = { if (!selecting) vm.toggleAlbumSelect(key) }
                         )
                     }
                     if (list.isNotEmpty()) {
@@ -137,10 +168,16 @@ fun AlbumDetailScreen(
                 ) { index, item ->
                     Thumb(
                         item = item,
-                        onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(list, index) },
+                        onOpen = {
+                            when {
+                                albumSelecting -> {}   // finish with the albums first
+                                selecting -> vm.toggleSelect(item.id)
+                                else -> onOpen(list, index)
+                            }
+                        },
                         selectionMode = selecting,
                         selected = item.id in selected,
-                        onLongClick = { vm.toggleSelect(item.id) }
+                        onLongClick = { if (!albumSelecting) vm.toggleSelect(item.id) }
                     )
                 }
             }

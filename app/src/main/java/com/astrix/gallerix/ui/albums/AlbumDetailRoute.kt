@@ -2,6 +2,7 @@ package com.astrix.gallerix.ui.albums
 
 import android.app.Activity
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,10 +15,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
+import com.astrix.gallerix.data.AppSettings
+import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
@@ -38,6 +42,8 @@ fun AlbumDetailRoute(
     onCollage: (List<GalleryItem>) -> Unit = {},
     onJoin: (List<GalleryItem>) -> Unit = {},
     onOpenFolder: (Album) -> Unit = {},
+    settings: AppSettings = AppSettings(),
+    onSetPinned: (Collection<String>, Boolean) -> Unit = { _, _ -> },
     columns: Int = 4,
     onColumnsChange: (Int) -> Unit = {}
 ) {
@@ -55,6 +61,21 @@ fun AlbumDetailRoute(
     val albumItems = remember(all, folderPath) {
         if (folderPath == null) emptyList() else all.filter { it.folderPath.startsWith(folderPath) }
     }
+
+    // Selecting albums inside this folder (to pin or unpin them)
+    val albumSelection by vm.albumSelection.collectAsStateWithLifecycle()
+    val albumSelecting = albumSelection.isNotEmpty()
+    val subAlbums = remember(tree, folderPath) {
+        if (folderPath == null) emptyList() else tree.children[folderPath].orEmpty()
+    }
+    val selectedAlbums = remember(albumSelection, tree) {
+        tree.byId.values.filter { it.path.lowercase() in albumSelection }
+    }
+    val allPinned = selectedAlbums.isNotEmpty() && selectedAlbums.all {
+        PinnedAlbums.isPinned(it, settings.pinnedAlbums, settings.unpinnedAlbums)
+    }
+    BackHandler(enabled = albumSelecting) { vm.clearAlbumSelection() }
+    DisposableEffect(Unit) { onDispose { vm.clearAlbumSelection() } }
 
     var showConfirm by remember { mutableStateOf(false) }
     var showSetup by remember { mutableStateOf(false) }
@@ -107,6 +128,7 @@ fun AlbumDetailRoute(
             onBack = onBack,
             onOpen = onOpen,
             onOpenFolder = onOpenFolder,
+            settings = settings,
             columns = columns,
             onColumnsChange = onColumnsChange,
             onHide = { if (vault.lock.mode == null) showSetup = true else showConfirm = true }
@@ -118,6 +140,16 @@ fun AlbumDetailRoute(
             onSetupLock = onSetupLock,
             onCollage = onCollage,
             onJoin = onJoin
+        )
+        AlbumPinBar(
+            visible = albumSelecting,
+            allPinned = allPinned,
+            onSelectAll = { vm.setAlbumSelection(subAlbums.map { it.path.lowercase() }.toSet()) },
+            onPin = {
+                pinSelection(context, selectedAlbums, !allPinned, onSetPinned)
+                vm.clearAlbumSelection()
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
     }
 
