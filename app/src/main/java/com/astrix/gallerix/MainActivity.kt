@@ -58,6 +58,7 @@ import com.astrix.gallerix.ui.background.BackgroundRemoverScreen
 import com.astrix.gallerix.ui.collage.CollageScreen
 import com.astrix.gallerix.ui.components.FloatingTabBar
 import com.astrix.gallerix.ui.components.LocalMediaProblemReporter
+import com.astrix.gallerix.ui.components.LocalMediaReloadTick
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.editor.EditorScreen
@@ -150,7 +151,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     }
 
     // The Vault locks itself whenever the app leaves the screen
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vault.relock() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vault.relock(); vm.onAppStopped() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onAppStarted() }
+    val reloadTick by vm.reloadTick.collectAsStateWithLifecycle()
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -188,7 +191,10 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
-        CompositionLocalProvider(LocalMediaProblemReporter provides { vm.reportUnreadable(it) }) {
+        CompositionLocalProvider(
+            LocalMediaProblemReporter provides { vm.reportUnreadable(it) },
+            LocalMediaReloadTick provides reloadTick
+        ) {
             Box(Modifier.fillMaxSize()) {
                 NavHost(
                     navController = nav,
@@ -230,7 +236,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 onJoin = { vm.openJoin(it); nav.navigate("join") },
                                 onSetupLock = { nav.navigate(VAULT_ROUTE) },
                                 onOpen = { item ->
-                                    val list = vm.items.value
+                                    val list = vm.shown.value   // the viewer follows the filter
                                     vm.openViewer(list, list.indexOfFirst { it.id == item.id })
                                     nav.navigate("viewer")
                                 })
@@ -242,6 +248,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 vm,
                                 settings = settings,
                                 onSetPinned = { paths, pin -> settingsVm.setPinned(paths, pin) },
+                                vault = vault,
+                                onSetupLock = { nav.navigate(VAULT_ROUTE) },
                                 grouped = settings.groupAlbums,
                                 onOpenAlbum = { nav.navigate("album/${it.id}") }
                             )

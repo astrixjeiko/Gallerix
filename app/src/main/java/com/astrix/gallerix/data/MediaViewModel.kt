@@ -4,6 +4,7 @@ import android.app.Application
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -63,6 +64,23 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _trash = MutableStateFlow<List<GalleryItem>>(emptyList())
     val trash: StateFlow<List<GalleryItem>> = _trash
+
+        // ---- Recent filter: all, photos, videos or GIFs ----
+    private val _filter = MutableStateFlow(MediaFilter.ALL)
+    val filter: StateFlow<MediaFilter> = _filter
+
+    /** What Recent shows: everything, with the filter applied. (items stays the full list.) */
+    private val _shown = MutableStateFlow<List<GalleryItem>>(emptyList())
+    val shown: StateFlow<List<GalleryItem>> = _shown
+    private var filterJob: Job? = null
+
+    fun setFilter(kind: MediaFilter) {
+        if (kind == _filter.value) return
+        _filter.value = kind
+        clearSelection()
+        filterJob?.cancel()
+        filterJob = viewModelScope.launch { rebuildShown() }
+    }
 
     // ---- Sorting ----
     private var rawItems: List<GalleryItem> = emptyList()
@@ -190,6 +208,30 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         collageItems = list
     }
 
+    // ---- Coming back to the app after a while ----
+    private val _reloadTick = MutableStateFlow(0)
+
+    /** Goes up each time the app returns after a while; pictures that gave up start again. */
+    val reloadTick: StateFlow<Int> = _reloadTick
+    private var leftAt = 0L
+
+    fun onAppStopped() {
+        leftAt = SystemClock.elapsedRealtime()
+    }
+
+    fun onAppStarted() {
+        val away = if (leftAt == 0L) 0L else SystemClock.elapsedRealtime() - leftAt
+        leftAt = 0L
+        if (away < 20_000L) return        // a quick switch to another app: nothing to do
+        ghostIds.clear()                  // pictures hidden as "missing" are checked again
+        refresh()
+        val running = job
+        viewModelScope.launch {
+            running?.join()               // wait until the fresh list is in place
+            _reloadTick.value += 1
+        }
+    }
+
     fun refresh() {
         job?.cancel()
         job = viewModelScope.launch {
@@ -271,6 +313,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private class Published(
         val sorted: List<GalleryItem>,
+        val shown: List<GalleryItem>,
         val entries: List<GridEntry>,
         val tree: FolderTree
     )
@@ -304,16 +347,14 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         val by = sortBy
         val descending = sortDescending
         val group = groupBy
+        val kind = _filter.value
         val result = withContext(Dispatchers.Default) {
             val sorted = sortItems(list, by, descending)
-            val entries = if (by == SortBy.NAME || by == SortBy.SIZE) {
-                sorted.map { GridEntry.Media(it) }      // date headers make no sense here
-            } else {
-                groupByDate(sorted, by, group)
-            }
-            Published(sorted, entries, buildTree(list))
+            val shown = if (kind == MediaFilter.ALL) sorted else sorted.filter { kind.accepts(it) }
+            Published(sorted, shown, entriesFor(shown, by, group), buildTree(list))
         }
         _items.value = result.sorted
+        _shown.value = result.shown
         _entries.value = result.entries
         _tree.value = result.tree
         _albums.value = result.tree.children[""].orEmpty()
@@ -322,6 +363,29 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 a.directCover?.let { a.copy(count = a.directCount, subfolders = 0, cover = it) }
             }
             .sortedByDescending { it.cover.dateCreated }
+        // The filter was changed while this was being prepared: show the right one
+        if (_filter.value != kind) rebuildShown()
+    }
+
+    private fun entriesFor(sorted: List<GalleryItem>, by: String, group: String): List<GridEntry> =
+        if (by == SortBy.NAME || by == SortBy.SIZE) {
+            sorted.map { GridEntry.Media(it) }      // date headers make no sense here
+        } else {
+            groupByDate(sorted, by, group)
+        }
+
+    /** Rebuilds what Recent shows from everything, using the current filter. */
+    private suspend fun rebuildShown() {
+        val kind = _filter.value
+        val by = sortBy
+        val group = groupBy
+        val all = _items.value
+        val (list, entries) = withContext(Dispatchers.Default) {
+            val l = if (kind == MediaFilter.ALL) all else all.filter { kind.accepts(it) }
+            l to entriesFor(l, by, group)
+        }
+        _shown.value = list
+        _entries.value = entries
     }
 
     private fun sortItems(list: List<GalleryItem>, by: String, descending: Boolean): List<GalleryItem> {
