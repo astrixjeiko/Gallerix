@@ -349,6 +349,7 @@ fun BoxScope.SelectionOverlay(
         MoveDialog(
             root = roots.first().trimEnd('/'),
             folders = folders,
+            from = batch.map { it.relativePath }.distinct().singleOrNull(),
             onPick = { path ->
                 moveBatch = null
                 pendingMove = batch to path

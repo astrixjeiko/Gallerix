@@ -17,16 +17,8 @@ import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -174,6 +166,7 @@ fun ViewerRoute(
         MoveDialog(
             root = roots.first().trimEnd('/'),
             folders = folders,
+            from = item.relativePath,
             onPick = { path ->
                 moveItem = null
                 pendingMove = item to path
@@ -191,48 +184,6 @@ fun ViewerRoute(
     }
 
     infoItem?.let { item -> InfoDialog(item) { infoItem = null } }
-}
-
-@Composable
-internal fun MoveDialog(
-    root: String,
-    folders: List<String>,
-    onPick: (String) -> Unit,
-    onCopyElsewhere: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var newName by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Move to") },
-        text = {
-            Column {
-                LazyColumn(Modifier.heightIn(max = 240.dp)) {
-                    items(folders) { path ->
-                        Text(
-                            path.trimEnd('/'),
-                            modifier = Modifier.fillMaxWidth().clickable { onPick(path) }.padding(vertical = 12.dp)
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    label = { Text("New folder name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                )
-                TextButton(onClick = onCopyElsewhere) { Text("Copy to any other folder...") }
-            }
-        },
-        confirmButton = {
-            val clean = newName.trim().replace("/", "")
-            Button(enabled = clean.isNotEmpty(), onClick = { onPick("$root/$clean/") }) {
-                Text("Create and move")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
 }
 
 @Composable
