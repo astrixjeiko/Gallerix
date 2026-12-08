@@ -11,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.FileNotFoundException
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -21,12 +22,17 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 object LibraryRepair {
 
-    /** True when the file behind [uri] can really be opened. */
+    /**
+     * False only when Android says the file is not there. Any other hiccup (for example the app having just come
+     * back from the background) is "cannot tell", and the picture is kept instead of being hidden by mistake.
+     */
     suspend fun isReadable(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
-        } catch (e: Exception) {
+        } catch (e: FileNotFoundException) {
             false
+        } catch (e: Exception) {
+            true
         }
     }
 

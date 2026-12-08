@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,12 @@ import kotlin.time.Duration.Companion.milliseconds
  * file is really gone (a stale entry in Android's photo database) and, if so, hides it.
  */
 val LocalMediaProblemReporter = compositionLocalOf<(GalleryItem) -> Unit> { {} }
+
+/**
+ * Goes up each time the app comes back after a while in the background (MainActivity provides it).
+ * Thumbnails that had failed or given up start again from scratch when it changes.
+ */
+val LocalMediaReloadTick = compositionLocalOf { 0 }
 
 /** How long to wait before each automatic retry of a thumbnail that failed to load. */
 private val RetryDelaysMs = longArrayOf(500L, 1500L, 4000L)
@@ -62,11 +69,21 @@ fun SafeThumbnail(
     val version = "${item.uri}|${item.relativePath}|${item.displayName}|${item.dateModified}|$size"
 
     var attempt by remember(version) { mutableIntStateOf(0) }
-    var failed by remember(version, attempt) { mutableStateOf(false) }
+    var epoch by remember(version) { mutableIntStateOf(0) }   // goes up to force a completely fresh load
+    var failed by remember(version, attempt, epoch) { mutableStateOf(false) }
+
+    // The app came back from the background: a thumbnail that failed (or gave up) starts over
+    val reloadTick = LocalMediaReloadTick.current
+    LaunchedEffect(reloadTick) {
+        if (failed) {
+            attempt = 0
+            epoch++
+        }
+    }
 
     // After a failure, wait a little and ask again. When every retry failed, tell the library.
     val report = LocalMediaProblemReporter.current
-    LaunchedEffect(failed, attempt) {
+    LaunchedEffect(failed, attempt, epoch) {
         if (!failed) return@LaunchedEffect
         if (attempt < RetryDelaysMs.size) {
             delay(RetryDelaysMs[attempt].milliseconds)
@@ -77,7 +94,7 @@ fun SafeThumbnail(
     }
 
     // GIFs are decoded as a still frame, so dozens of animated GIFs do not slow the grid down
-    val request = remember(version, attempt) {
+    val request = remember(version, attempt, epoch) {
         ImageRequest.Builder(context)
             .data(item.uri)
             .size(size)
@@ -87,13 +104,17 @@ fun SafeThumbnail(
     }
 
     Box(modifier) {
-        AsyncImage(
-            model = request,
-            contentDescription = contentDescription,
-            contentScale = contentScale,
-            onError = { failed = true },
-            modifier = Modifier.fillMaxSize()
-        )
+        // key(): every retry gets a brand new image view, so it really loads again
+        // (an identical request would otherwise be treated as "nothing changed")
+        key(attempt, epoch) {
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         if (failed && attempt >= RetryDelaysMs.size) {
             Icon(
                 Icons.Outlined.BrokenImage,

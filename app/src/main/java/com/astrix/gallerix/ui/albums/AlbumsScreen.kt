@@ -1,11 +1,5 @@
 package com.astrix.gallerix.ui.albums
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -19,16 +13,11 @@ import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material3.Icon
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -48,7 +37,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,8 +46,7 @@ import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.AppSettings
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
-import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.selection.ActionButton
+import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.SafeThumbnail
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.itemsLabel
@@ -80,10 +67,11 @@ fun AlbumsScreen(
     vm: MediaViewModel,
     settings: AppSettings,
     onSetPinned: (Collection<String>, Boolean) -> Unit,
+    vault: VaultViewModel,
+    onSetupLock: () -> Unit,
     grouped: Boolean = true,
     onOpenAlbum: (Album) -> Unit
 ) {
-    val context = LocalContext.current
     val top by vm.albums.collectAsStateWithLifecycle()
     val flat by vm.flatAlbums.collectAsStateWithLifecycle()
     val tree by vm.tree.collectAsStateWithLifecycle()
@@ -107,31 +95,14 @@ fun AlbumsScreen(
     fun parentOf(album: Album): String? =
         album.path.removeSuffix("/").substringBeforeLast('/', "").substringAfterLast('/').ifEmpty { null }
 
-    BackHandler(enabled = selecting) { vm.clearAlbumSelection() }
-    DisposableEffect(Unit) { onDispose { vm.clearAlbumSelection() } }   // leaving the tab ends selecting
-
     val open: (Album) -> Unit = { album ->
         if (selecting) vm.toggleAlbumSelect(album.path.lowercase()) else onOpenAlbum(album)
     }
     val startSelecting: (Album) -> Unit = { album -> vm.toggleAlbumSelect(album.path.lowercase()) }
 
-    // "Unpin" when everything selected is already pinned, otherwise "Pin"
-    val selectedAlbums = remember(selection, tree) { tree.byId.values.filter { it.path.lowercase() in selection } }
-    val allPinned = selectedAlbums.isNotEmpty() && selectedAlbums.all { isPinned(it) }
-
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (selecting) {
-                ScreenHeader("${selection.size} selected") {
-                    RoundIconButton(
-                        icon = Icons.Outlined.Close,
-                        description = "Cancel selecting",
-                        onClick = { vm.clearAlbumSelection() }
-                    )
-                }
-            } else {
-                ScreenHeader("Albums")
-            }
+            ScreenHeader("Albums")   // while selecting, the selection bar slides down over it
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 // Bottom: tab bar (66 dp + 16 dp margin + the phone's nav bar) + 20 dp, the same gap as between
@@ -178,70 +149,15 @@ fun AlbumsScreen(
             }
         }
 
-        AlbumPinBar(
-            visible = selecting,
-            allPinned = allPinned,
-            onSelectAll = { vm.setAlbumSelection(albums.map { it.path.lowercase() }.toSet()) },
-            onPin = {
-                pinSelection(context, selectedAlbums, !allPinned, onSetPinned)
-                vm.clearAlbumSelection()
-            },
-            modifier = Modifier.align(Alignment.BottomCenter)
+        AlbumSelectionOverlay(
+            vm = vm,
+            vault = vault,
+            settings = settings,
+            onSetPinned = onSetPinned,
+            scopeAlbums = { albums },
+            onSetupLock = onSetupLock
         )
     }
-}
-
-/**
- * The floating bar at the bottom while albums are selected: Select all and Pin / Unpin.
- * Used by the Albums tab and by the folder screens (so folders inside folders can be pinned too).
- */
-@Composable
-internal fun AlbumPinBar(
-    visible: Boolean,
-    allPinned: Boolean,
-    onSelectAll: () -> Unit,
-    onPin: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn() + slideInVertically { it / 2 },
-        exit = fadeOut() + slideOutVertically { it / 2 },
-        modifier = modifier
-    ) {
-        val shape = RoundedCornerShape(28.dp)
-        val x = MaterialTheme.gallerix
-        Row(
-            Modifier
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp + navBottom)
-                .fillMaxWidth()
-                .shadow(12.dp, shape, ambientColor = x.shadow, spotColor = x.shadow)
-                .clip(shape)
-                .background(x.glass)
-                .border(1.dp, x.border, shape)
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            ActionButton(Icons.Outlined.SelectAll, "Select all", onSelectAll, Modifier.weight(1f))
-            ActionButton(Icons.Outlined.PushPin, if (allPinned) "Unpin" else "Pin", onPin, Modifier.weight(1f))
-        }
-    }
-}
-
-/** Pins or unpins the selected albums and says so in a small message. */
-internal fun pinSelection(
-    context: Context,
-    albums: List<Album>,
-    pin: Boolean,
-    onSetPinned: (Collection<String>, Boolean) -> Unit
-) {
-    val paths = albums.map { it.path }
-    onSetPinned(paths, pin)
-    Toast.makeText(
-        context,
-        (if (pin) "Pinned " else "Unpinned ") + (if (paths.size == 1) "1 album" else "${paths.size} albums"),
-        Toast.LENGTH_SHORT
-    ).show()
 }
 
 /** The "Pinned" title and its sideways-scrolling row of albums. */
@@ -255,16 +171,21 @@ private fun PinnedRow(
     onLongClick: (Album) -> Unit
 ) {
     Column {
+        // Sits exactly where Recent's first "Today" label sits (3 dp under the header's own 10 dp), so the
+        // gap under the header looks the same when you swipe between Recent and Albums. The text lines have
+        // explicit heights (not the theme's tall 24 sp line), so the words are not pushed down inside the row.
+        // The bottom padding is 6 dp (it was 4) so the carousel below stays exactly where it was.
         Row(
-            Modifier.padding(bottom = 4.dp),
+            Modifier.padding(top = 3.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(Icons.Outlined.PushPin, contentDescription = null, tint = PillViolet, modifier = Modifier.size(18.dp))
-            Text("Pinned", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Pinned", fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
             Text(
                 "${pinned.size}",
                 fontSize = 12.sp,
+                lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
