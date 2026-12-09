@@ -55,6 +55,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
+/** Android keeps Download apart from Pictures, DCIM and Movies; see DownloadsOps. */
+internal const val DOWNLOAD_PATH = "Download/"
+
 /** One folder in the tree. [path] always ends with "/", for example "Pictures/Instagram/". */
 private class FolderNode(val name: String, val path: String, val children: List<FolderNode>)
 
@@ -64,27 +67,33 @@ private class FolderRow(val node: FolderNode, val depth: Int)
  * "Move to": a small file manager. The folders are nested (tap the arrow to open or close a folder), you pick
  * where the files go, see the path on top, and confirm with "Move here".
  *
- * [root] is the main folder for this kind of file (for example "Pictures"). [folders] are the allowed folders
- * that already hold pictures or videos, for example "Pictures/Screenshots/". Folders between them (like
+ * [roots] are the top folders Android allows for this kind of file (for example "Pictures" and "DCIM"); they are
+ * always shown, even when empty. "Download" is always shown too: Android cannot move photos there directly, so
+ * the screens that use this dialog copy them and then remove the originals (see DownloadsMover).
+ * [folders] are the allowed folders that already hold pictures or videos, for example
+ * "Pictures/Screenshots/". Folders between them (like
  * "Pictures/Instagram/" above "Pictures/Instagram/Stories/") are added automatically.
  * [from] is the folder the files are in now, if they all share one: it cannot be the destination.
  * [onPick] gets the chosen folder with a trailing "/".
  */
 @Composable
 internal fun MoveDialog(
-    root: String,
+    roots: List<String>,
     folders: List<String>,
     onPick: (String) -> Unit,
     onCopyElsewhere: () -> Unit,
     onDismiss: () -> Unit,
     from: String? = null
 ) {
-    val rootPath = "${root.trim('/')}/"
+    val rootPaths = roots.map { "${it.trim('/')}/" }
+    val firstRoot = rootPaths.firstOrNull() ?: ""
     val fromPath = from?.let { "${it.trim('/')}/" }
 
     var created by remember { mutableStateOf(listOf<String>()) }   // new folders made in this dialog
-    val tree = remember(folders, created, rootPath) { buildFolderTree(folders + created + rootPath) }
-    var expanded by remember { mutableStateOf(setOf(rootPath)) }
+    val tree = remember(folders, created, rootPaths) {
+        buildFolderTree(folders + created + rootPaths + DOWNLOAD_PATH)
+    }
+    var expanded by remember { mutableStateOf(setOf(firstRoot)) }
     var selected by remember { mutableStateOf<String?>(null) }
     var showNewFolder by remember { mutableStateOf(false) }
 
@@ -154,6 +163,7 @@ internal fun MoveDialog(
                             open = node.path in expanded,
                             selected = node.path == selected,
                             isCurrent = isCurrent,
+                            note = if (node.path == DOWNLOAD_PATH) "Copies, then removes the original" else null,
                             onToggle = {
                                 expanded = if (node.path in expanded) expanded - node.path else expanded + node.path
                             },
@@ -191,7 +201,7 @@ internal fun MoveDialog(
     }
 
     if (showNewFolder) {
-        val parent = selected ?: rootPath
+        val parent = selected ?: firstRoot
         NewFolderDialog(
             parent = parent,
             onCreate = { name ->
@@ -266,6 +276,7 @@ private fun FolderRowItem(
     open: Boolean,
     selected: Boolean,
     isCurrent: Boolean,
+    note: String?,
     onToggle: () -> Unit,
     onSelect: () -> Unit
 ) {
@@ -311,9 +322,10 @@ private fun FolderRowItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (isCurrent) {
+            val subtitle = if (isCurrent) "Current folder" else note
+            if (subtitle != null) {
                 Text(
-                    "Current folder",
+                    subtitle,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

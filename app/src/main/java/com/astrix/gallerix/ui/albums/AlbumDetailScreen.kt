@@ -1,15 +1,14 @@
 package com.astrix.gallerix.ui.albums
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,10 +23,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.AppSettings
+import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.FastScrollbar
+import com.astrix.gallerix.ui.components.MediaFilterButton
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.Thumb
@@ -41,23 +42,22 @@ fun AlbumDetailScreen(
     onOpen: (List<GalleryItem>, Int) -> Unit,
     onOpenFolder: (Album) -> Unit = {},
     settings: AppSettings = AppSettings(),
+    onOpenTrash: () -> Unit = {},
     columns: Int = 4,
     onColumnsChange: (Int) -> Unit = {}
 ) {
     val all by vm.items.collectAsStateWithLifecycle()
-    val tree by vm.tree.collectAsStateWithLifecycle()
+    val tree by vm.tree.collectAsStateWithLifecycle()                // the folder itself: always found
+    val albumTree by vm.albumTree.collectAsStateWithLifecycle()      // the albums as the filter shows them
+    val filter by vm.albumFilter.collectAsStateWithLifecycle()
+    val trash by vm.trash.collectAsStateWithLifecycle()
     val album = tree.byId[albumId]
-    val subAlbums = if (album == null) emptyList() else tree.children[album.path].orEmpty()
-    // Only the files that sit directly in this album
-    val list = remember(all, album?.path) {
-        if (album == null) emptyList() else all.filter { it.folderPath == album.path }
+    val subAlbums = if (album == null) emptyList() else albumTree.children[album.path].orEmpty()
+    // Only the files that sit directly in this album, and that the filter lets through
+    val list = remember(all, album?.path, filter) {
+        if (album == null) emptyList() else all.filter { it.folderPath == album.path && filter.accepts(it) }
     }
     val name = album?.name ?: "Album"
-    // "Albums / DCIM" : the albums above this one
-    val crumbs = remember(album?.path) {
-        val parents = album?.path?.split('/')?.filter { it.isNotEmpty() }?.dropLast(1).orEmpty()
-        (listOf("Albums") + parents).joinToString(" / ")
-    }
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty()
     // Albums inside this folder can be selected too (long press), to pin or unpin them
@@ -68,21 +68,16 @@ fun AlbumDetailScreen(
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+                // Exactly the padding and height of the tabs' header (ScreenHeader: 20 dp at the sides), so the back
+                // button lines up with the logo, the filter button with the one in the Albums tab, and the gap
+                // under the header is the same
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)
+                .heightIn(min = 38.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    crumbs,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(onClick = onBack)
-                )
                 Text(
                     name,
                     fontSize = 22.sp,
@@ -92,15 +87,38 @@ fun AlbumDetailScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            // The same two buttons, in the same order, as in Recent and the Albums tab: Trash, then the filter
+            RoundIconButton(
+                icon = Icons.Outlined.Delete,
+                description = "Trash",
+                onClick = onOpenTrash,
+                badge = trash.size
+            )
+            Spacer(Modifier.width(8.dp))
+            MediaFilterButton(filter) { vm.setAlbumFilter(it) }
         }
 
         // The grid has twice as many slots as photos per row: a photo takes 2, an album tile takes
         // `columns`, so two album tiles always fit side by side whatever the photo size.
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            // The filter matches nothing in this folder
+            if (list.isEmpty() && subAlbums.isEmpty() && filter != MediaFilter.ALL) {
+                Text(
+                    filter.emptyText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Center).padding(32.dp)
+                )
+            }
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(columns * 2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
+                // The first thing starts 9 dp under the header: the same place as Recent's first label (an album card
+                // already has 4 dp of its own above it, hence 5)
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp,
+                    top = if (subAlbums.isNotEmpty()) 5.dp else 9.dp,
+                    bottom = 120.dp
+                ),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
@@ -108,11 +126,15 @@ fun AlbumDetailScreen(
                     .pinchToChangeColumns(columns, onChange = onColumnsChange)
             ) {
                 if (subAlbums.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "albums_title") {
-                        SectionTitle("Albums")
-                    }
-                    items(subAlbums, key = { "album_${it.id}" }, span = { GridItemSpan(columns) }) { sub ->
+                    // Two album tiles per row. Same margins as the Albums tab: 16 dp at the screen edge and 16 dp
+                    // between the tiles (4 dp grid gap + 6 + 6 dp), so the padding is on the inner sides only.
+                    itemsIndexed(
+                        subAlbums,
+                        key = { _, album -> "album_${album.id}" },
+                        span = { _, _ -> GridItemSpan(columns) }
+                    ) { index, sub ->
                         val key = sub.path.lowercase()
+                        val leftTile = index % 2 == 0
                         AlbumCard(
                             sub,
                             onClick = {
@@ -122,7 +144,11 @@ fun AlbumDetailScreen(
                                     else -> {}
                                 }
                             },
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(
+                                start = if (leftTile) 0.dp else 6.dp,
+                                end = if (leftTile) 6.dp else 0.dp,
+                                bottom = 12.dp   // + the grid's 4 dp = the 16 dp between rows, like the Albums tab
+                            ),
                             selectionMode = albumSelecting,
                             selected = key in albumSelection,
                             pinned = PinnedAlbums.isPinned(sub, settings.pinnedAlbums, settings.unpinnedAlbums),

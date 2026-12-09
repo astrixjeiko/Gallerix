@@ -82,6 +82,45 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         filterJob = viewModelScope.launch { rebuildShown() }
     }
 
+    // ---- Where the Recent grid was scrolled to, so it comes back to the same place ----
+    var recentScrollIndex = 0
+    var recentScrollOffset = 0
+
+    // ---- Albums filter: all, photos, videos or GIFs (one choice for the Albums tab and every folder) ----
+    private val _albumFilter = MutableStateFlow(MediaFilter.ALL)
+    val albumFilter: StateFlow<MediaFilter> = _albumFilter
+
+    /** The folders as they look with the filter: counts, covers and which albums exist all follow it. */
+    private val _albumTree = MutableStateFlow(FolderTree())
+    val albumTree: StateFlow<FolderTree> = _albumTree
+    private val _albumFlat = MutableStateFlow<List<Album>>(emptyList())
+    val albumFlat: StateFlow<List<Album>> = _albumFlat
+    private var albumFilterJob: Job? = null
+
+    fun setAlbumFilter(kind: MediaFilter) {
+        if (kind == _albumFilter.value) return
+        _albumFilter.value = kind
+        clearAlbumSelection()
+        albumFilterJob?.cancel()
+        albumFilterJob = viewModelScope.launch { rebuildAlbumViews() }
+    }
+
+    private suspend fun rebuildAlbumViews() {
+        val kind = _albumFilter.value
+        val source = rawItems
+        val tree = if (kind == MediaFilter.ALL) {
+            _tree.value
+        } else {
+            withContext(Dispatchers.Default) { buildTree(source.filter { kind.accepts(it) }) }
+        }
+        _albumTree.value = tree
+        _albumFlat.value = tree.byId.values
+            .mapNotNull { a ->
+                a.directCover?.let { a.copy(count = a.directCount, subfolders = 0, cover = it) }
+            }
+            .sortedByDescending { it.cover.dateCreated }
+    }
+
     // ---- Sorting ----
     private var rawItems: List<GalleryItem> = emptyList()
     private var sortBy: String = SortBy.CREATED
@@ -358,6 +397,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         _entries.value = result.entries
         _tree.value = result.tree
         _albums.value = result.tree.children[""].orEmpty()
+        rebuildAlbumViews()
         _flatAlbums.value = result.tree.byId.values
             .mapNotNull { a ->
                 a.directCover?.let { a.copy(count = a.directCount, subfolders = 0, cover = it) }

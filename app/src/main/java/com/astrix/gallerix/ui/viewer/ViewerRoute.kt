@@ -95,6 +95,12 @@ fun ViewerRoute(
         }
     }
 
+    // Move into Download: Android cannot move photos there directly, so copy first, then remove the original
+    val downloadsMover = rememberDownloadsMover {
+        vm.refresh()
+        onBack()
+    }
+
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { tree ->
@@ -157,22 +163,26 @@ fun ViewerRoute(
 
     moveItem?.let { item ->
         // Only folders that Android allows for this kind of file
-        val roots = if (item.isVideo) listOf("Movies/", "DCIM/") else listOf("Pictures/", "DCIM/")
+        val roots = if (item.isVideo) listOf("Movies/", "Pictures/", "DCIM/") else listOf("Pictures/", "DCIM/")
         val folders = remember(allItems, item) {
             allItems.map { it.relativePath }.distinct()
-                .filter { p -> roots.any { p.startsWith(it) } && p != item.relativePath }
+                .filter { p -> (roots.any { p.startsWith(it) } || p.startsWith("Download/")) && p != item.relativePath }
                 .sorted()
         }
         MoveDialog(
-            root = roots.first().trimEnd('/'),
+            roots = roots.map { it.trimEnd('/') },
             folders = folders,
             from = item.relativePath,
             onPick = { path ->
                 moveItem = null
-                pendingMove = item to path
-                approval.launch(
-                    IntentSenderRequest.Builder(FileOps.writeRequest(context, listOf(item.uri))).build()
-                )
+                if (path.startsWith("Download/")) {
+                    downloadsMover(listOf(item), path)
+                } else {
+                    pendingMove = item to path
+                    approval.launch(
+                        IntentSenderRequest.Builder(FileOps.writeRequest(context, listOf(item.uri))).build()
+                    )
+                }
             },
             onCopyElsewhere = {
                 moveItem = null

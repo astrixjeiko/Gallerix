@@ -41,6 +41,7 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.viewer.MoveDialog
+import com.astrix.gallerix.ui.viewer.rememberDownloadsMover
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -154,6 +155,12 @@ fun BoxScope.SelectionOverlay(
                 vm.refresh()
             }
         }
+    }
+
+    // Move into Download: Android cannot move photos there directly, so copy first, then remove the originals
+    val downloadsMover = rememberDownloadsMover {
+        vm.clearSelection()
+        vm.refresh()
     }
 
     // Copy to any folder (system folder picker)
@@ -335,29 +342,34 @@ fun BoxScope.SelectionOverlay(
         val hasVideo = batch.any { it.isVideo }
         val hasImage = batch.any { !it.isVideo }
         val roots = when {
-            hasVideo && hasImage -> listOf("DCIM/")
-            hasVideo -> listOf("Movies/", "DCIM/")
+            hasVideo && hasImage -> listOf("Pictures/", "DCIM/")
+            hasVideo -> listOf("Movies/", "Pictures/", "DCIM/")
             else -> listOf("Pictures/", "DCIM/")
         }
         val folders = remember(batch) {
             vm.items.value.map { it.relativePath }.distinct()
                 .filter { p ->
-                    roots.any { p.startsWith(it) } && !batch.all { it.relativePath == p }
+                    (roots.any { p.startsWith(it) } || p.startsWith("Download/")) &&
+                            !batch.all { it.relativePath == p }
                 }
                 .sorted()
         }
         MoveDialog(
-            root = roots.first().trimEnd('/'),
+            roots = roots.map { it.trimEnd('/') },
             folders = folders,
             from = batch.map { it.relativePath }.distinct().singleOrNull(),
             onPick = { path ->
                 moveBatch = null
-                pendingMove = batch to path
-                moveLauncher.launch(
-                    IntentSenderRequest.Builder(
-                        FileOps.writeRequest(context, batch.map { it.uri })
-                    ).build()
-                )
+                if (path.startsWith("Download/")) {
+                    downloadsMover(batch, path)
+                } else {
+                    pendingMove = batch to path
+                    moveLauncher.launch(
+                        IntentSenderRequest.Builder(
+                            FileOps.writeRequest(context, batch.map { it.uri })
+                        ).build()
+                    )
+                }
             },
             onCopyElsewhere = {
                 moveBatch = null

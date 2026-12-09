@@ -27,19 +27,22 @@ fun AlbumDetailRoute(
     onOpenFolder: (Album) -> Unit = {},
     settings: AppSettings = AppSettings(),
     onSetPinned: (Collection<String>, Boolean) -> Unit = { _, _ -> },
+    onOpenTrash: () -> Unit = {},
     columns: Int = 4,
     onColumnsChange: (Int) -> Unit = {}
 ) {
     val all by vm.items.collectAsStateWithLifecycle()
     val tree by vm.tree.collectAsStateWithLifecycle()
+    val albumTree by vm.albumTree.collectAsStateWithLifecycle()
+    val filter by vm.albumFilter.collectAsStateWithLifecycle()
     val folderPath = tree.byId[albumId]?.path
-    // Only the files that sit directly in this folder (what the grid shows)
-    val directItems = remember(all, folderPath) {
-        if (folderPath == null) emptyList() else all.filter { it.folderPath == folderPath }
+    // Only the files that sit directly in this folder and pass the filter (what the grid shows)
+    val directItems = remember(all, folderPath, filter) {
+        if (folderPath == null) emptyList() else all.filter { it.folderPath == folderPath && filter.accepts(it) }
     }
-    // The albums inside this folder (what "Select all" selects)
-    val subAlbums = remember(tree, folderPath) {
-        if (folderPath == null) emptyList() else tree.children[folderPath].orEmpty()
+    // The albums inside this folder, as the filter shows them (what "Select all" selects)
+    val subAlbums = remember(albumTree, folderPath) {
+        if (folderPath == null) emptyList() else albumTree.children[folderPath].orEmpty()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -50,6 +53,7 @@ fun AlbumDetailRoute(
             onOpen = onOpen,
             onOpenFolder = onOpenFolder,
             settings = settings,
+            onOpenTrash = onOpenTrash,
             columns = columns,
             onColumnsChange = onColumnsChange
         )

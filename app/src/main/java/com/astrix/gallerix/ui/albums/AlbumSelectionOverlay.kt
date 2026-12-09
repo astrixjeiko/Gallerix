@@ -81,7 +81,7 @@ fun BoxScope.AlbumSelectionOverlay(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val selection by vm.albumSelection.collectAsStateWithLifecycle()
-    val tree by vm.tree.collectAsStateWithLifecycle()
+    val tree by vm.albumTree.collectAsStateWithLifecycle()   // the albums as shown (filter applied)
     val selecting = selection.isNotEmpty()
 
     val selectedAlbums = remember(selection, tree) {
@@ -137,9 +137,11 @@ fun BoxScope.AlbumSelectionOverlay(
         }
         // Everything inside the selected albums, subfolders included (album paths end with "/")
         val keys = selectedAlbums.map { it.path.lowercase() }
+        // Only what the filter shows: with "Videos" on, hiding an album hides its videos, not its photos
+        val kind = vm.albumFilter.value
         val batch = vm.items.value.filter { item ->
             val folder = item.folderPath.lowercase()
-            keys.any { folder.startsWith(it) }
+            kind.accepts(item) && keys.any { folder.startsWith(it) }
         }
         if (batch.isEmpty()) {
             toast("Nothing to hide")

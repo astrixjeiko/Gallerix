@@ -2,6 +2,9 @@ package com.astrix.gallerix
 
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -11,17 +14,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.navigation.NavBackStackEntry
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,7 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -81,6 +83,7 @@ import com.astrix.gallerix.ui.vault.VaultViewerScreen
 import com.astrix.gallerix.ui.video.JoinVideosScreen
 import com.astrix.gallerix.ui.video.VideoEditorScreen
 import com.astrix.gallerix.ui.viewer.ViewerRoute
+import kotlinx.coroutines.launch
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Recent("recent", "Recent", Icons.Outlined.GridView),
@@ -91,6 +94,9 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
 
 /** The Vault is not a tab any more. It opens from the color bars at the bottom of Settings. */
 private const val VAULT_ROUTE = "vault"
+
+/** The four tabs live side by side in ONE screen (a pager that follows your finger). */
+private const val TABS_ROUTE = "tabs"
 
 private fun tabIndexOf(route: String?) = Tab.entries.indexOfFirst { it.route == route }
 
@@ -162,22 +168,33 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     val selected by vm.selected.collectAsStateWithLifecycle()
     val albumSelection by vm.albumSelection.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty() || albumSelection.isNotEmpty()
-    val showBar = (currentRoute == null || Tab.entries.any { it.route == currentRoute }) && !selecting
+    val showBar = (currentRoute == null || currentRoute == TABS_ROUTE) && !selecting
 
     // Scrolling down in Recent hides the tab bar. Any new screen shows it again.
+    // The tabs: one pager, so swiping drags the pages with your finger and settles smoothly
+    val pagerState = rememberPagerState { Tab.entries.size }
+    val pagerScope = rememberCoroutineScope()
+    val onTabs = currentRoute == null || currentRoute == TABS_ROUTE
     var barHidden by remember { mutableStateOf(false) }
-    LaunchedEffect(currentRoute) { barHidden = false }
+    LaunchedEffect(currentRoute, pagerState.currentPage) { barHidden = false }
 
-    val tabIndex = tabIndexOf(currentRoute)
-    val swipeEnabled = tabIndex >= 0 && !selecting
+    val tabIndex = pagerState.currentPage
+    val swipeEnabled = onTabs && !selecting
 
     fun goToTab(index: Int) {
-        nav.navigate(Tab.entries[index].route) {
-            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        if (index == pagerState.currentPage) return
+        pagerScope.launch {
+            // Next to it: slide. Further away: jump, instead of racing through the tabs in between
+            if (kotlin.math.abs(index - pagerState.currentPage) == 1) {
+                pagerState.animateScrollToPage(index, animationSpec = tween(300, easing = FastOutSlowInEasing))
+            } else {
+                pagerState.scrollToPage(index)
+            }
         }
     }
+
+    // Back on any other tab goes to Recent first
+    BackHandler(enabled = onTabs && !selecting && pagerState.currentPage != 0) { goToTab(0) }
 
     val tabSpecs = listOf(
         TabSpec(Tab.Recent.label, Tab.Recent.icon, PillViolet),
@@ -198,32 +215,15 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
             Box(Modifier.fillMaxSize()) {
                 NavHost(
                     navController = nav,
-                    startDestination = Tab.Recent.route,
+                    startDestination = TABS_ROUTE,
                     enterTransition = { tabEnter() },
                     exitTransition = { tabExit() },
                     popEnterTransition = { tabEnter() },
                     popExitTransition = { tabExit() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // Swipe sideways to move to the next or previous tab
-                        .pointerInput(tabIndex, swipeEnabled) {
-                            if (!swipeEnabled) return@pointerInput
-                            var total = 0f
-                            val threshold = 72.dp.toPx()
-                            detectHorizontalDragGestures(
-                                onDragStart = { total = 0f },
-                                onDragEnd = {
-                                    if (total < -threshold && tabIndex < Tab.entries.lastIndex) goToTab(tabIndex + 1)
-                                    else if (total > threshold && tabIndex > 0) goToTab(tabIndex - 1)
-                                    total = 0f
-                                },
-                                onDragCancel = { total = 0f },
-                                onHorizontalDrag = { _, dragAmount -> total += dragAmount }
-                            )
-                        }
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     // ---- the four tabs ----
-                    composable(Tab.Recent.route) {
+                    val recentPage: @Composable () -> Unit = {
                         PermissionGate {
                             RecentScreen(
                                 vm,
@@ -242,7 +242,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 })
                         }
                     }
-                    composable(Tab.Albums.route) {
+                    val albumsPage: @Composable () -> Unit = {
                         PermissionGate {
                             AlbumsScreen(
                                 vm,
@@ -250,15 +250,16 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 onSetPinned = { paths, pin -> settingsVm.setPinned(paths, pin) },
                                 vault = vault,
                                 onSetupLock = { nav.navigate(VAULT_ROUTE) },
+                                onOpenTrash = { nav.navigate("trash") },
                                 grouped = settings.groupAlbums,
                                 onOpenAlbum = { nav.navigate("album/${it.id}") }
                             )
                         }
                     }
-                    composable(Tab.Tools.route) {
+                    val toolsPage: @Composable () -> Unit = {
                         ToolsScreen(onOpenTool = { tool -> nav.navigate("picker/${tool.name}") })
                     }
-                    composable(Tab.Settings.route) {
+                    val settingsPage: @Composable () -> Unit = {
                         val repairing by vm.repairing.collectAsStateWithLifecycle()
                         SettingsScreen(
                             settingsVm,
@@ -270,6 +271,23 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 }
                             }
                         )
+                    }
+
+                    // ---- the four tabs, side by side ----
+                    composable(TABS_ROUTE) {
+                        HorizontalPager(
+                            state = pagerState,
+                            userScrollEnabled = swipeEnabled,
+                            beyondViewportPageCount = 1,   // the next tab is ready before you get there
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            when (page) {
+                                0 -> recentPage()
+                                1 -> albumsPage()
+                                2 -> toolsPage()
+                                else -> settingsPage()
+                            }
+                        }
                     }
 
                     // ---- the Vault (hidden: opens from the color bars in Settings) ----
@@ -359,6 +377,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onCollage = { vm.openCollage(it); nav.navigate("collage") },
                             onJoin = { vm.openJoin(it); nav.navigate("join") },
                             onOpenFolder = { nav.navigate("album/${it.id}") },
+                            onOpenTrash = { nav.navigate("trash") },
                             columns = settings.gridColumns,
                             settings = settings,
                             onSetPinned = { paths, pin -> settingsVm.setPinned(paths, pin) },

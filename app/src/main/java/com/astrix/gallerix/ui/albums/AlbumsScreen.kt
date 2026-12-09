@@ -13,10 +13,10 @@ import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -44,9 +44,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.AppSettings
+import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.MediaFilterButton
+import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SafeThumbnail
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.itemsLabel
@@ -69,12 +72,16 @@ fun AlbumsScreen(
     onSetPinned: (Collection<String>, Boolean) -> Unit,
     vault: VaultViewModel,
     onSetupLock: () -> Unit,
+    onOpenTrash: () -> Unit = {},
     grouped: Boolean = true,
     onOpenAlbum: (Album) -> Unit
 ) {
-    val top by vm.albums.collectAsStateWithLifecycle()
-    val flat by vm.flatAlbums.collectAsStateWithLifecycle()
-    val tree by vm.tree.collectAsStateWithLifecycle()
+    // The albums as they look with the filter (all / photos / videos / GIFs): counts and covers follow it
+    val filter by vm.albumFilter.collectAsStateWithLifecycle()
+    val trash by vm.trash.collectAsStateWithLifecycle()
+    val flat by vm.albumFlat.collectAsStateWithLifecycle()
+    val tree by vm.albumTree.collectAsStateWithLifecycle()
+    val top = remember(tree) { tree.children[""].orEmpty() }
     val selection by vm.albumSelection.collectAsStateWithLifecycle()
     val selecting = selection.isNotEmpty()
     val albums = if (grouped) top else flat
@@ -102,17 +109,36 @@ fun AlbumsScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            ScreenHeader("Albums")   // while selecting, the selection bar slides down over it
+            // While selecting, the selection bar slides down over it
+            // Same two buttons, in the same order, as in Recent: Trash, then the filter on the far right
+            ScreenHeader("Albums") {
+                RoundIconButton(
+                    icon = Icons.Outlined.Delete,
+                    description = "Trash",
+                    onClick = onOpenTrash,
+                    badge = trash.size
+                )
+                Spacer(Modifier.width(8.dp))
+                MediaFilterButton(filter) { vm.setAlbumFilter(it) }
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 // Bottom: tab bar (66 dp + 16 dp margin + the phone's nav bar) + 20 dp, the same gap as between
                 // two rows of cards (16 dp spacing + 4 dp card top padding). The grid sits 10 dp higher, hence 92.
                 // The grid starts 10 dp higher (over the empty space under the header) so the tilted card
                 // behind a collection is not cut off, and 10 dp of padding puts the cards back where they were.
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 92.dp + navBottom),
+                // With a Pinned row the grid starts exactly where Recent's grid starts (right under the header), so
+                // the two tabs measure the gap from the same line. Without one, the first thing is a card: the grid
+                // starts 10 dp higher (the tilted card behind a collection needs the room) and has 15 dp of padding.
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp,
+                    top = if (pinned.isNotEmpty()) 0.dp else 15.dp,
+                    bottom = 92.dp + navBottom
+                ),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxSize().offset(y = (-10).dp)
+                modifier = Modifier.fillMaxSize()
+                    .then(if (pinned.isEmpty()) Modifier.offset(y = (-10).dp) else Modifier)
             ) {
                 if (pinned.isNotEmpty()) {
                     item(key = "pinned_row", span = { GridItemSpan(maxLineSpan) }) {
@@ -149,6 +175,15 @@ fun AlbumsScreen(
             }
         }
 
+        // The filter matches no album
+        if (albums.isEmpty() && filter != MediaFilter.ALL) {
+            Text(
+                filter.emptyText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.Center).padding(32.dp)
+            )
+        }
+
         AlbumSelectionOverlay(
             vm = vm,
             vault = vault,
@@ -159,6 +194,15 @@ fun AlbumsScreen(
         )
     }
 }
+
+/**
+ * How far the "Pinned" row sits below the header. This is THE number to change if the gap under the Albums header
+ * does not look the same as the one under Recent's header: bigger = more space (the carousel below does not move,
+ * the space is taken from the row's bottom padding). Recent's "Today" row starts 3 dp below the header.
+ */
+private val PinnedTitleTop = 6.dp
+private val PinnedTitleHeight = 22.dp   // the same height as Recent's "Today" row (its round select button)
+private val PinnedTitleBlock = 28.dp    // title row + padding together: keeps the carousel where it was
 
 /** The "Pinned" title and its sideways-scrolling row of albums. */
 @Composable
@@ -171,12 +215,12 @@ private fun PinnedRow(
     onLongClick: (Album) -> Unit
 ) {
     Column {
-        // Sits exactly where Recent's first "Today" label sits (3 dp under the header's own 10 dp), so the
-        // gap under the header looks the same when you swipe between Recent and Albums. The text lines have
-        // explicit heights (not the theme's tall 24 sp line), so the words are not pushed down inside the row.
-        // The bottom padding is 6 dp (it was 4) so the carousel below stays exactly where it was.
+        // Built like Recent's first "Today" row: the same 22 dp height, with the words centered in it. How far it
+        // sits below the header is PinnedTitleTop (above).
         Row(
-            Modifier.padding(top = 3.dp, bottom = 6.dp),
+            Modifier
+                .padding(top = PinnedTitleTop, bottom = (PinnedTitleBlock - PinnedTitleTop - PinnedTitleHeight).coerceAtLeast(0.dp))
+                .heightIn(min = PinnedTitleHeight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -189,18 +233,11 @@ private fun PinnedRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        // The row is exactly as wide as the grid below, with no extra padding: the first card starts 16 dp from the
+        // screen edge and cards scrolling past are cut at 16 dp, the same margins as the real albums.
         LazyRow(
-            // 6 dp of room on every side so the tilted card behind a collection is not cut off; the row is made
-            // 12 dp wider and shifted left, so the first card still lines up with the grid below
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.layout { measurable, constraints ->
-                val extra = 12.dp.roundToPx()
-                val placeable = measurable.measure(
-                    constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra)
-                )
-                layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
-            }
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             rowItems(pinned, key = { it.id }) { album ->
                 AlbumCard(
