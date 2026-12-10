@@ -36,11 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -299,6 +296,7 @@ private fun PinnedSection(
     onClick: (Album) -> Unit,
     onLongClick: (Album) -> Unit
 ) {
+    val background = MaterialTheme.colorScheme.background
     var expanded by rememberSaveable { mutableStateOf(false) }
     val rows = remember(pinned) { pinned.chunked(2) }
     val needsMore = rows.size > 2
@@ -310,9 +308,7 @@ private fun PinnedSection(
         Spacer(Modifier.height(10.dp))
         Box {
             Column(
-                Modifier
-                    .fillMaxWidth()
-                    .then(if (collapsed) Modifier.fadeBottom(0.55f) else Modifier),
+                Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 visible.forEach { pair ->
@@ -331,6 +327,19 @@ private fun PinnedSection(
                 }
             }
             if (collapsed) {
+                // The fade is a gradient into the screen colour laid over the last row. (A see-through fade
+                // would cut the tiles' soft shadows off at the edge of the list.)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.45f to Color.Transparent,
+                                0.95f to background
+                            )
+                        )
+                )
                 MoreButton("Show more", Icons.Filled.KeyboardArrowDown, Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)) {
                     expanded = true
                 }
@@ -343,16 +352,6 @@ private fun PinnedSection(
         }
     }
 }
-
-private fun Modifier.fadeBottom(fraction: Float): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    .drawWithContent {
-        drawContent()
-        drawRect(
-            Brush.verticalGradient(0f to Color.Black, (1f - fraction) to Color.Black, 1f to Color.Transparent),
-            blendMode = BlendMode.DstIn
-        )
-    }
 
 @Composable
 private fun MoreButton(
@@ -562,7 +561,8 @@ internal fun AlbumCard(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
         Row(
-            Modifier.padding(start = 4.dp, end = 4.dp, top = 3.dp),
+            // A fixed height, so a collection (which has an "N albums" tag) is as tall as a plain album
+            Modifier.padding(start = 4.dp, end = 4.dp, top = 3.dp).height(22.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {

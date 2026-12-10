@@ -1,5 +1,13 @@
 package com.astrix.gallerix.ui.tools
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.neuRaised
+
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +27,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,7 +47,6 @@ import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
-import com.astrix.gallerix.ui.theme.gallerix
 
 /**
  * The gallery picker that opens after you choose a tool.
@@ -80,7 +85,8 @@ fun MediaPickerScreen(
                 .padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onBack) { Text("Cancel") }
+            RoundIconButton(Icons.Filled.Close, "Cancel", onBack, modifier = Modifier.padding(start = 12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(tool.pickTitle, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
@@ -100,9 +106,9 @@ fun MediaPickerScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(cols),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -137,7 +143,7 @@ fun MediaPickerScreen(
                                     .background(MaterialTheme.colorScheme.primary, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("${index + 1}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("${index + 1}", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -149,9 +155,10 @@ fun MediaPickerScreen(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.gallerix.glass)
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 14.dp, top = 6.dp)
+                    .neuRaised(34.dp, NeuDepth.Dock)
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {

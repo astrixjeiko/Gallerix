@@ -1,17 +1,19 @@
 package com.astrix.gallerix.ui.trash
 
+import androidx.compose.foundation.layout.height
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.neuRaised
+
 import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -34,7 +36,6 @@ import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.selection.ActionButton
-import com.astrix.gallerix.ui.theme.gallerix
 
 /** "28d" until Android empties the trash for this item, or null when unknown. */
 private fun daysLeft(item: GalleryItem): String? {
@@ -127,9 +128,9 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(trash, key = { it.id }) { item ->
@@ -153,17 +154,16 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
 
         // ---- bottom bar ----
         if (selecting) {
-            Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                shape = CircleShape,
-                color = MaterialTheme.gallerix.glass,
-                shadowElevation = 10.dp,
-                border = BorderStroke(1.dp, MaterialTheme.gallerix.border)
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+                    .height(68.dp)
+                    .neuRaised(34.dp, NeuDepth.Dock)
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
+                    Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     ActionButton(
                         Icons.Outlined.Restore, "Restore",

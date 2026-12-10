@@ -8,7 +8,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -28,15 +27,24 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.EditorFrame
+import com.astrix.gallerix.ui.components.EditorPanel
+import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.PanelTitle
+import com.astrix.gallerix.ui.components.SegmentedControl
+import com.astrix.gallerix.ui.components.SettingHint
+import com.astrix.gallerix.ui.components.SoftButton
+import com.astrix.gallerix.ui.components.SoftSlider
+import com.astrix.gallerix.ui.components.ValueTag
 import com.astrix.gallerix.ui.editor.BitmapOps
 import com.astrix.gallerix.ui.editor.ImageFormat
 import kotlinx.coroutines.Dispatchers
@@ -229,38 +237,21 @@ fun CollageScreen(
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding().navigationBarsPadding()
     ) {
-        // Top bar
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = { if (edited) showDiscard = true else onClose() },
-                enabled = busy == null
-            ) { Text("Cancel") }
-            Text(
-                "Collage",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 8.dp)
-            )
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = { showSave = true },
-                enabled = orderedSources != null && preview != null && busy == null
-            ) { Text("Save") }
-        }
+        EditorTopBar(
+            title = "Collage",
+            saveLabel = "Save",
+            saveEnabled = orderedSources != null && preview != null && busy == null,
+            onSave = { showSave = true },
+            onClose = { if (busy == null) { if (edited) showDiscard = true else onClose() } }
+        )
 
         // Preview, with a touch layer on top
-        Box(
-            Modifier.weight(1f).fillMaxWidth().padding(12.dp),
-            contentAlignment = Alignment.Center
-        ) {
+        EditorFrame(Modifier.weight(1f)) {
             val bmp = preview
             if (bmp == null) {
                 CircularProgressIndicator()
             } else {
-                Box(Modifier.aspectRatio(bmp.width.toFloat() / bmp.height)) {
+                Box(Modifier.aspectRatio(bmp.width.toFloat() / bmp.height).clip(RoundedCornerShape(14.dp))) {
                     Image(
                         bitmap = remember(bmp) { bmp.asImageBitmap() },
                         contentDescription = "Collage preview",
@@ -297,85 +288,81 @@ fun CollageScreen(
         } else {
             // ---- controls for the whole collage ----
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 300.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())
             ) {
-                Text(
-                    "Tap a photo in the preview to move, zoom or swap it.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = mode == CollageMode.FIT,
-                        onClick = { mode = CollageMode.FIT },
-                        label = { Text("Fit (no cropping)") }
+                EditorPanel {
+                    SegmentedControl(
+                        listOf(CollageMode.FIT.name to "Fit (No Crop)", CollageMode.FILL.name to "Fill (Crop)"),
+                        selected = mode.name,
+                        onSelect = { mode = CollageMode.valueOf(it) }
                     )
-                    FilterChip(
-                        selected = mode == CollageMode.FILL,
-                        onClick = { mode = CollageMode.FILL },
-                        label = { Text("Fill (crop to ratio)") }
-                    )
-                }
-
-                if (mode == CollageMode.FILL) {
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        CollageRatio.entries.forEach { r ->
-                            FilterChip(selected = r == ratio, onClick = { ratio = r }, label = { Text(r.label) })
+                    Spacer(Modifier.height(4.dp))
+                    if (mode == CollageMode.FILL) {
+                        Box(Modifier.horizontalScroll(rememberScrollState())) {
+                            ChoiceRow(
+                                CollageRatio.entries.map { it.name to it.label },
+                                selected = ratio.name,
+                                onSelect = { ratio = CollageRatio.valueOf(it) }
+                            )
                         }
-                    }
-                    if (fillTemplates.size > 1) {
-                        Row(
-                            Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            fillTemplates.forEachIndexed { i, t ->
-                                LayoutThumb(t, ratio, selected = i == fillSel) { fillIndex = i }
+                        if (fillTemplates.size > 1) {
+                            Row(
+                                Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                fillTemplates.forEachIndexed { i, t ->
+                                    LayoutThumb(t, ratio, selected = i == fillSel) { fillIndex = i }
+                                }
                             }
                         }
+                    } else {
+                        Box(Modifier.horizontalScroll(rememberScrollState())) {
+                            ChoiceRow(
+                                fitTemplates.mapIndexed { i, t -> i.toString() to t.name },
+                                selected = fitSel.toString(),
+                                onSelect = { fitIndex = it.toInt() }
+                            )
+                        }
+                        SettingHint("The canvas follows your photos. Nothing is cropped.", Modifier.padding(top = 10.dp))
                     }
-                } else {
+                }
+
+                EditorPanel {
+                    // the "px" figures are only a friendly scale for the two sliders
+                    PanelTitle("Spacing") { ValueTag("${(spacing * 40).roundToInt()} px") }
+                    SmoothSlider(value = spacing, onValueChange = { spacing = it })
+                    Spacer(Modifier.height(6.dp))
+                    PanelTitle("Corner rounding") { ValueTag("${(corner * 70).roundToInt()} px") }
+                    SmoothSlider(value = corner, onValueChange = { corner = it })
+                }
+
+                EditorPanel {
+                    val transparent = Color(background).alpha == 0f
+                    PanelTitle("Background color") {
+                        ValueTag(if (transparent) "None" else "#%06X".format(background and 0xFFFFFF))
+                    }
+                    Spacer(Modifier.height(12.dp))
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        fitTemplates.forEachIndexed { i, t ->
-                            FilterChip(selected = i == fitSel, onClick = { fitIndex = i }, label = { Text(t.name) })
+                        BACKGROUNDS.forEach { color ->
+                            Swatch(color, selected = color == background) { background = color }
                         }
                     }
-                    Text(
-                        "The canvas follows your photos. Nothing is cropped.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                Text("Spacing", style = MaterialTheme.typography.labelLarge)
-                SmoothSlider(value = spacing, onValueChange = { spacing = it })
-
-                Text("Corners", style = MaterialTheme.typography.labelLarge)
-                SmoothSlider(value = corner, onValueChange = { corner = it })
-
-                Text("Background", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    BACKGROUNDS.forEach { color ->
-                        Swatch(color, selected = color == background) { background = color }
+                    if (transparent) {
+                        SettingHint(
+                            "Transparent is kept in PNG and WEBP. JPG fills it with white.",
+                            Modifier.padding(top = 10.dp)
+                        )
                     }
                 }
-                if (Color(background).alpha == 0f) {
-                    Text(
-                        "Transparent is kept in PNG and WEBP. JPG fills it with white.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
+
+                SettingHint(
+                    "Tap a photo in the preview to move, zoom or swap it.",
+                    Modifier.padding(start = 26.dp, end = 26.dp, bottom = 8.dp)
+                )
             }
         }
     }
@@ -518,30 +505,30 @@ private fun PhotoPanel(
     onReset: () -> Unit,
     onDone: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
+    EditorPanel {
         if (swapping) {
-            Text("Tap the photo you want to swap with.", style = MaterialTheme.typography.titleSmall)
+            PanelTitle("Tap the photo you want to swap with.")
         } else {
-            Text("Photo $number", style = MaterialTheme.typography.titleSmall)
-            Text(
+            PanelTitle("Photo $number") { ValueTag("${"%.1f".format(adjust.zoom)}x") }
+            SettingHint(
                 if (fitMode && adjust.zoom <= 1f) "Zoom in to move this photo inside its frame."
                 else "Drag to move. Pinch or use the slider to zoom.",
-                style = MaterialTheme.typography.bodySmall
+                Modifier.padding(top = 2.dp)
             )
-            Text("Zoom: ${"%.1f".format(adjust.zoom)}x", style = MaterialTheme.typography.labelLarge)
             SmoothSlider(
                 value = (adjust.zoom - 1f) / 4f,
                 onValueChange = { onZoom(1f + it * 4f) }
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onSwap) { Text(if (swapping) "Cancel swap" else "Swap") }
-            if (!swapping) OutlinedButton(onClick = onReset) { Text("Reset") }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SoftButton(if (swapping) "Cancel swap" else "Swap", onClick = onSwap)
+            if (!swapping) SoftButton("Reset", onClick = onReset)
             Spacer(Modifier.weight(1f))
-            Button(onClick = onDone) { Text("Done") }
+            GradientButton("Done", onClick = onDone)
         }
     }
 }
@@ -632,43 +619,10 @@ private fun SaveDialog(
     )
 }
 
-/** A slider drawn by hand, so the handle always follows the value. Range 0 to 1. */
+/** The shared slider (a sunken groove and a raised knob). Range 0 to 1. */
 @Composable
 private fun SmoothSlider(value: Float, onValueChange: (Float) -> Unit) {
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val activeColor = MaterialTheme.colorScheme.primary
-    val latestChange by rememberUpdatedState(onValueChange)
-    Canvas(
-        Modifier
-            .fillMaxWidth()
-            .height(40.dp)
-            .pointerInput(Unit) {
-                val pad = 14.dp.toPx()
-                detectTapGestures { p ->
-                    latestChange(((p.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
-                }
-            }
-            .pointerInput(Unit) {
-                val pad = 14.dp.toPx()
-                detectHorizontalDragGestures(
-                    onDragStart = { p ->
-                        latestChange(((p.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        change.consume()
-                        latestChange(((change.position.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
-                    }
-                )
-            }
-    ) {
-        val pad = 14.dp.toPx()
-        val usable = size.width - 2 * pad
-        val cy = size.height / 2f
-        val x = pad + usable * value.coerceIn(0f, 1f)
-        drawLine(trackColor, Offset(pad, cy), Offset(pad + usable, cy), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(activeColor, Offset(pad, cy), Offset(x, cy), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
-        drawCircle(activeColor, 11.dp.toPx(), Offset(x, cy))
-    }
+    SoftSlider(value = value, onValueChange = onValueChange)
 }
 
 /** A tiny drawing of a layout, in the shape of the chosen ratio (Fill mode). */

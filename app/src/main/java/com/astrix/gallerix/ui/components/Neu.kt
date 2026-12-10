@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -111,7 +112,10 @@ private fun DrawScope.drawInset(x: GallerixExtras, radius: Float, blur: Float, d
         }
         nc.withClip(inside) {
             val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
-            paint.color = 0xFF000000.toInt()
+            // The frame sits outside the well and is never seen, only its shadow is. Its colour must match the well,
+            // not be black: the clip has soft corner pixels and a black frame shows through them as a thin dark outline
+            // (invisible on dark, obvious on light).
+            paint.color = lerp(x.wellTop, x.wellBottom, 0.5f).copy(alpha = 1f).toArgb()
             // the frame casts a dark shadow inwards from the top left ...
             paint.setShadowLayer(blur, dist, dist, x.darkEdge.toArgb())
             drawPath(frame, paint)

@@ -80,9 +80,8 @@ fun AlbumDetailScreen(
             Column(Modifier.weight(1f)) {
                 Text(
                     name,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -115,12 +114,14 @@ fun AlbumDetailScreen(
                 // The first thing starts 9 dp under the header: the same place as Recent's first label (an album card
                 // already has 4 dp of its own above it, hence 5)
                 contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp,
-                    top = if (subAlbums.isNotEmpty()) 5.dp else 9.dp,
+                    start = 20.dp, end = 20.dp,
+                    // enough room above the first row for the soft top edge of the cards (a list cuts off
+                    // anything that sticks out above it)
+                    top = if (subAlbums.isNotEmpty()) 18.dp else 12.dp,
                     bottom = 120.dp
                 ),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .pinchToChangeColumns(columns, onChange = onColumnsChange)

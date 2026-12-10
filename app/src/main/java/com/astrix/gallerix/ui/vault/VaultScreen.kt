@@ -6,7 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -16,9 +15,20 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.res.painterResource
+import com.astrix.gallerix.R
+import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.SoftButton
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.LockOpen
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.ChoiceRow
@@ -29,11 +39,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -46,11 +52,7 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultItem
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.SecureScreen
-import com.astrix.gallerix.ui.components.itemsLabel
-import com.astrix.gallerix.ui.theme.PillCyan
-import com.astrix.gallerix.ui.theme.PillOcean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -80,106 +82,183 @@ fun VaultScreen(
     LaunchedEffect(columns) { cols = columns }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
 
-    Column(Modifier.fillMaxSize()) {
-        if (selected.isEmpty()) {
-            ScreenHeader("Vault") {
-                RoundIconButton(
-                    icon = Icons.Outlined.Settings,
-                    description = "Vault lock settings",
-                    onClick = { showLockSettings = true },
-                    tint = PillCyan
-                )
-                Spacer(Modifier.width(8.dp))
-                RoundIconButton(
-                    icon = Icons.Outlined.LockOpen,
-                    description = "Lock and leave",
-                    onClick = { vault.relock(); onBack() },
-                    tint = PillCyan
-                )
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            if (selected.isEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding()
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)
+                        .heightIn(min = 38.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        "Vault", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, modifier = Modifier.weight(1f)
+                    )
+                    RoundIconButton(
+                        icon = Icons.Outlined.Settings,
+                        description = "Vault lock settings",
+                        onClick = { showLockSettings = true }
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding()
+                        .padding(start = 24.dp, end = 20.dp, top = 12.dp, bottom = 10.dp)
+                        .heightIn(min = 38.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${selected.size} selected", fontSize = 20.sp, lineHeight = 26.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+                    )
+                    SoftButton("Unhide", onClick = {
+                        val chosen = items.filter { it.id in selected }
+                        selected = emptySet()
+                        vault.unhide(chosen) { n ->
+                            Toast.makeText(context, "Unhid $n item(s)", Toast.LENGTH_SHORT).show()
+                            media.refresh()
+                        }
+                    })
+                    Spacer(Modifier.width(10.dp))
+                    GradientButton("Delete", onClick = { confirmDelete = true })
+                }
             }
-        } else {
+
+            // The status card: "Encrypted Storage . Unlocked" and what is inside
+            val images = items.count { !it.isVideo && it.mime != "image/gif" }
+            val videos = items.count { it.isVideo }
+            val gifs = items.count { it.mime == "image/gif" }
+            val summary = listOfNotNull(
+                if (images > 0) "$images ${if (images == 1) "Image" else "Images"}" else null,
+                if (videos > 0) "$videos ${if (videos == 1) "Video" else "Videos"}" else null,
+                if (gifs > 0) "$gifs ${if (gifs == 1) "GIF" else "GIFs"}" else null
+            ).joinToString(" \u00B7 ").ifEmpty { "Nothing hidden yet" }
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding()
-                    .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp)
+                    .neuInset(22.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("${selected.size} selected", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = {
-                    val chosen = items.filter { it.id in selected }
-                    selected = emptySet()
-                    vault.unhide(chosen) { n ->
-                        Toast.makeText(context, "Unhid $n item(s)", Toast.LENGTH_SHORT).show()
-                        media.refresh()
-                    }
-                }) { Text("Unhide") }
-                TextButton(onClick = { confirmDelete = true }) { Text("Delete") }
+                Image(
+                    painterResource(R.drawable.gallerix_logo), null,
+                    modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                )
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(
+                        "Encrypted Storage \u00B7 Unlocked",
+                        fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        summary, fontSize = 11.sp, lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-        }
 
-        // "Vault unlocked \u2022 6 hidden items ........ Encrypted"
-        val bannerShape = RoundedCornerShape(16.dp)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
-                .clip(bannerShape)
-                .background(Brush.linearGradient(listOf(PillCyan.copy(alpha = 0.14f), PillOcean.copy(alpha = 0.16f))))
-                .border(1.dp, PillCyan.copy(alpha = 0.28f), bannerShape)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Vault unlocked") }
-                    append(" \u2022 ${itemsLabel(items.size)} hidden")
-                },
-                fontSize = 12.sp
-            )
-            Text("Encrypted", color = PillCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-
-        if (items.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.TopCenter) {
+            // "HIDDEN ITEMS ......... 18 files"
+            Row(Modifier.fillMaxWidth().padding(start = 26.dp, end = 24.dp, top = 6.dp, bottom = 8.dp)) {
                 Text(
-                    "Nothing hidden yet. Open Albums, open a folder, and tap the eye icon to hide it here.",
-                    textAlign = TextAlign.Center
+                    "HIDDEN ITEMS", fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.2.sp, color = MaterialTheme.gallerix.textTertiary, modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "${items.size} ${if (items.size == 1) "file" else "files"}",
+                    fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.gallerix.textTertiary
                 )
             }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(cols),
-                contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 0.dp,
-                    bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                ),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize().pinchToChangeColumns(cols) {
-                    cols = it
-                    onColumnsChange(it)
-                }
-            ) {
-                itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
-                    VaultThumb(
-                        vault = vault, item = item,
-                        selected = item.id in selected,
-                        onClick = {
-                            if (selected.isNotEmpty()) selected = selected.toggle(item.id)
-                            else onOpen(index)
-                        },
-                        onLongClick = { selected = selected + item.id }
-                    )
-                }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "note") {
+
+            if (items.isEmpty()) {
+                Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.TopCenter) {
                     Text(
-                        "Uninstalling Gallerix or clearing its data permanently deletes the Vault. " +
-                                "Use Unhide first to keep a file.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
+                        "Nothing hidden yet. Open Albums, open a folder, and tap the eye icon to hide it here.",
+                        textAlign = TextAlign.Center
                     )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    contentPadding = PaddingValues(
+                        start = 20.dp, end = 20.dp, top = 0.dp,
+                        bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxSize().pinchToChangeColumns(cols) {
+                        cols = it
+                        onColumnsChange(it)
+                    }
+                ) {
+                    itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
+                        VaultThumb(
+                            vault = vault, item = item,
+                            selected = item.id in selected,
+                            onClick = {
+                                if (selected.isNotEmpty()) selected = selected.toggle(item.id)
+                                else onOpen(index)
+                            },
+                            onLongClick = { selected = selected + item.id }
+                        )
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "note") {
+                        Text(
+                            "Uninstalling Gallerix or clearing its data permanently deletes the Vault. " +
+                                    "Use Unhide first to keep a file.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // The bottom bar: hide more, or lock and leave
+        if (selected.isEmpty()) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+                    .height(68.dp)
+                    .neuRaised(34.dp, NeuDepth.Dock)
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .neuInset(999.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            Toast.makeText(
+                                context, "Select photos in Recent or an album, then tap Hide.", Toast.LENGTH_LONG
+                            ).show()
+                        },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.gallerix.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("hide media", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .neuRaised(999.dp, NeuDepth.Button)
+                        .clip(CircleShape)
+                        .clickable { vault.relock(); onBack() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Lock, "Lock and leave", tint = MaterialTheme.gallerix.accent, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -242,7 +321,7 @@ private fun VaultThumb(
     Box(
         Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
@@ -256,8 +335,8 @@ private fun VaultThumb(
             Icon(
                 Icons.Filled.PlayArrow, null, tint = Color.White,
                 modifier = Modifier
-                    .align(Alignment.BottomEnd).padding(4.dp)
-                    .background(Color(0xB80D101D), CircleShape)
+                    .align(Alignment.BottomStart).padding(5.dp)
+                    .background(Color(0xC7111317), CircleShape)
                     .padding(2.dp)
                     .size(12.dp)
             )
@@ -267,8 +346,9 @@ private fun VaultThumb(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
             ) {
                 Icon(
-                    Icons.Filled.CheckCircle, null, tint = Color.White,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp)
+                    Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape).padding(3.dp)
                 )
             }
         }

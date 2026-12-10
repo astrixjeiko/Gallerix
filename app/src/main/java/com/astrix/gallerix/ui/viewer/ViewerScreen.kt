@@ -7,7 +7,19 @@ import android.content.Intent
 import android.view.MotionEvent
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import android.graphics.BitmapFactory
+import android.text.format.DateUtils
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animate
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,15 +40,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,6 +74,7 @@ import androidx.media3.ui.PlayerView
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import kotlinx.coroutines.launch
+import androidx.compose.material3.MaterialTheme
 
 /** Hold-to-fast-forward: playback speed while a side of the screen is held. */
 private const val HOLD_SPEED = 2f
@@ -144,10 +154,44 @@ fun ViewerScreen(
     var dragY by remember { mutableFloatStateOf(0f) }
     val progress = (dragY / (screenHeightPx * 0.5f)).coerceIn(0f, 1f)
 
+    // With the bars shown, the picture sits on the app's own background in a rounded card, with the header
+    // above and the dock below. Tap it and the bars go: the picture fills the screen on black.
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val pageTop by animateDpAsState(if (barsVisible) statusTop + 74.dp else 0.dp, label = "pageTop")
+    val pageBottom by animateDpAsState(if (barsVisible) navBottom + 100.dp else 0.dp, label = "pageBottom")
+    val pageSide by animateDpAsState(if (barsVisible) 20.dp else 0.dp, label = "pageSide")
+    val pageCorner by animateDpAsState(if (barsVisible) 26.dp else 0.dp, label = "pageCorner")
+    val screenColor by animateColorAsState(
+        if (barsVisible) MaterialTheme.colorScheme.background else Color.Black, label = "viewerBackground"
+    )
+
+    // "4032x3024" for photos (read from the file's header, which is quick)
+    val dimensions by produceState<String?>(null, current.uri, current.isVideo) {
+        value = null
+        if (!current.isVideo) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(current.uri)?.use { stream ->
+                        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeStream(stream, null, o)
+                        if (o.outWidth > 0) "${o.outWidth}\u00D7${o.outHeight}" else null
+                    }
+                }.getOrNull()
+            }
+        }
+    }
+    val dateText = remember(current.id, current.dateModified) {
+        val ms = current.dateCreated.takeIf { it > 0 } ?: current.dateModified
+        val day = if (DateUtils.isToday(ms)) "Today"
+        else java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(ms)
+        day + " \u00B7 " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(ms)
+    }
+
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 1f - progress * 0.7f))
+            .background(screenColor.copy(alpha = 1f - progress * 0.7f))
             .pointerInput(zoomed) {
                 if (zoomed) return@pointerInput
                 awaitEachGesture {
@@ -215,19 +259,23 @@ fun ViewerScreen(
             userScrollEnabled = !zoomed,
             beyondViewportPageCount = 1,
             key = { items[it].id },
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                translationY = dragY
-                val s = 1f - progress * 0.15f
-                scaleX = s
-                scaleY = s
-            }
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = pageSide, end = pageSide, top = pageTop, bottom = pageBottom)
+                .clip(RoundedCornerShape(pageCorner))
+                .graphicsLayer {
+                    translationY = dragY
+                    val s = 1f - progress * 0.15f
+                    scaleX = s
+                    scaleY = s
+                }
         ) { page ->
             val item = items[page]
             if (item.isVideo) {
                 VideoPage(
                     player = player,
                     isCurrent = page == settled,
-                    bottomPadding = if (barsVisible) 72.dp else 0.dp
+                    bottomPadding = if (barsVisible) 0.dp else navBottom
                 )
             } else {
                 ZoomableImage(
@@ -258,49 +306,70 @@ fun ViewerScreen(
             }
         }
 
+        // ---- header: back, name and date, heart ----
         AnimatedVisibility(
             visible = barsVisible && dragY == 0f && !fastForward,
             enter = fadeIn(), exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier.align(Alignment.TopCenter)
         ) {
+            val liked = current.id.toString() in favorites
             Row(
-                Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent)))
-                    .statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().statusBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White)
-                }
-                Text(
-                    "${settled + 1} / ${items.size}",
-                    color = Color.White, fontSize = 14.sp
-                )
-                Spacer(Modifier.weight(1f))
-                val liked = current.id.toString() in favorites
-                IconButton(onClick = { onToggleFavorite(current) }) {
-                    Icon(
-                        if (liked) Icons.Filled.Favorite
-                        else Icons.Outlined.FavoriteBorder,
-                        if (liked) "Remove from favorites" else "Add to favorites",
-                        tint = Color.White
+                RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        current.displayName, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "$dateText  \u2022  ${settled + 1}/${items.size}",
+                        fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.gallerix.textTertiary, maxLines = 1
                     )
                 }
+                RoundIconButton(
+                    if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    if (liked) "Remove from favorites" else "Add to favorites",
+                    onClick = { onToggleFavorite(current) }
+                )
             }
         }
 
+        // ---- the picture size, on the top left of the picture ----
+        AnimatedVisibility(
+            visible = barsVisible && dragY == 0f && !fastForward && dimensions != null,
+            enter = fadeIn(), exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 32.dp, top = statusTop + 86.dp)
+        ) {
+            Box(
+                Modifier
+                    .background(Color(0xC7111317), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(dimensions ?: "", color = Color(0xFFF3F4F6), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // ---- dock: Edit, Rename, Move, Delete, Info ----
         AnimatedVisibility(
             visible = barsVisible && dragY == 0f && !fastForward,
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             Row(
-                Modifier.fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
-                    .navigationBarsPadding().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+                    .height(68.dp)
+                    .neuRaised(34.dp, NeuDepth.Dock)
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                ViewerAction(Icons.Outlined.Edit, "Edit") { onEdit(current) }
+                ViewerAction(Icons.Outlined.Edit, "Edit", bright = true) { onEdit(current) }
                 ViewerAction(Icons.Outlined.DriveFileRenameOutline, "Rename") { onRename(current) }
                 ViewerAction(Icons.AutoMirrored.Outlined.DriveFileMove, "Move") { onMove(current) }
                 ViewerAction(Icons.Outlined.Delete, "Delete") { onDelete(current) }
@@ -311,23 +380,20 @@ fun ViewerScreen(
 }
 
 @Composable
-private fun ViewerAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun ViewerAction(icon: ImageVector, label: String, bright: Boolean = false, onClick: () -> Unit) {
+    val x = MaterialTheme.gallerix
+    val tint = if (bright) x.accent else x.textTertiary
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .widthIn(min = 60.dp)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .widthIn(min = 56.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(
-            icon,
-            contentDescription = label,
-            tint = Color.White,
-            modifier = Modifier.size(24.dp)
-        )
-        Text(label, color = Color.White, fontSize = 11.sp, maxLines = 1)
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+        Text(label, color = tint, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

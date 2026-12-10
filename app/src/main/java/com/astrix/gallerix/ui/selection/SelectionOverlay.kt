@@ -1,5 +1,17 @@
 package com.astrix.gallerix.ui.selection
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
+
 import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -9,11 +21,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import com.astrix.gallerix.ui.components.DeleteChoiceDialog
-import com.astrix.gallerix.ui.theme.gallerix
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
@@ -274,27 +282,21 @@ fun BoxScope.SelectionOverlay(
         enter = slideInVertically { -it },
         exit = ExitTransition.None
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 4.dp
-        ) {
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp),
+                Modifier.fillMaxWidth().statusBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { vm.clearSelection() }) {
-                    Icon(Icons.Filled.Close, "Cancel selection")
-                }
+                RoundIconButton(Icons.Filled.Close, "Cancel selection", { vm.clearSelection() })
+                Spacer(Modifier.width(14.dp))
                 Text(
                     "${selected.size} selected",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 20.sp, lineHeight = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { vm.selectAll(scopeItems()) }) {
-                    Icon(Icons.Outlined.SelectAll, "Select all")
-                }
+                RoundIconButton(Icons.Outlined.SelectAll, "Select all", { vm.selectAll(scopeItems()) })
             }
         }
     }
@@ -306,17 +308,16 @@ fun BoxScope.SelectionOverlay(
         enter = slideInVertically { it },
         exit = ExitTransition.None
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            shape = CircleShape,
-            color = MaterialTheme.gallerix.glass,
-            shadowElevation = 10.dp,
-            border = BorderStroke(1.dp, MaterialTheme.gallerix.border)
+        Box(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+                .height(68.dp)
+                .neuRaised(34.dp, NeuDepth.Dock)
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 // One slot that changes: Rename for a single item, Collage for several photos,
                 // Join for several videos.
@@ -478,14 +479,16 @@ internal fun ActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tint = MaterialTheme.gallerix.accent
     Column(
         modifier
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(icon, contentDescription = label)
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = tint, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }

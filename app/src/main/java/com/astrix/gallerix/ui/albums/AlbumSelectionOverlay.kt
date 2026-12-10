@@ -1,5 +1,15 @@
 package com.astrix.gallerix.ui.albums
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.neuRaised
+
 import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -9,17 +19,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.PushPin
@@ -27,11 +34,8 @@ import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
@@ -55,10 +58,11 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.selection.ActionButton
-import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 
 /**
  * Multi-select for albums, built like the photo selection in Recent so it feels the same everywhere:
@@ -179,27 +183,21 @@ fun BoxScope.AlbumSelectionOverlay(
         enter = slideInVertically { -it },
         exit = ExitTransition.None
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 4.dp
-        ) {
+        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp),
+                Modifier.fillMaxWidth().statusBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { vm.clearAlbumSelection() }) {
-                    Icon(Icons.Filled.Close, "Cancel selection")
-                }
+                RoundIconButton(Icons.Filled.Close, "Cancel selection", { vm.clearAlbumSelection() })
+                Spacer(Modifier.width(14.dp))
                 Text(
                     "${selection.size} selected",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 20.sp, lineHeight = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { vm.setAlbumSelection(scopeAlbums().map { it.path.lowercase() }.toSet()) }) {
-                    Icon(Icons.Outlined.SelectAll, "Select all")
-                }
+                RoundIconButton(Icons.Outlined.SelectAll, "Select all", { vm.setAlbumSelection(scopeAlbums().map { it.path.lowercase() }.toSet()) })
             }
         }
     }
@@ -211,17 +209,16 @@ fun BoxScope.AlbumSelectionOverlay(
         enter = slideInVertically { it },
         exit = ExitTransition.None
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            shape = CircleShape,
-            color = MaterialTheme.gallerix.glass,
-            shadowElevation = 10.dp,
-            border = BorderStroke(1.dp, MaterialTheme.gallerix.border)
+        Box(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
+                .height(68.dp)
+                .neuRaised(34.dp, NeuDepth.Dock)
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
+                Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 ActionButton(Icons.Outlined.PushPin, if (allPinned) "Unpin" else "Pin", { doPin() }, Modifier.weight(1f))
                 ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.weight(1f))

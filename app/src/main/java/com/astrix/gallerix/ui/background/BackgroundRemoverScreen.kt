@@ -1,5 +1,15 @@
 package com.astrix.gallerix.ui.background
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.runtime.mutableStateOf
+import com.astrix.gallerix.ui.components.EditorPanel
+import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.OptionButton
+import com.astrix.gallerix.ui.components.OptionGrid
+import com.astrix.gallerix.ui.components.SoftButton
+import com.astrix.gallerix.ui.components.neuInset
+
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.widget.Toast
@@ -15,13 +25,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -31,18 +39,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -121,6 +125,7 @@ fun BackgroundRemoverScreen(
 
     var bgColor by remember { mutableIntStateOf(TRANSPARENT_ARGB) }
     var section by remember { mutableStateOf("background") }
+    var reversed by remember { mutableStateOf(false) }                  // shapes turned on their side
     var ratio by remember { mutableFloatStateOf(1f) }                   // canvas width / height
     var scale by remember { mutableFloatStateOf(1f) }                   // subject size, 1 = fits the canvas
     var offX by remember { mutableFloatStateOf(0f) }                    // subject middle vs canvas middle (fractions)
@@ -221,18 +226,20 @@ fun BackgroundRemoverScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onClose) { Text("Cancel") }
-            Spacer(Modifier.weight(1f))
-            Button(onClick = { showSave = true }, enabled = ready && !saving) { Text("Save") }
-        }
+        EditorTopBar(
+            title = "Remove Background",
+            saveLabel = "Save",
+            saveEnabled = ready && !saving,
+            onSave = { showSave = true },
+            onClose = { if (!saving) onClose() }
+        )
 
         // The preview
         BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().padding(12.dp),
+            Modifier.weight(1f).fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .neuInset(26.dp)
+                .padding(10.dp),
             contentAlignment = Alignment.Center
         ) {
             if (photo == null) {
@@ -283,79 +290,95 @@ fun BackgroundRemoverScreen(
         }
 
         // The controls
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .heightIn(max = 380.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (!ready) {
-                Text(
-                    when {
-                        cutout != null -> "Almost there..."
-                        photo == null -> "Opening photo..."
-                        else -> notice ?: "Finding the subject..."
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
-            } else {
-                SegmentedControl(
-                    listOf("background" to "Background", "ratio" to "Ratio"),
-                    selected = section,
-                    onSelect = { section = it }
-                )
-                if (section == "background") {
-                    ColorSelector(
-                        color = bgColor,
-                        onColorChange = { bgColor = it },
-                        allowTransparent = true
+        EditorPanel {
+            Column(
+                Modifier
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!ready) {
+                    Text(
+                        when {
+                            cutout != null -> "Almost there..."
+                            photo == null -> "Opening photo..."
+                            else -> notice ?: "Finding the subject..."
+                        },
+                        style = MaterialTheme.typography.bodySmall
                     )
-                    if (ColorMath.alphaOf(bgColor) == 0) {
+                } else {
+                    SegmentedControl(
+                        listOf("background" to "Background", "ratio" to "Ratio"),
+                        selected = section,
+                        onSelect = { section = it }
+                    )
+                    if (section == "background") {
+                        ColorSelector(
+                            color = bgColor,
+                            onColorChange = { bgColor = it },
+                            allowTransparent = true
+                        )
+                        if (ColorMath.alphaOf(bgColor) == 0) {
+                            Text(
+                                "Transparent is kept in PNG and WEBP. JPG fills it with white.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    } else {
+                        // The same arrangement of shapes as in the editors: Free, Original, 1:1, 2:3 / 3:4, 4:5, 9:16 and a
+                        // swap button. "Free" means the shape you made with the bar below.
+                        val presets = listOf(
+                            Triple("1:1", 1f, 1f), Triple("2:3", 2f, 3f), Triple("3:4", 3f, 4f),
+                            Triple("4:5", 4f, 5f), Triple("9:16", 9f, 16f)
+                        )
+                        fun valueOf(a: Float, b: Float) = if (reversed) b / a else a / b
+                        val matching = presets.firstOrNull { abs(ratio - valueOf(it.second, it.third)) < 0.003f }
+                        val isOriginal = abs(ratio - originalRatio) < 0.003f
+                        val canReverse = matching != null && matching.second != matching.third
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                RatioMath.label(ratio, originalRatio),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SoftButton("Reset position", onClick = { resetPlacement() })
+                        }
+                        OptionGrid(
+                            listOf("free", "orig") + presets.map { it.first } + "swap",
+                            perRow = 4
+                        ) { key, cell ->
+                            when (key) {
+                                "free" -> OptionButton(selected = matching == null && !isOriginal, text = "Free", modifier = cell, onClick = {})
+                                "orig" -> OptionButton(selected = isOriginal, text = "Original", modifier = cell, onClick = { ratio = originalRatio })
+                                "swap" -> OptionButton(
+                                    selected = false, icon = Icons.Outlined.SwapHoriz, modifier = cell,
+                                    onClick = {
+                                        reversed = !reversed
+                                        if (matching != null && canReverse) ratio = valueOf(matching.second, matching.third)
+                                    }
+                                )
+                                else -> {
+                                    val p = presets.first { it.first == key }
+                                    OptionButton(
+                                        selected = matching?.first == key,
+                                        text = if (reversed && p.second != p.third) "${p.third.toInt()}:${p.second.toInt()}" else p.first,
+                                        modifier = cell,
+                                        onClick = { ratio = valueOf(p.second, p.third) }
+                                    )
+                                }
+                            }
+                        }
+                        RatioBar(
+                            ratio = ratio,
+                            originalRatio = originalRatio,
+                            onRatioChange = { ratio = it }
+                        )
                         Text(
-                            "Transparent is kept in PNG and WEBP. JPG fills it with white.",
+                            "Drag the photo to move it and pinch to resize. It snaps to the middle, the thirds and the edges.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            RatioMath.label(ratio, originalRatio),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = { resetPlacement() }) { Text("Reset position") }
-                    }
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = abs(ratio - originalRatio) < 0.003f,
-                            onClick = { ratio = originalRatio },
-                            label = { Text("Original") }
-                        )
-                        RatioMath.presets.forEach { preset ->
-                            FilterChip(
-                                selected = abs(ratio - preset.value) < 0.003f,
-                                onClick = { ratio = preset.value },
-                                label = { Text(preset.label) }
-                            )
-                        }
-                    }
-                    RatioBar(
-                        ratio = ratio,
-                        originalRatio = originalRatio,
-                        onRatioChange = { ratio = it }
-                    )
-                    Text(
-                        "Drag the photo to move it and pinch to resize. It snaps to the middle, the thirds and the edges.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
                 }
             }
         }
