@@ -8,11 +8,18 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.outlined.RotateLeft
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -43,16 +50,19 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
-import com.astrix.gallerix.ui.components.ChoiceRow
-import com.astrix.gallerix.ui.components.GradientButton
-import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.components.SegmentedControl
+import com.astrix.gallerix.ui.components.EditorPanel
+import com.astrix.gallerix.ui.components.EditorToolBar
+import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.OptionButton
+import com.astrix.gallerix.ui.components.OptionGrid
+import com.astrix.gallerix.ui.components.PanelTitle
+import com.astrix.gallerix.ui.components.TabSpec
+import com.astrix.gallerix.ui.components.ValueTag
+import com.astrix.gallerix.ui.components.neuInset
 import com.astrix.gallerix.ui.components.SettingHint
-import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SettingToggleRow
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftSlider
-import com.astrix.gallerix.ui.components.formatDuration
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,7 +73,20 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
-private enum class VideoTool(val label: String) { Trim("Trim"), Crop("Crop"), Rotate("Rotate"), Audio("Audio") }
+private enum class VideoTool(val label: String) { Trim("Trim"), Crop("Crop"), Rotate("Rotate"), Audio("Volume") }
+
+private fun VideoTool.icon(): ImageVector = when (this) {
+    VideoTool.Trim -> Icons.Outlined.ContentCut
+    VideoTool.Crop -> Icons.Outlined.Crop
+    VideoTool.Rotate -> Icons.AutoMirrored.Outlined.RotateRight
+    VideoTool.Audio -> Icons.AutoMirrored.Outlined.VolumeUp
+}
+
+/** 74_000 ms -> "01:14" (the trim readout uses two digits for the minutes) */
+private fun clock(ms: Long): String {
+    val total = ms / 1000
+    return "%02d:%02d".format(total / 60, total % 60)
+}
 
 /** Size of the video as it looks when played upright, and how long it is. */
 internal class VideoInfo(val width: Int, val height: Int, val durationMs: Long)
@@ -133,6 +156,7 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
     var muted by remember { mutableStateOf(false) }
     var volume by remember { mutableFloatStateOf(1f) }           // 1 = unchanged, up to 2
     var playing by remember { mutableStateOf(false) }
+    var activeStart by remember { mutableStateOf(true) }          // which trim handle the -0.5s / +0.5s buttons move
     var position by remember { mutableLongStateOf(0L) }
     var saving by remember { mutableStateOf(false) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
@@ -207,29 +231,48 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
 
     BackHandler { if (!saving) onClose() }
 
-    Column(Modifier.fillMaxSize()) {
-        // ---------- top bar ----------
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RoundIconButton(Icons.Filled.Close, "Close", { if (!saving) onClose() })
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Edit video", fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            GradientButton("Save", onClick = { save() }, enabled = changed && !saving)
+    // Moves the handle you touched last by a little, for exact trims
+    fun nudge(deltaMs: Float) {
+        val gap = minOf(500f, duration / 4f)
+        if (activeStart) {
+            val s = (trim.start + deltaMs).coerceIn(0f, trim.endInclusive - gap)
+            trim = s..trim.endInclusive
+            player.seekTo(s.toLong())
+        } else {
+            val e = (trim.endInclusive + deltaMs).coerceIn(trim.start + gap, duration)
+            trim = trim.start..e
+            player.seekTo((e - 200f).coerceAtLeast(trim.start).toLong())
         }
+    }
+
+    fun togglePlay() {
+        if (!playing && player.currentPosition !in trim.start.toLong()..trim.endInclusive.toLong()) {
+            player.seekTo(trim.start.toLong())
+        }
+        playing = !playing
+    }
+
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
+    ) {
+        EditorTopBar(
+            title = "Edit Video",
+            saveLabel = "Export",
+            saveEnabled = changed && !saving,
+            onSave = { save() },
+            onClose = { if (!saving) onClose() },
+            modifier = Modifier.statusBarsPadding()
+        )
 
         // ---------- preview ----------
         Box(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(
-                Modifier.aspectRatio(frameAspect).clip(RoundedCornerShape(14.dp)).background(Color.Black)
+                Modifier.aspectRatio(frameAspect).clip(RoundedCornerShape(26.dp)).background(Color.Black)
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     // The video view keeps its own shape and is turned, so a sideways turn needs
@@ -256,128 +299,157 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-            }
-        }
-
-        // ---------- controls ----------
-        Column(
-            Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RoundIconButton(
-                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    if (playing) "Pause" else "Play",
-                    onClick = {
-                        if (!playing && player.currentPosition !in trim.start.toLong()..trim.endInclusive.toLong()) {
-                            player.seekTo(trim.start.toLong())
-                        }
-                        playing = !playing
-                    }
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    "${formatDuration(position)} / ${formatDuration(info.durationMs)}",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            SegmentedControl(
-                VideoTool.entries.map { it.name to it.label },
-                selected = tool.name,
-                onSelect = { tool = VideoTool.valueOf(it) }
-            )
-            Spacer(Modifier.height(12.dp))
-
-            Column(Modifier.fillMaxWidth().heightIn(min = 150.dp)) {
-                when (tool) {
-                    VideoTool.Trim -> {
-                        SettingLabel("Cut the start and end")
-                        TrimBar(
-                            start = trim.start, end = trim.endInclusive, total = duration,
-                            playhead = position.toFloat(),
-                            onChange = { s, e, movedStart ->
-                                trim = s..e
-                                // Show the frame at the handle being moved
-                                player.seekTo(if (movedStart) s.toLong() else (e - 200f).coerceAtLeast(s).toLong())
-                            }
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            SettingHint("Start ${formatDuration(trim.start.toLong())}")
-                            SettingHint("Length ${formatDuration((trim.endInclusive - trim.start).toLong())}")
-                            SettingHint("End ${formatDuration(trim.endInclusive.toLong())}")
-                        }
-                    }
-
-                    VideoTool.Crop -> {
-                        SettingLabel("Crop")
-                        ChoiceRow(
-                            listOf("free" to "Free", "original" to "Original", "1:1" to "1:1"),
-                            selected = cropChoice,
-                            onSelect = { chooseCrop(it) }
-                        )
-                        ChoiceRow(
-                            listOf("4:5" to "4:5", "16:9" to "16:9", "9:16" to "9:16"),
-                            selected = cropChoice,
-                            onSelect = { chooseCrop(it) }
-                        )
-                        SettingHint(
-                            "Drag the corners of the frame on the video, or drag inside it to move it.",
-                            Modifier.padding(top = 10.dp)
+                // The big play button in the middle (hidden while cropping, so it never blocks the crop frame)
+                if (tool != VideoTool.Crop) {
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(58.dp)
+                            .background(Color(0xCC15171C), CircleShape)
+                            .clip(CircleShape)
+                            .clickable { togglePlay() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.material3.Icon(
+                            if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (playing) "Pause" else "Play",
+                            tint = Color(0xFFF3F4F6),
+                            modifier = Modifier.size(28.dp)
                         )
                     }
-
-                    VideoTool.Rotate -> {
-                        SettingLabel("Rotate")
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SoftButton("\u21BA  Left", onClick = {
-                                rotation = (rotation + 270) % 360
-                                crop = NormRect.Full; cropAspect = null; cropChoice = "original"
-                            })
-                            SoftButton("Right  \u21BB", onClick = {
-                                rotation = (rotation + 90) % 360
-                                crop = NormRect.Full; cropAspect = null; cropChoice = "original"
-                            })
-                        }
-                        SettingHint(
-                            "Turned $rotation\u00B0 clockwise. Turning the video resets the crop.",
-                            Modifier.padding(top = 10.dp)
-                        )
-                    }
-
-                    VideoTool.Audio -> {
-                        SettingToggleRow(
-                            title = "Mute",
-                            subtitle = "Remove the sound from the new video",
-                            checked = muted,
-                            onChange = { muted = it }
-                        )
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            SettingLabel("Volume")
-                            Text(
-                                "${(volume * 100).roundToInt()}%",
-                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.gallerix.ocean
-                            )
-                        }
-                        SoftSlider(
-                            value = volume / 2f,
-                            enabled = !muted,
-                            onValueChange = {
-                                val v = it * 2f
-                                volume = if (abs(v - 1f) < 0.04f) 1f else v   // easy to land on 100%
-                            }
-                        )
-                        SettingHint("Above 100% makes it louder. The preview cannot play louder than normal.")
-                    }
+                }
+                // Where you are in the video
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                        .background(Color(0xB3111317), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        "${clock(position)} / ${clock(info.durationMs)}",
+                        fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFF3F4F6)
+                    )
                 }
             }
         }
+
+        // ---------- options of the chosen tool ----------
+        EditorPanel {
+            when (tool) {
+                VideoTool.Trim -> {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        TrimStat("START", clock(trim.start.toLong()), Alignment.Start)
+                        TrimStat("LENGTH", clock((trim.endInclusive - trim.start).toLong()), Alignment.CenterHorizontally)
+                        TrimStat("END", clock(trim.endInclusive.toLong()), Alignment.End)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    TrimBar(
+                        start = trim.start, end = trim.endInclusive, total = duration,
+                        playhead = position.toFloat(),
+                        onChange = { s, e, movedStart ->
+                            trim = s..e
+                            activeStart = movedStart
+                            // Show the frame at the handle being moved
+                            player.seekTo(if (movedStart) s.toLong() else (e - 200f).coerceAtLeast(s).toLong())
+                        }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().neuInset(18.dp).padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "\u22120.5s", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { nudge(-500f) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                        Text(
+                            "Drag handles to trim clip",
+                            fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "+0.5s", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { nudge(500f) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+
+                VideoTool.Crop -> {
+                    PanelTitle("Aspect Ratio")
+                    Spacer(Modifier.height(12.dp))
+                    OptionGrid(
+                        listOf("free" to "Free", "original" to "Original", "1:1" to "1:1",
+                            "4:5" to "4:5", "16:9" to "16:9", "9:16" to "9:16"),
+                        perRow = 3
+                    ) { (key, label), cell ->
+                        OptionButton(selected = cropChoice == key, text = label, modifier = cell, onClick = { chooseCrop(key) })
+                    }
+                    SettingHint(
+                        "Drag the corners of the frame on the video, or drag inside it to move it.",
+                        Modifier.padding(top = 12.dp)
+                    )
+                }
+
+                VideoTool.Rotate -> {
+                    PanelTitle("Rotate") { ValueTag("$rotation\u00B0") }
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OptionButton(
+                            selected = false, text = "Left", icon = Icons.AutoMirrored.Outlined.RotateLeft,
+                            height = 46.dp, modifier = Modifier.weight(1f),
+                            onClick = {
+                                rotation = (rotation + 270) % 360
+                                crop = NormRect.Full; cropAspect = null; cropChoice = "original"
+                            }
+                        )
+                        OptionButton(
+                            selected = false, text = "Right", icon = Icons.AutoMirrored.Outlined.RotateRight,
+                            height = 46.dp, modifier = Modifier.weight(1f),
+                            onClick = {
+                                rotation = (rotation + 90) % 360
+                                crop = NormRect.Full; cropAspect = null; cropChoice = "original"
+                            }
+                        )
+                    }
+                    SettingHint(
+                        "Turned $rotation\u00B0 clockwise. Turning the video resets the crop.",
+                        Modifier.padding(top = 12.dp)
+                    )
+                }
+
+                VideoTool.Audio -> {
+                    SettingToggleRow(
+                        title = "Mute",
+                        subtitle = "Remove the sound from the new video",
+                        checked = muted,
+                        onChange = { muted = it }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    PanelTitle("Volume") { ValueTag("${(volume * 100).roundToInt()}%") }
+                    SoftSlider(
+                        value = volume / 2f,
+                        enabled = !muted,
+                        onValueChange = {
+                            val v = it * 2f
+                            volume = if (abs(v - 1f) < 0.04f) 1f else v   // easy to land on 100%
+                        }
+                    )
+                    SettingHint("Above 100% makes it louder. The preview cannot play louder than normal.")
+                }
+            }
+        }
+
+        EditorToolBar(
+            tabs = VideoTool.entries.map { TabSpec(it.label, it.icon()) },
+            selectedIndex = tool.ordinal,
+            onSelect = { tool = VideoTool.entries[it] }
+        )
     }
 
     if (saving) {
@@ -555,6 +627,18 @@ internal fun CropOverlay(
 
 // ------------------------------------------------------------------ trim bar and slider
 
+/** "START / 00:08": a tiny caps label over a big time. */
+@Composable
+private fun TrimStat(label: String, value: String, align: Alignment.Horizontal) {
+    Column(horizontalAlignment = align) {
+        Text(
+            label, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp, color = MaterialTheme.gallerix.textTertiary
+        )
+        Text(value, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 /** A bar with two handles for the start and end of the part to keep, and a line for where playback is. */
 @Composable
 internal fun TrimBar(
@@ -569,6 +653,8 @@ internal fun TrimBar(
     val currentTotal by rememberUpdatedState(total)
     val currentOnChange by rememberUpdatedState(onChange)
     val track = MaterialTheme.colorScheme.surfaceVariant
+    val accent = MaterialTheme.colorScheme.primary
+    val onAccent = MaterialTheme.colorScheme.onPrimary
 
     Canvas(
         Modifier
@@ -611,7 +697,7 @@ internal fun TrimBar(
         val x2 = xOf(end)
         drawRoundRect(
             Brush.horizontalGradient(
-                listOf(Color(0xFF9B5CFF), Color(0xFF38BDF8)), startX = x1, endX = x2
+                listOf(accent, accent.copy(alpha = 0.6f)), startX = x1, endX = x2
             ),
             Offset(x1, barTop), Size((x2 - x1).coerceAtLeast(1f), barHeight), radius,
             alpha = 0.55f
@@ -620,13 +706,13 @@ internal fun TrimBar(
         val handleWidth = 12.dp.toPx()
         for (x in listOf(x1, x2)) {
             drawRoundRect(
-                Color.White,
+                accent,
                 Offset(x - handleWidth / 2f, barTop - 4.dp.toPx()),
                 Size(handleWidth, barHeight + 8.dp.toPx()),
                 CornerRadius(6.dp.toPx())
             )
             drawLine(
-                Color(0xFF9B5CFF),
+                onAccent,
                 Offset(x, barTop + 8.dp.toPx()), Offset(x, barTop + barHeight - 8.dp.toPx()),
                 strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round
             )
@@ -634,7 +720,7 @@ internal fun TrimBar(
         // Where playback is
         val px = xOf(playhead)
         if (px in x1..x2) {
-            drawLine(Color.White, Offset(px, barTop), Offset(px, barTop + barHeight), 2.dp.toPx())
+            drawLine(accent, Offset(px, barTop), Offset(px, barTop + barHeight), 2.dp.toPx())
         }
     }
 }

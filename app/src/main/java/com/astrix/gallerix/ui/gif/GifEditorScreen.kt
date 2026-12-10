@@ -5,6 +5,27 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.RotateLeft
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.astrix.gallerix.ui.components.EditorPanel
+import com.astrix.gallerix.ui.components.EditorToolBar
+import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.OptionButton
+import com.astrix.gallerix.ui.components.OptionGrid
+import com.astrix.gallerix.ui.components.PanelTitle
+import com.astrix.gallerix.ui.components.TabSpec
+import com.astrix.gallerix.ui.components.ValueTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,14 +35,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -61,9 +80,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ChoiceRow
-import com.astrix.gallerix.ui.components.GradientButton
-import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SoftButton
@@ -83,7 +99,14 @@ import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
 
 private enum class GifTool(val label: String) {
-    Trim("Trim"), Play("Play"), Crop("Crop"), Rotate("Rotate")
+    Trim("Trim"), Play("Play"), Crop("Crop"), Rotate("Rotate")   // resizing moved to Tools > Upscale and Resize
+}
+
+private fun GifTool.icon(): ImageVector = when (this) {
+    GifTool.Trim -> Icons.Outlined.ContentCut
+    GifTool.Play -> Icons.Outlined.PlayArrow
+    GifTool.Crop -> Icons.Outlined.Crop
+    GifTool.Rotate -> Icons.AutoMirrored.Outlined.RotateRight
 }
 
 /** How the saved GIF is built: how many colours, and whether to dither. */
@@ -188,8 +211,8 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
     )
 
     val changed = trim.start > 0f || trim.endInclusive < duration - 5f || abs(speed - 1.0) > 0.001 ||
-        direction != GifOps.Direction.FORWARD || playOnce != originalPlayOnce || rotation != 0 ||
-        flipH || flipV || !crop.isFull || scale != 1.0
+            direction != GifOps.Direction.FORWARD || playOnce != originalPlayOnce || rotation != 0 ||
+            flipH || flipV || !crop.isFull || scale != 1.0
 
     fun save() {
         playing = false
@@ -237,32 +260,30 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
 
     BackHandler { if (progress == null) onClose() }
 
-    Column(Modifier.fillMaxSize()) {
-        // ---------- top bar ----------
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RoundIconButton(Icons.Filled.Close, "Close", { if (progress == null) onClose() })
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Edit GIF", fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            GradientButton("Save", onClick = { askSave = true }, enabled = changed && progress == null)
-        }
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
+    ) {
+        EditorTopBar(
+            title = "Edit GIF",
+            saveLabel = "Export",
+            saveEnabled = changed && progress == null,
+            onSave = { askSave = true },
+            onClose = { if (progress == null) onClose() },
+            modifier = Modifier.statusBarsPadding()
+        )
 
         // ---------- preview ----------
         Box(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             // While cropping you see the whole picture with the frame on it; otherwise only what is kept
             val viewCrop = if (tool == GifTool.Crop) NormRect.Full else crop
             val boxAspect = frameAspect * (viewCrop.right - viewCrop.left) / (viewCrop.bottom - viewCrop.top)
             Box(
-                Modifier.aspectRatio(boxAspect).clip(RoundedCornerShape(14.dp)).background(Color.Black)
+                Modifier.aspectRatio(boxAspect).clip(RoundedCornerShape(26.dp)).background(Color.Black)
             ) {
                 GifStage(
                     frame = gif.frames[shown.coerceIn(0, gif.frames.size - 1)],
@@ -278,148 +299,176 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
                         onChange = { crop = it; cropChoice = if (cropAspect == null) "free" else cropChoice },
                         modifier = Modifier.fillMaxSize()
                     )
+                } else {
+                    // a small tag with the speed, and the big play / pause button in the middle
+                    Box(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                            .background(Color(0xB3111317), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "GIF \u00B7 ${GifOps.speedLabel(speed)}",
+                            fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFF3F4F6)
+                        )
+                    }
+                    if (!playing) {
+                        Box(
+                            Modifier.align(Alignment.Center).size(92.dp)
+                                .background(Color(0x40FFFFFF), CircleShape)
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(58.dp)
+                            .background(Color(0xCC15171C), CircleShape)
+                            .clip(CircleShape)
+                            .clickable { playing = !playing },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.material3.Icon(
+                            if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (playing) "Pause" else "Play",
+                            tint = Color(0xFFF3F4F6),
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
                 }
             }
         }
 
-        // ---------- controls ----------
-        Column(
-            Modifier.fillMaxWidth().navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RoundIconButton(
-                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    if (playing) "Pause" else "Play",
-                    onClick = { playing = !playing }
+        // ---------- options of the chosen tool ----------
+        when (tool) {
+            GifTool.Trim -> EditorPanel {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    GifStat("START", formatDuration(trim.start.toLong()), Alignment.Start)
+                    GifStat("LENGTH", formatDuration((trim.endInclusive - trim.start).toLong()), Alignment.CenterHorizontally)
+                    GifStat("END", formatDuration(trim.endInclusive.toLong()), Alignment.End)
+                }
+                Spacer(Modifier.height(6.dp))
+                TrimBar(
+                    start = trim.start, end = trim.endInclusive, total = duration,
+                    playhead = starts[shown.coerceIn(0, starts.size - 2)].toFloat(),
+                    onChange = { s, e, movedStart ->
+                        trim = s..e
+                        // Pause on the picture at the handle that is being moved
+                        playing = false
+                        shown = GifOps.frameAt(starts, if (movedStart) s.toLong() else max(s, e - 1f).toLong())
+                    }
                 )
-                Spacer(Modifier.width(12.dp))
-                Text(
+                SettingHint(
                     "${plan.size} pictures  \u2022  ${formatDuration(GifOps.duration(plan).toLong())}  \u2022  $outW x $outH",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Modifier.padding(top = 8.dp)
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            SegmentedControl(
-                GifTool.entries.map { it.name to it.label },
-                selected = tool.name,
-                onSelect = { tool = GifTool.valueOf(it) }
-            )
-            Spacer(Modifier.height(12.dp))
 
-            Column(Modifier.fillMaxWidth().heightIn(min = 150.dp)) {
-                when (tool) {
-                    GifTool.Trim -> {
-                        SettingLabel("Cut the start and end")
-                        TrimBar(
-                            start = trim.start, end = trim.endInclusive, total = duration,
-                            playhead = starts[shown.coerceIn(0, starts.size - 2)].toFloat(),
-                            onChange = { s, e, movedStart ->
-                                trim = s..e
-                                // Pause on the picture at the handle that is being moved
-                                playing = false
-                                shown = GifOps.frameAt(starts, if (movedStart) s.toLong() else max(s, e - 1f).toLong())
+            GifTool.Play -> {
+                EditorPanel {
+                    PanelTitle("Speed") { ValueTag(GifOps.speedLabel(speed)) }
+                    SoftSlider(
+                        value = GifOps.positionOf(speed),
+                        onValueChange = { position ->
+                            val raw = GifOps.speedAt(position)
+                            val snap = GifOps.snapSpeed(raw)
+                            if (snap != lastSnap) {
+                                if (snap != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastSnap = snap
                             }
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            SettingHint("Start ${formatDuration(trim.start.toLong())}")
-                            SettingHint("Length ${formatDuration((trim.endInclusive - trim.start).toLong())}")
-                            SettingHint("End ${formatDuration(trim.endInclusive.toLong())}")
+                            speed = snap ?: raw
+                        }
+                    )
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                        listOf("0.5\u00D7", "1.0\u00D7", "1.5\u00D7", "2.0\u00D7", "3.0\u00D7").forEach {
+                            Text(it, fontSize = 10.sp, lineHeight = 13.sp, color = MaterialTheme.gallerix.textTertiary)
                         }
                     }
-
-                    GifTool.Play -> {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            SettingLabel("Speed")
-                            Text(
-                                GifOps.speedLabel(speed),
-                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.gallerix.ocean
+                }
+                EditorPanel(Modifier.padding(top = 0.dp)) {
+                    PanelTitle("Playback Direction")
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(
+                            Triple(GifOps.Direction.FORWARD, "Forward", Icons.AutoMirrored.Filled.ArrowForward),
+                            Triple(GifOps.Direction.REVERSE, "Reverse", Icons.AutoMirrored.Filled.ArrowBack),
+                            Triple(GifOps.Direction.BOOMERANG, "Boomerang", Icons.Filled.SwapHoriz)
+                        ).forEach { (dir, label, icon) ->
+                            OptionButton(
+                                selected = direction == dir, text = label, icon = icon,
+                                height = 46.dp, modifier = Modifier.weight(1f),
+                                onClick = { direction = dir }
                             )
                         }
-                        SoftSlider(
-                            value = GifOps.positionOf(speed),
-                            onValueChange = { position ->
-                                val raw = GifOps.speedAt(position)
-                                val snap = GifOps.snapSpeed(raw)
-                                if (snap != lastSnap) {
-                                    if (snap != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    lastSnap = snap
-                                }
-                                speed = snap ?: raw
-                            }
-                        )
-                        SettingLabel("Direction")
-                        ChoiceRow(
-                            listOf("FORWARD" to "Forward", "REVERSE" to "Reverse", "BOOMERANG" to "Boomerang"),
-                            selected = direction.name,
-                            onSelect = { direction = GifOps.Direction.valueOf(it) }
-                        )
-                        SettingLabel("Repeat")
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        SettingLabel("Repeat", Modifier.weight(1f))
                         ChoiceRow(
                             listOf("forever" to "Forever", "once" to "Once"),
                             selected = if (playOnce) "once" else "forever",
-                            onSelect = { playOnce = it == "once" }
-                        )
-                        SettingHint(
-                            "Boomerang plays forward, then back. Very fast speeds skip some pictures, " +
-                                "because a GIF cannot show a picture for less than 0.02 seconds.",
-                            Modifier.padding(top = 8.dp)
-                        )
-                    }
-
-                    GifTool.Rotate -> {
-                        SettingLabel("Rotate")
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            SoftButton("\u21BA  Left", onClick = {
-                                rotation = (rotation + 270) % 360
-                                resetCrop()
-                            })
-                            SoftButton("Right  \u21BB", onClick = {
-                                rotation = (rotation + 90) % 360
-                                resetCrop()
-                            })
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // Mirror and Flip are as you see them: after turning sideways, the two swap sides
-                            SoftButton("Mirror", onClick = {
-                                if (rotation % 180 == 0) flipH = !flipH else flipV = !flipV
-                                resetCrop()
-                            })
-                            SoftButton("Flip", onClick = {
-                                if (rotation % 180 == 0) flipV = !flipV else flipH = !flipH
-                                resetCrop()
-                            })
-                        }
-                        SettingHint(
-                            "Turned $rotation\u00B0 clockwise. Turning, mirroring or flipping resets the crop.",
-                            Modifier.padding(top = 10.dp)
-                        )
-                    }
-
-                    GifTool.Crop -> {
-                        SettingLabel("Crop")
-                        ChoiceRow(
-                            listOf("free" to "Free", "original" to "Original", "1:1" to "1:1"),
-                            selected = cropChoice,
-                            onSelect = { chooseCrop(it) }
-                        )
-                        ChoiceRow(
-                            listOf("4:5" to "4:5", "16:9" to "16:9", "9:16" to "9:16"),
-                            selected = cropChoice,
-                            onSelect = { chooseCrop(it) }
-                        )
-                        SettingHint(
-                            "Drag the corners of the frame on the GIF, or drag inside it to move it.",
-                            Modifier.padding(top = 10.dp)
+                            onSelect = { playOnce = it == "once" },
+                            modifier = Modifier.padding(top = 0.dp)
                         )
                     }
                 }
             }
+
+            GifTool.Crop -> EditorPanel {
+                PanelTitle("Aspect Ratio")
+                Spacer(Modifier.height(12.dp))
+                OptionGrid(
+                    listOf("free" to "Free", "original" to "Original", "1:1" to "1:1",
+                        "4:5" to "4:5", "16:9" to "16:9", "9:16" to "9:16"),
+                    perRow = 3
+                ) { (key, label), cell ->
+                    OptionButton(selected = cropChoice == key, text = label, modifier = cell, onClick = { chooseCrop(key) })
+                }
+                SettingHint(
+                    "Drag the corners of the frame on the GIF, or drag inside it to move it.",
+                    Modifier.padding(top = 12.dp)
+                )
+            }
+
+            GifTool.Rotate -> EditorPanel {
+                PanelTitle("Rotate") { ValueTag("$rotation\u00B0") }
+                Spacer(Modifier.height(12.dp))
+                OptionGrid(
+                    listOf(
+                        Triple("left", "Left", Icons.AutoMirrored.Outlined.RotateLeft),
+                        Triple("right", "Right", Icons.AutoMirrored.Outlined.RotateRight),
+                        Triple("mirror", "Mirror", Icons.Outlined.Flip),
+                        Triple("flip", "Flip", Icons.Outlined.SwapVert)
+                    ),
+                    perRow = 2
+                ) { (key, label, icon), cell ->
+                    OptionButton(
+                        selected = false, text = label, icon = icon, height = 46.dp, modifier = cell,
+                        onClick = {
+                            when (key) {
+                                "left" -> rotation = (rotation + 270) % 360
+                                "right" -> rotation = (rotation + 90) % 360
+                                // Mirror and Flip are as you see them: after turning sideways, the two swap sides
+                                "mirror" -> if (rotation % 180 == 0) flipH = !flipH else flipV = !flipV
+                                else -> if (rotation % 180 == 0) flipV = !flipV else flipH = !flipH
+                            }
+                            resetCrop()
+                        }
+                    )
+                }
+                SettingHint(
+                    "Turned $rotation\u00B0 clockwise. Turning, mirroring or flipping resets the crop.",
+                    Modifier.padding(top = 12.dp)
+                )
+            }
         }
+
+        EditorToolBar(
+            tabs = GifTool.entries.map { TabSpec(it.label, it.icon()) },
+            selectedIndex = tool.ordinal,
+            onSelect = { tool = GifTool.entries[it] }
+        )
     }
 
     if (askSave) {
@@ -498,5 +547,17 @@ private fun GifStage(
                 filterQuality = FilterQuality.Medium
             )
         }
+    }
+}
+
+/** "START / 0:08": a tiny caps label over a big time. */
+@Composable
+private fun GifStat(label: String, value: String, align: Alignment.Horizontal) {
+    Column(horizontalAlignment = align) {
+        Text(
+            label, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp, color = MaterialTheme.gallerix.textTertiary
+        )
+        Text(value, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
     }
 }

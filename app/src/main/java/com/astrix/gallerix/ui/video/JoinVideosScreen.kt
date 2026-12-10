@@ -5,7 +5,6 @@ import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,7 +12,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
@@ -29,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -47,16 +47,22 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
-import com.astrix.gallerix.ui.components.GradientButton
-import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.NeuCard
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.SoftSlider
+import com.astrix.gallerix.ui.components.ValueTag
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.formatDuration
-import com.astrix.gallerix.ui.theme.BrandGradient
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 /** The first video decides the shape of the joined one. info is null when it could not be read. */
 private class FirstInfo(val info: VideoInfo?)
@@ -72,7 +78,7 @@ private fun outputSize(info: VideoInfo?): Pair<Int, Int> {
 }
 
 @Composable
-fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit) {
+fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> Unit = onClose) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clips = remember { mutableStateListOf<GalleryItem>().apply { addAll(vm.joinItems) } }
@@ -88,6 +94,7 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     var currentIndex by remember { mutableIntStateOf(0) }
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
+    var positionMs by remember { mutableLongStateOf(0L) }       // how far into the whole joined video
 
     // The first clip sets the shape of the result
     val firstUri = clips.firstOrNull()?.uri
@@ -155,74 +162,116 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit) {
 
     BackHandler { if (!saving) onClose() }
 
-    Column(Modifier.fillMaxSize()) {
-        // ---------- top bar ----------
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RoundIconButton(Icons.Filled.Close, "Close", { if (!saving) onClose() })
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Join videos", fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
-            )
-            GradientButton("Save", onClick = { save() }, enabled = canSave)
+    // Keep the clock moving: the time before the current clip, plus how far into it
+    LaunchedEffect(order) {
+        while (true) {
+            val index = player.currentMediaItemIndex.coerceIn(0, (clips.size - 1).coerceAtLeast(0))
+            positionMs = clips.take(index).sumOf { it.durationMs } + player.currentPosition
+            delay(100.milliseconds)
         }
+    }
 
-        // ---------- preview ----------
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .height(220.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.Black),
-            contentAlignment = Alignment.Center
-        ) {
-            // Fit the current clip inside the box without stretching it
-            val w = minOf(maxWidth, maxHeight * aspect)
-            val h = w / aspect
-            AndroidView(
-                factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
-                modifier = Modifier.size(w, h)
-            )
+    fun togglePlay() {
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(0)
+            player.play()
         }
+    }
 
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RoundIconButton(
-                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (playing) "Pause" else "Play",
-                onClick = {
-                    if (player.isPlaying) {
-                        player.pause()
-                    } else {
-                        if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(0)
-                        player.play()
+    // Jumps to a point of the whole joined video
+    fun seekTotal(target: Long) {
+        var left = target.coerceIn(0L, totalMs)
+        for ((index, clip) in clips.withIndex()) {
+            if (left < clip.durationMs || index == clips.lastIndex) {
+                player.seekTo(index, left.coerceAtMost(clip.durationMs))
+                return
+            }
+            left -= clip.durationMs
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        EditorTopBar(
+            title = "Join Videos",
+            saveLabel = "Export",
+            saveEnabled = canSave,
+            onSave = { save() },
+            onClose = { if (!saving) onClose() },
+            modifier = Modifier.statusBarsPadding()
+        )
+
+        // ---------- preview and timeline, on one raised card ----------
+        Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            NeuCard(radius = 26.dp, padding = PaddingValues(10.dp)) {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(200.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Fit the current clip inside the box without stretching it
+                    val w = minOf(maxWidth, maxHeight * aspect)
+                    val h = w / aspect
+                    AndroidView(
+                        factory = { ctx -> TextureView(ctx).also { player.setVideoTextureView(it) } },
+                        modifier = Modifier.size(w, h)
+                    )
+                    Box(
+                        Modifier
+                            .size(54.dp)
+                            .background(Color(0xCC15171C), CircleShape)
+                            .clip(CircleShape)
+                            .clickable { togglePlay() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (playing) "Pause" else "Play",
+                            tint = Color(0xFFF3F4F6),
+                            modifier = Modifier.size(26.dp)
+                        )
                     }
                 }
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Clip ${(currentIndex + 1).coerceAtMost(clips.size)} of ${clips.size}  •  ${formatDuration(totalMs)} in total",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(formatDuration(positionMs), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SoftSlider(
+                        value = if (totalMs > 0) (positionMs.toFloat() / totalMs).coerceIn(0f, 1f) else 0f,
+                        onValueChange = { seekTotal((it * totalMs).toLong()) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(formatDuration(totalMs), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
 
         // ---------- the clips, in play order ----------
+        Row(
+            Modifier.fillMaxWidth().padding(start = 26.dp, end = 26.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Selected Videos (${clips.size})", fontSize = 14.sp, lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+            )
+            ValueTag("Total ${formatDuration(totalMs)}")
+        }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
                 ClipRow(
-                    number = index + 1,
                     clip = clip,
                     canMoveUp = index > 0,
                     canMoveDown = index < clips.lastIndex,
@@ -241,11 +290,46 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit) {
             }
             item(key = "hint") {
                 SettingHint(
-                    if (clips.size < 2) "Add at least two videos to join them. Go back and select more."
+                    if (clips.size < 2) "Add at least two videos to join them."
                     else "The videos play in this order. Clips with a different shape are fitted with " +
                             "black bars. The new video is saved to Movies/Gallerix, and your originals stay as they are.",
-                    Modifier.padding(top = 6.dp).navigationBarsPadding()
+                    Modifier.padding(top = 2.dp, start = 6.dp)
                 )
+            }
+        }
+
+        // ---------- add more / reverse the order ----------
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 14.dp)
+                .neuRaised(34.dp, NeuDepth.Dock)
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .neuInset(999.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = !saving, onClick = onAddMore),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Add, null, tint = MaterialTheme.gallerix.accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("add video", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .neuRaised(999.dp, NeuDepth.Button)
+                    .clip(CircleShape)
+                    .clickable(enabled = clips.size > 1) { clips.reverse() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.SwapVert, "Reverse the order", tint = MaterialTheme.gallerix.accent, modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -269,7 +353,6 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit) {
 
 @Composable
 private fun ClipRow(
-    number: Int,
     clip: GalleryItem,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
@@ -278,40 +361,40 @@ private fun ClipRow(
     onRemove: () -> Unit
 ) {
     val context = LocalContext.current
-    val x = MaterialTheme.gallerix
-    val shape = RoundedCornerShape(16.dp)
     val request = remember(clip.uri) {
         ImageRequest.Builder(context).data(clip.uri).size(200).build()
     }
     Row(
         Modifier
             .fillMaxWidth()
-            .shadow(4.dp, shape, ambientColor = x.shadow, spotColor = x.shadow)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, x.border, shape)
-            .padding(8.dp),
+            .neuRaised(24.dp, NeuDepth.Card)
+            .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Move up / down (stacked small arrows where the mockup has the grip)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            MiniButton(Icons.Filled.KeyboardArrowUp, "Move up", canMoveUp, onMoveUp)
+            MiniButton(Icons.Filled.KeyboardArrowDown, "Move down", canMoveDown, onMoveDown)
+        }
+        Spacer(Modifier.width(6.dp))
         Box {
             AsyncImage(
                 model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             )
             Box(
                 Modifier
-                    .align(Alignment.TopStart)
-                    .padding(4.dp)
-                    .size(18.dp)
-                    .background(BrandGradient, CircleShape),
+                    .align(Alignment.Center)
+                    .size(24.dp)
+                    .background(Color(0xCC15171C), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text("$number", color = Color.White, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFFF3F4F6), modifier = Modifier.size(14.dp))
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -325,17 +408,15 @@ private fun ClipRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${formatDuration(clip.durationMs)}  •  ${Formatter.formatShortFileSize(context, clip.size)}",
+                Formatter.formatShortFileSize(context, clip.size),
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        MiniButton(Icons.Filled.KeyboardArrowUp, "Move up", canMoveUp, onMoveUp)
+        ValueTag(formatDuration(clip.durationMs))
         Spacer(Modifier.width(6.dp))
-        MiniButton(Icons.Filled.KeyboardArrowDown, "Move down", canMoveDown, onMoveDown)
-        Spacer(Modifier.width(6.dp))
-        MiniButton(Icons.Filled.Close, "Remove", true, onRemove)
+        MiniButton(Icons.Filled.Close, "Remove", true, onRemove, size = 34.dp)
     }
 }
 
@@ -344,17 +425,17 @@ private fun MiniButton(
     icon: ImageVector,
     description: String,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    size: androidx.compose.ui.unit.Dp = 26.dp
 ) {
     Box(
         Modifier
-            .size(32.dp)
-            .alpha(if (enabled) 1f else 0.35f)
+            .size(size)
+            .alpha(if (enabled) 1f else 0.3f)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, description, modifier = Modifier.size(18.dp))
+        Icon(icon, description, tint = MaterialTheme.gallerix.textTertiary, modifier = Modifier.size(18.dp))
     }
 }
