@@ -1,7 +1,6 @@
 package com.astrix.gallerix.ui.gif
 
 import android.graphics.Bitmap
-import android.text.format.Formatter
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -84,7 +83,7 @@ import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
 
 private enum class GifTool(val label: String) {
-    Trim("Trim"), Play("Play"), Rotate("Rotate"), Crop("Crop"), Size("Size")
+    Trim("Trim"), Play("Play"), Crop("Crop"), Rotate("Rotate")
 }
 
 /** How the saved GIF is built: how many colours, and whether to dither. */
@@ -186,10 +185,6 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
     val (outW, outH) = GifOps.outputSize(
         gif.width, gif.height, rotation,
         crop.left, crop.top, crop.right, crop.bottom, scale
-    )
-    val estimate = GifOps.estimateBytes(
-        gif.fileBytes, gif.width, gif.height, gif.delays.size,
-        outW, outH, plan.size
     )
 
     val changed = trim.start > 0f || trim.endInclusive < duration - 5f || abs(speed - 1.0) > 0.001 ||
@@ -419,26 +414,6 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
                         )
                         SettingHint(
                             "Drag the corners of the frame on the GIF, or drag inside it to move it.",
-                            Modifier.padding(top = 10.dp)
-                        )
-                    }
-
-                    GifTool.Size -> {
-                        SettingLabel("Size")
-                        ChoiceRow(
-                            listOf("1.0" to "100%", "0.75" to "75%", "0.5" to "50%"),
-                            selected = scale.toString(),
-                            onSelect = { scale = it.toDouble() }
-                        )
-                        ChoiceRow(
-                            listOf("0.33" to "33%", "0.25" to "25%"),
-                            selected = scale.toString(),
-                            onSelect = { scale = it.toDouble() }
-                        )
-                        SettingHint(
-                            "New size $outW x $outH, about ${Formatter.formatFileSize(context, estimate)}. " +
-                                "A smaller GIF is a smaller file." +
-                                if (gif.shrink > 1) " This GIF is very large, so it is edited at 1/${gif.shrink} of its size." else "",
                             Modifier.padding(top = 10.dp)
                         )
                     }

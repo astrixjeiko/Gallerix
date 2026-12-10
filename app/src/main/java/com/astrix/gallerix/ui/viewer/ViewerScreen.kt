@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +79,8 @@ fun ViewerScreen(
     onBack: () -> Unit,
     loopVideo: Boolean = true,
     muteVideo: Boolean = false,
+    favorites: Set<String> = emptySet(),
+    onToggleFavorite: (GalleryItem) -> Unit = {},
     onEdit: (GalleryItem) -> Unit = {},
     onRename: (GalleryItem) -> Unit = {},
     onMove: (GalleryItem) -> Unit = {},
@@ -273,6 +276,16 @@ fun ViewerScreen(
                     "${settled + 1} / ${items.size}",
                     color = Color.White, fontSize = 14.sp
                 )
+                Spacer(Modifier.weight(1f))
+                val liked = current.id.toString() in favorites
+                IconButton(onClick = { onToggleFavorite(current) }) {
+                    Icon(
+                        if (liked) Icons.Filled.Favorite
+                        else Icons.Outlined.FavoriteBorder,
+                        if (liked) "Remove from favorites" else "Add to favorites",
+                        tint = Color.White
+                    )
+                }
             }
         }
 

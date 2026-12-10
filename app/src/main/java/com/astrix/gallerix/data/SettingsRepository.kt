@@ -41,7 +41,9 @@ data class AppSettings(
     // Album pins, folder paths in lower case ("dcim/camera/"). Camera, Screenshots and other important
     // folders are pinned by default; "unpinned" remembers the ones you took off.
     val pinnedAlbums: Set<String> = emptySet(),
-    val unpinnedAlbums: Set<String> = emptySet()
+    val unpinnedAlbums: Set<String> = emptySet(),
+    // Photos and videos you tapped the heart on (MediaStore ids as text). They appear in Albums > Favorites.
+    val favoriteIds: Set<String> = emptySet()
 )
 
 class SettingsRepository(private val context: Context) {
@@ -58,6 +60,7 @@ class SettingsRepository(private val context: Context) {
     private val exifKey = booleanPreferencesKey("preserve_exif")
     private val pinnedKey = stringSetPreferencesKey("pinned_albums")
     private val unpinnedKey = stringSetPreferencesKey("unpinned_albums")
+    private val favoritesKey = stringSetPreferencesKey("favorite_ids")
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
         AppSettings(
@@ -73,7 +76,8 @@ class SettingsRepository(private val context: Context) {
             muteVideo = p[muteKey] ?: false,
             preserveExif = p[exifKey] ?: false,
             pinnedAlbums = p[pinnedKey] ?: emptySet(),
-            unpinnedAlbums = p[unpinnedKey] ?: emptySet()
+            unpinnedAlbums = p[unpinnedKey] ?: emptySet(),
+            favoriteIds = p[favoritesKey] ?: emptySet()
         )
     }
 
@@ -92,6 +96,23 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setSortDescending(v: Boolean) { context.dataStore.edit { it[sortDescKey] = v } }
+
+    /** Sets the sort and its order in one step, so "Reverse sort" can survive a change of sort. */
+    suspend fun setSort(by: String, descending: Boolean) {
+        context.dataStore.edit {
+            it[sortByKey] = by
+            it[sortDescKey] = descending
+        }
+    }
+
+    /** Hearts (or un-hearts) photos and videos. */
+    suspend fun setFavorite(ids: Collection<Long>, favorite: Boolean) {
+        context.dataStore.edit { p ->
+            val now = (p[favoritesKey] ?: emptySet()).toMutableSet()
+            for (id in ids) { if (favorite) now += id.toString() else now -= id.toString() }
+            p[favoritesKey] = now
+        }
+    }
     suspend fun setGroupBy(v: String) { context.dataStore.edit { it[groupByKey] = v } }
     suspend fun setGroupAlbums(v: Boolean) { context.dataStore.edit { it[groupAlbumsKey] = v } }
     suspend fun setMute(v: Boolean) { context.dataStore.edit { it[muteKey] = v } }

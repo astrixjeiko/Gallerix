@@ -4,10 +4,15 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -26,6 +31,9 @@ import com.astrix.gallerix.data.SettingsViewModel
 import com.astrix.gallerix.data.SortBy
 import com.astrix.gallerix.ui.components.BrandFooter
 import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuRadio
+import com.astrix.gallerix.ui.components.NeuSwitch
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingDivider
@@ -33,7 +41,6 @@ import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SettingToggleRow
 import com.astrix.gallerix.ui.components.SettingsGroup
-import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlin.math.roundToInt
@@ -53,18 +60,21 @@ fun SettingsScreen(
     // Sliders keep a local value while dragging and save only when released
     var quality by remember(s.saveQuality) { mutableFloatStateOf(s.saveQuality.toFloat()) }
 
+    // Date and size sort newest / largest first by nature, names run A to Z. "Reverse sort" flips that.
+    val naturalDescending = s.sortBy != SortBy.NAME
+    val reversed = s.sortDescending != naturalDescending
+
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Settings")
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                // 16 dp margin + 66 dp tab bar + the phone's nav bar, then 14 dp more.
-                // With the footer's own 6 dp that is a 20 dp gap, like the one above the pills.
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp + navBottom),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                // room for the dock (68 dp + 24 dp) and the phone's nav bar
+                .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 96.dp + navBottom),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            SettingsGroup("Appearance") {
+            SettingsGroup("Appearance", card = false) {
                 SegmentedControl(
                     listOf("system" to "System", "light" to "Light", "dark" to "Dark"),
                     selected = s.theme, onSelect = settingsVm::setTheme
@@ -72,20 +82,27 @@ fun SettingsScreen(
             }
 
             SettingsGroup("Layout") {
-                SettingLabel("Photos per row")
-                ChoiceRow(
-                    listOf("2" to "2", "3" to "3", "4" to "4", "5" to "5", "6" to "6"),
-                    selected = s.gridColumns.toString(),
-                    onSelect = { settingsVm.setGrid(it.toInt()) }
-                )
-                SettingHint("You can also pinch the photo grid.", Modifier.padding(top = 6.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingLabel("Grid columns", Modifier.weight(1f))
+                    // ChoiceRow keeps 8 dp of room above itself; lift it so it lines up with the label
+                    Box(Modifier.offset(y = (-4).dp)) {
+                        ChoiceRow(
+                            listOf("2" to "2", "3" to "3", "4" to "4", "5" to "5", "6" to "6"),
+                            selected = s.gridColumns.toString(),
+                            onSelect = { settingsVm.setGrid(it.toInt()) }
+                        )
+                    }
+                }
                 SettingDivider()
-                SettingLabel("Group photos by")
-                ChoiceRow(
-                    listOf(GroupBy.DAY to "Day", GroupBy.MONTH to "Month"),
-                    selected = s.groupBy, onSelect = settingsVm::setGroupBy
-                )
-                SettingHint("Used when sorting by date.", Modifier.padding(top = 6.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingLabel("Group photos by", Modifier.weight(1f))
+                    Box(Modifier.offset(y = (-4).dp)) {
+                        ChoiceRow(
+                            listOf(GroupBy.DAY to "Day", GroupBy.MONTH to "Month"),
+                            selected = s.groupBy, onSelect = settingsVm::setGroupBy
+                        )
+                    }
+                }
                 SettingDivider()
                 SettingToggleRow(
                     title = "Group albums into collections",
@@ -95,31 +112,41 @@ fun SettingsScreen(
                 )
             }
 
+            // ---- Sorting: one list, one choice, plus a Reverse switch ----
             SettingsGroup("Sorting") {
-                SettingLabel("Sort photos and videos by")
-                ChoiceRow(
-                    listOf(SortBy.CREATED to "Date created", SortBy.MODIFIED to "Date modified"),
-                    selected = s.sortBy, onSelect = settingsVm::setSortBy
+                val choices = listOf(
+                    SortBy.MODIFIED to "Date modified",
+                    SortBy.CREATED to "Date created",
+                    SortBy.NAME to "Name",
+                    SortBy.SIZE to "Size"
                 )
-                ChoiceRow(
-                    listOf(SortBy.NAME to "Name", SortBy.SIZE to "Size"),
-                    selected = s.sortBy, onSelect = settingsVm::setSortBy
-                )
-                val orderOptions = when (s.sortBy) {
-                    SortBy.NAME -> listOf("asc" to "A to Z", "desc" to "Z to A")
-                    SortBy.SIZE -> listOf("desc" to "Largest first", "asc" to "Smallest first")
-                    else -> listOf("desc" to "Newest first", "asc" to "Oldest first")
+                choices.forEachIndexed { index, (by, label) ->
+                    SortRow(
+                        label = label,
+                        selected = s.sortBy == by,
+                        onClick = {
+                            if (s.sortBy != by) {
+                                // keep "Reverse sort" as it is when the kind of sort changes
+                                val descending = (by != SortBy.NAME) != reversed
+                                settingsVm.setSort(by, descending)
+                            }
+                        }
+                    )
+                    if (index < choices.lastIndex) SettingDivider()
                 }
-                ChoiceRow(
-                    orderOptions,
-                    selected = if (s.sortDescending) "desc" else "asc",
-                    onSelect = { settingsVm.setSortDescending(it == "desc") }
-                )
-                SettingHint(
-                    "Date created uses the time a photo or video was taken, or the time it was added when that " +
-                            "is unknown. Within the same day, items are ordered by the exact time.",
-                    Modifier.padding(top = 8.dp)
-                )
+                SettingDivider()
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingLabel("Reverse sort", Modifier.weight(1f))
+                    Icon(
+                        Icons.Filled.SwapVert, null,
+                        tint = MaterialTheme.gallerix.textTertiary,
+                        modifier = Modifier.padding(end = 12.dp).size(20.dp)
+                    )
+                    NeuSwitch(checked = reversed, onChange = { settingsVm.setSortDescending(!s.sortDescending) })
+                }
             }
 
             SettingsGroup("Video") {
@@ -145,7 +172,7 @@ fun SettingsScreen(
                     selected = s.saveFormat, onSelect = settingsVm::setFormat
                 )
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 14.dp),
+                    Modifier.fillMaxWidth().padding(top = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     SettingLabel("Export quality")
@@ -173,8 +200,8 @@ fun SettingsScreen(
                 SettingLabel("Fix missing thumbnails")
                 SettingHint(
                     "If photos moved by another app show a blank picture, this checks every file, hides leftover " +
-                            "entries whose file is gone, and asks Android to re-read your folders.",
-                    Modifier.padding(top = 4.dp, bottom = 10.dp)
+                        "entries whose file is gone, and asks Android to re-read your folders.",
+                    Modifier.padding(top = 4.dp, bottom = 12.dp)
                 )
                 GradientButton(
                     text = if (repairing) "Checking..." else "Check and fix now",
@@ -200,10 +227,37 @@ fun SettingsScreen(
                 }
             }
 
-            // Hold the color bars to open the Vault (they light up one after another)
+            // A plain bevelled bar. Slide it from left to right to open the Vault.
             BrandFooter(onSecret = onOpenVault)
         }
     }
+}
+
+/** One line of the sorting list: the name, and a round radio on the right. */
+@Composable
+private fun SortRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            fontSize = 14.sp, lineHeight = 20.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.gallerix.textTertiary,
+            modifier = Modifier.weight(1f)
+        )
+        NeuRadio(selected, size = 22.dp)
+    }
+}
+
+private fun orderText(by: String, descending: Boolean): String = when (by) {
+    SortBy.NAME -> if (descending) "Z to A" else "A to Z"
+    SortBy.SIZE -> if (descending) "Largest first" else "Smallest first"
+    else -> if (descending) "Newest first" else "Oldest first"
 }
 
 /** The version name the app was really built with (from versionName in build.gradle.kts). */

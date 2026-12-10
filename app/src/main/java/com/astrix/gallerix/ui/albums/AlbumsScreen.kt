@@ -3,40 +3,47 @@ package com.astrix.gallerix.ui.albums
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items as rowItems
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material3.Icon
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,26 +51,30 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.AppSettings
+import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.MediaFilterButton
+import com.astrix.gallerix.ui.components.NeuChip
+import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SafeThumbnail
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.itemsLabel
-import com.astrix.gallerix.ui.theme.PillCyan
-import com.astrix.gallerix.ui.theme.PillOrchid
-import com.astrix.gallerix.ui.theme.PillViolet
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.gallerix
 
 /**
- * grouped = true: top-level folders, and folders that hold other albums show up as stacked collections.
- * grouped = false: one flat list of every album.
+ * Albums tab. From the top: the Favorites card, the Pinned albums (a compact list that fades out with a
+ * "Show more" button), then every album as a card. Collections (a folder that holds other albums) show a
+ * small mosaic of the albums inside.
  *
- * At the top, a row of Pinned albums (Camera, Screenshots and other important folders are pinned by default,
- * and you can unpin them). Long press an album to select several and pin or unpin them together.
+ * grouped = true: top-level folders, and folders that hold other albums show up as collections.
+ * grouped = false: one flat list of every album.
+ * The header has Trash, the filter and Search. Long press an album to select several and pin, unpin or hide them.
  */
 @Composable
 fun AlbumsScreen(
@@ -73,6 +84,8 @@ fun AlbumsScreen(
     vault: VaultViewModel,
     onSetupLock: () -> Unit,
     onOpenTrash: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onOpenFavorites: () -> Unit = {},
     grouped: Boolean = true,
     onOpenAlbum: (Album) -> Unit
 ) {
@@ -81,11 +94,17 @@ fun AlbumsScreen(
     val trash by vm.trash.collectAsStateWithLifecycle()
     val flat by vm.albumFlat.collectAsStateWithLifecycle()
     val tree by vm.albumTree.collectAsStateWithLifecycle()
+    val allItems by vm.items.collectAsStateWithLifecycle()
     val top = remember(tree) { tree.children[""].orEmpty() }
     val selection by vm.albumSelection.collectAsStateWithLifecycle()
     val selecting = selection.isNotEmpty()
     val albums = if (grouped) top else flat
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // The hearted photos and videos (the library is already sorted the way Settings says)
+    val favorites = remember(allItems, settings.favoriteIds) {
+        allItems.filter { it.id.toString() in settings.favoriteIds }
+    }
 
     // Pinned albums, ordered like the photos (Settings > Sorting)
     val pinned = remember(tree, settings.pinnedAlbums, settings.unpinnedAlbums, settings.sortBy, settings.sortDescending, grouped) {
@@ -109,8 +128,6 @@ fun AlbumsScreen(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            // While selecting, the selection bar slides down over it
-            // Same two buttons, in the same order, as in Recent: Trash, then the filter on the far right
             ScreenHeader("Albums") {
                 RoundIconButton(
                     icon = Icons.Outlined.Delete,
@@ -118,31 +135,32 @@ fun AlbumsScreen(
                     onClick = onOpenTrash,
                     badge = trash.size
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(10.dp))
                 MediaFilterButton(filter) { vm.setAlbumFilter(it) }
+                Spacer(Modifier.width(10.dp))
+                RoundIconButton(
+                    icon = Icons.Outlined.Search,
+                    description = "Search",
+                    onClick = onOpenSearch
+                )
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                // Bottom: tab bar (66 dp + 16 dp margin + the phone's nav bar) + 20 dp, the same gap as between
-                // two rows of cards (16 dp spacing + 4 dp card top padding). The grid sits 10 dp higher, hence 92.
-                // The grid starts 10 dp higher (over the empty space under the header) so the tilted card
-                // behind a collection is not cut off, and 10 dp of padding puts the cards back where they were.
-                // With a Pinned row the grid starts exactly where Recent's grid starts (right under the header), so
-                // the two tabs measure the gap from the same line. Without one, the first thing is a card: the grid
-                // starts 10 dp higher (the tilted card behind a collection needs the room) and has 15 dp of padding.
                 contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp,
-                    top = if (pinned.isNotEmpty()) 0.dp else 15.dp,
-                    bottom = 92.dp + navBottom
+                    start = 20.dp, end = 20.dp,
+                    top = 8.dp,
+                    bottom = 100.dp + navBottom
                 ),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize()
-                    .then(if (pinned.isEmpty()) Modifier.offset(y = (-10).dp) else Modifier)
             ) {
+                item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
+                    FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)
+                }
                 if (pinned.isNotEmpty()) {
-                    item(key = "pinned_row", span = { GridItemSpan(maxLineSpan) }) {
-                        PinnedRow(
+                    item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
+                        PinnedSection(
                             pinned = pinned,
                             selection = selection,
                             selecting = selecting,
@@ -151,14 +169,9 @@ fun AlbumsScreen(
                             onLongClick = startSelecting
                         )
                     }
-                    item(key = "all_albums_title", span = { GridItemSpan(maxLineSpan) }) {
-                        Text(
-                            "All albums",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
+                }
+                item(key = "all_albums_title", span = { GridItemSpan(maxLineSpan) }) {
+                    SectionHeader("All albums", "${albums.size} ${if (albums.size == 1) "album" else "albums"}")
                 }
                 items(albums, key = { it.id }) { album ->
                     AlbumCard(
@@ -169,7 +182,10 @@ fun AlbumsScreen(
                         selectionMode = selecting,
                         selected = album.path.lowercase() in selection,
                         pinned = isPinned(album),
-                        onLongClick = startSelecting
+                        onLongClick = startSelecting,
+                        subCovers = if (album.subfolders > 0)
+                            tree.children[album.path].orEmpty().take(4).map { it.cover }
+                        else emptyList()
                     )
                 }
             }
@@ -195,18 +211,87 @@ fun AlbumsScreen(
     }
 }
 
-/**
- * How far the "Pinned" row sits below the header. This is THE number to change if the gap under the Albums header
- * does not look the same as the one under Recent's header: bigger = more space (the carousel below does not move,
- * the space is taken from the row's bottom padding). Recent's "Today" row starts 3 dp below the header.
- */
-private val PinnedTitleTop = 6.dp
-private val PinnedTitleHeight = 22.dp   // the same height as Recent's "Today" row (its round select button)
-private val PinnedTitleBlock = 28.dp    // title row + padding together: keeps the carousel where it was
-
-/** The "Pinned" title and its sideways-scrolling row of albums. */
+/** "ALL ALBUMS ............ 6 albums" */
 @Composable
-private fun PinnedRow(
+private fun SectionHeader(title: String, trailing: String) {
+    val x = MaterialTheme.gallerix
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title.uppercase(), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp, color = x.textTertiary, modifier = Modifier.weight(1f)
+        )
+        Text(trailing, fontSize = 11.sp, lineHeight = 14.sp, color = x.textTertiary)
+    }
+}
+
+// ------------------------------------------------------------------ favorites
+
+/** The wide card at the top: the newest favorite, how many there are, and a chevron. */
+@Composable
+private fun FavoritesCard(count: Int, cover: GalleryItem?, onClick: () -> Unit) {
+    val x = MaterialTheme.gallerix
+    val shape = RoundedCornerShape(26.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .neuRaised(26.dp, NeuDepth.Card)
+            .clip(shape)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(60.dp)) {
+            if (cover != null) {
+                SafeThumbnail(
+                    item = cover, size = 200, contentDescription = "Favorites",
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+                )
+            } else {
+                Box(Modifier.fillMaxSize().neuInset(16.dp))
+            }
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 4.dp, y = (-4).dp)
+                    .size(20.dp)
+                    .background(Color(0xE6111317), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Favorite, null, tint = Color(0xFFF3F4F6), modifier = Modifier.size(11.dp))
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Favorites", fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                NeuChip("FAV")
+            }
+            Text(
+                when (count) {
+                    0 -> "Tap the heart on a photo or video"
+                    1 -> "1 liked item \u00B7 Photos & Videos"
+                    else -> "${java.text.NumberFormat.getInstance().format(count)} liked items \u00B7 Photos & Videos"
+                },
+                fontSize = 12.sp, lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+        }
+        Box(Modifier.size(38.dp).neuRaised(999.dp, NeuDepth.Button), contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = x.accent, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ pinned
+
+/** The compact Pinned list: two per row, the first rows in full, the next one fading out under "Show more". */
+@Composable
+private fun PinnedSection(
     pinned: List<Album>,
     selection: Set<String>,
     selecting: Boolean,
@@ -214,52 +299,150 @@ private fun PinnedRow(
     onClick: (Album) -> Unit,
     onLongClick: (Album) -> Unit
 ) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val rows = remember(pinned) { pinned.chunked(2) }
+    val needsMore = rows.size > 2
+    val collapsed = needsMore && !expanded
+    val visible = if (collapsed) rows.take(3) else rows
+
     Column {
-        // Built like Recent's first "Today" row: the same 22 dp height, with the words centered in it. How far it
-        // sits below the header is PinnedTitleTop (above).
-        Row(
-            Modifier
-                .padding(top = PinnedTitleTop, bottom = (PinnedTitleBlock - PinnedTitleTop - PinnedTitleHeight).coerceAtLeast(0.dp))
-                .heightIn(min = PinnedTitleHeight),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(Icons.Outlined.PushPin, contentDescription = null, tint = PillViolet, modifier = Modifier.size(18.dp))
-            Text("Pinned", fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "${pinned.size}",
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        SectionHeader("Pinned", "${pinned.size} pinned")
+        Spacer(Modifier.height(10.dp))
+        Box {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (collapsed) Modifier.fadeBottom(0.55f) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                visible.forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        pair.forEach { album ->
+                            PinnedTile(
+                                album, onClick, onLongClick,
+                                modifier = Modifier.weight(1f),
+                                hint = hintFor(album),
+                                selectionMode = selecting,
+                                selected = album.path.lowercase() in selection
+                            )
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+            if (collapsed) {
+                MoreButton("Show more", Icons.Filled.KeyboardArrowDown, Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)) {
+                    expanded = true
+                }
+            }
         }
-        // The row is exactly as wide as the grid below, with no extra padding: the first card starts 16 dp from the
-        // screen edge and cards scrolling past are cut at 16 dp, the same margins as the real albums.
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            rowItems(pinned, key = { it.id }) { album ->
-                AlbumCard(
-                    album, onClick,
-                    modifier = Modifier.width(148.dp),
-                    hint = hintFor(album),
-                    selectionMode = selecting,
-                    selected = album.path.lowercase() in selection,
-                    pinned = true,
-                    onLongClick = onLongClick
-                )
+        if (needsMore && expanded) {
+            Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
+                MoreButton("Show less", Icons.Filled.KeyboardArrowUp) { expanded = false }
             }
         }
     }
 }
 
+private fun Modifier.fadeBottom(fraction: Float): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.verticalGradient(0f to Color.Black, (1f - fraction) to Color.Black, 1f to Color.Transparent),
+            blendMode = BlendMode.DstIn
+        )
+    }
+
+@Composable
+private fun MoreButton(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val x = MaterialTheme.gallerix
+    Row(
+        modifier
+            .neuRaised(999.dp, NeuDepth.Button)
+            .clip(CircleShape)
+            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(text, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = x.accent)
+        Icon(icon, null, tint = x.accent, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** One small pinned album: its picture, name and count, and a pin. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedTile(
+    album: Album,
+    onClick: (Album) -> Unit,
+    onLongClick: (Album) -> Unit,
+    modifier: Modifier = Modifier,
+    hint: String?,
+    selectionMode: Boolean,
+    selected: Boolean
+) {
+    val x = MaterialTheme.gallerix
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier
+            .height(56.dp)
+            .neuRaised(20.dp, NeuDepth.Button)
+            .then(if (selected) Modifier.border(1.5.dp, x.accent, shape) else Modifier)
+            .clip(shape)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { onClick(album) },
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick(album)
+                }
+            )
+            .padding(start = 10.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SafeThumbnail(
+            item = album.cover, size = 120, contentDescription = album.name,
+            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(album.name, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (hint != null) "$hint \u2022 ${itemsLabel(album.count)}" else itemsLabel(album.count),
+                fontSize = 10.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (selectionMode) {
+            Box(
+                Modifier.size(18.dp).then(if (selected) Modifier.background(x.accent, CircleShape) else Modifier.neuInset(999.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) Icon(Icons.Filled.Check, null, tint = x.onAccent, modifier = Modifier.size(11.dp))
+            }
+        } else {
+            Icon(Icons.Outlined.PushPin, "Pinned", tint = x.textTertiary, modifier = Modifier.size(13.dp))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ album card
+
 /** "3 albums" / "1 album" */
 private fun albumsLabel(n: Int) = if (n == 1) "1 album" else "$n albums"
 
 /**
- * One album tile. A tile that holds other albums is a collection:
- * a tilted frosted card sits behind it, with a count badge and three colored dashes.
+ * One album card. A card that holds other albums is a collection: its picture is a small mosaic of the
+ * albums inside ([subCovers]), and the line under the name starts with how many albums it holds.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -271,27 +454,30 @@ internal fun AlbumCard(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     pinned: Boolean = false,
-    onLongClick: ((Album) -> Unit)? = null
+    onLongClick: ((Album) -> Unit)? = null,
+    subCovers: List<GalleryItem> = emptyList()
 ) {
+    val x = MaterialTheme.gallerix
     val haptic = LocalHapticFeedback.current
     // A selected album shrinks a little, like a selected photo
     val scale by animateFloatAsState(if (selected) 0.95f else 1f, label = "albumScale")
-    // Touch feedback: no square ripple. The card dips a little and gets a soft tint that is clipped to the
-    // card's own rounded shape (and to the tilted card behind a collection).
+    // Touch feedback: the card dips a little
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 1f else 0f, tween(110), label = "albumPress")
     val isCollection = album.subfolders > 0
-    val x = MaterialTheme.gallerix
-    val cardShape = RoundedCornerShape(20.dp)
-    val tint = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(26.dp)
 
-    Box(
+    Column(
         modifier
             .graphicsLayer {
                 val s = scale * (1f - 0.025f * press)
                 scaleX = s; scaleY = s
             }
+            .fillMaxWidth()
+            .neuRaised(26.dp, NeuDepth.Card)
+            .then(if (selected) Modifier.border(2.dp, x.accent, shape) else Modifier)
+            .clip(shape)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -303,132 +489,92 @@ internal fun AlbumCard(
                     }
                 }
             )
+            .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 14.dp)
     ) {
-        if (isCollection) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = 6.dp)
-                    .fillMaxWidth()
-                    .height(120.dp)
-                    .graphicsLayer { rotationZ = -4.5f }
-                    .clip(cardShape)
-                    .background(Brush.linearGradient(listOf(PillViolet.copy(alpha = 0.35f), PillCyan.copy(alpha = 0.35f))))
-                    .border(1.dp, Color.White.copy(alpha = 0.45f), cardShape)
-                    .drawWithContent {
-                        drawContent()
-                        if (press > 0f) drawRect(tint.copy(alpha = 0.16f * press))
-                    }
-            )
-        }
-        Column(
+        Box(
             Modifier
-                .padding(top = 4.dp)   // room for the tilted card behind a collection; also sets the gap under the header
                 .fillMaxWidth()
-                .shadow(6.dp, cardShape, ambientColor = x.shadow, spotColor = x.shadow)
-                .clip(cardShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else x.border, cardShape)
-                .drawWithContent {
-                    drawContent()
-                    if (press > 0f) drawRect(tint.copy(alpha = 0.12f * press))
-                }
-                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 12.dp)
+                .height(104.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(118.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-            ) {
+            if (isCollection && subCovers.size >= 2) {
+                // a 2 x 2 mosaic of the albums inside
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (r in 0..1) {
+                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            for (c in 0..1) {
+                                val cover = subCovers.getOrNull(r * 2 + c)
+                                Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
+                                    if (cover != null) {
+                                        SafeThumbnail(
+                                            item = cover, size = 200, contentDescription = null,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
                 SafeThumbnail(
                     item = album.cover,
                     size = 400,
                     contentDescription = album.name,
                     modifier = Modifier.fillMaxSize()
                 )
-                if (selected) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)))
+            }
+            // Top left: a tick circle while selecting, otherwise a small pin if the album is pinned
+            if (selectionMode) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .size(22.dp)
+                        .background(if (selected) x.accent else Color(0x99111317), CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) Icon(Icons.Filled.Check, null, tint = x.onAccent, modifier = Modifier.size(14.dp))
                 }
-                // Top left: a tick circle while selecting, otherwise a small pin if the album is pinned
-                if (selectionMode) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                            .size(22.dp)
-                            .background(
-                                if (selected) MaterialTheme.colorScheme.primary else Color(0x66000000),
-                                CircleShape
-                            )
-                            .border(1.5.dp, Color.White, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (selected) {
-                            Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        }
-                    }
-                } else if (pinned) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopStart)
-                            .padding(8.dp)
-                            .size(22.dp)
-                            .background(Color(0xA60F1223), CircleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = Color.White, modifier = Modifier.size(12.dp))
-                    }
-                }
-                if (isCollection) {
-                    Text(
-                        albumsLabel(album.subfolders),
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp)
-                            .background(Color(0xA60F1223), CircleShape)
-                            .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+            } else if (pinned) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .size(22.dp)
+                        .background(Color(0xB3111317), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.PushPin, "Pinned", tint = Color(0xFFF3F4F6), modifier = Modifier.size(12.dp))
                 }
             }
-            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            album.name,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        Row(
+            Modifier.padding(start = 4.dp, end = 4.dp, top = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (isCollection) NeuChip(albumsLabel(album.subfolders))
             Text(
-                album.name,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-            val meta = when {
-                isCollection -> "${albumsLabel(album.subfolders)} \u2022 ${itemsLabel(album.count)}"
-                hint != null -> "$hint \u2022 ${itemsLabel(album.count)}"
-                else -> itemsLabel(album.count)
-            }
-            Text(
-                meta,
+                if (hint != null && !isCollection) "$hint \u2022 ${itemsLabel(album.count)}" else itemsLabel(album.count),
                 fontSize = 11.sp,
+                lineHeight = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp)
+                overflow = TextOverflow.Ellipsis
             )
-            if (isCollection) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf(PillViolet, PillOrchid, PillCyan).forEach {
-                        Box(Modifier.weight(1f).height(5.dp).background(it, CircleShape))
-                    }
-                }
-            }
         }
     }
 }

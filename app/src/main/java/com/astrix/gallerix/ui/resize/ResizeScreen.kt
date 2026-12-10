@@ -16,24 +16,27 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -50,13 +53,26 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuCard
+import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SaveImageDialog
 import com.astrix.gallerix.ui.components.SegmentedControl
+import com.astrix.gallerix.ui.components.SettingHint
+import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.formatDuration
+import com.astrix.gallerix.ui.components.neuInset
 import com.astrix.gallerix.ui.editor.BitmapOps
 import com.astrix.gallerix.ui.editor.ImageFormat
+import com.astrix.gallerix.ui.gif.GifEdits
+import com.astrix.gallerix.ui.gif.GifEncodeOptions
+import com.astrix.gallerix.ui.gif.GifFiles
+import com.astrix.gallerix.ui.gif.GifOps
+import com.astrix.gallerix.ui.gif.LoadedGif
 import com.astrix.gallerix.ui.theme.gallerix
+import com.astrix.gallerix.ui.video.NormRect
 import com.astrix.gallerix.ui.video.VideoInfo
 import com.astrix.gallerix.ui.video.exportResized
 import com.astrix.gallerix.ui.video.readFrameRate
@@ -67,12 +83,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Tools > Upscale and Resize. Changes the resolution (the number of pixels) of a photo or a video.
+ * Tools > Upscale and Resize. Changes the resolution (the number of pixels) of a photo, a video or a GIF.
  * Photos: make it bigger (upscale) or smaller, with optional sharpening. Videos: pick a resolution
- * (480p to 4K) and a quality, which sets how big the file gets.
+ * (480p to 4K) and a quality, which sets how big the file gets. GIFs: pick a scale; the animation is kept.
  * The new copy is saved next to your other Gallerix files, the original is never changed.
  * The file comes from [MediaViewModel.editorItem].
  */
@@ -88,8 +105,11 @@ fun ResizeScreen(
         LaunchedEffect(Unit) { onClose() }
         return
     }
-    if (item.isVideo) VideoResizePane(vm, item, onClose)
-    else PhotoResizePane(vm, item, onClose, defaultFormat, defaultQuality)
+    when {
+        item.isVideo -> VideoResizePane(vm, item, onClose)
+        item.isGif -> GifResizePane(vm, item, onClose)
+        else -> PhotoResizePane(vm, item, onClose, defaultFormat, defaultQuality)
+    }
 }
 
 // ====================================================================== photo
@@ -158,106 +178,89 @@ private fun PhotoResizePane(
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        ResizeTopBar(onClose, saveEnabled = photo != null && progress == null) { showSave = true }
-
-        // The picture, with its current size
-        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+    ResizeFrame(
+        title = "Upscale and Resize",
+        saveLabel = "Save",
+        saveEnabled = photo != null && progress == null,
+        onClose = onClose,
+        onSave = { showSave = true },
+        preview = {
             AsyncImage(
                 model = item.uri,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
             )
             if (photo == null) CircularProgressIndicator()
         }
-
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .heightIn(max = 400.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (photo != null && target != null) {
+    ) {
+        if (photo != null && target != null) {
+            Text(
+                "${photo.width} x ${photo.height}  (${ResizeMath.megapixels(ResizeMath.Size(photo.width, photo.height))})",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "New size: ${target.width} x ${target.height}  (${ResizeMath.megapixels(target)})",
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.gallerix.ocean
+            )
+            if (capped) {
                 Text(
-                    "${photo.width} x ${photo.height}  (${ResizeMath.megapixels(ResizeMath.Size(photo.width, photo.height))})",
+                    "Limited to ${ResizeMath.MAX_PIXELS / 1_000_000} MP so your phone does not run out of memory.",
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "New size: ${target.width} x ${target.height}  (${ResizeMath.megapixels(target)})",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.gallerix.ocean
-                )
-                if (capped) {
-                    Text(
-                        "Limited to ${ResizeMath.MAX_PIXELS / 1_000_000} MP so your phone does not run out of memory.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                SectionLabel("Scale")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ResizeMath.scaleSteps.forEach { step ->
-                        FilterChip(
-                            selected = abs(factor - step) < 0.005,
-                            onClick = { factor = step },
-                            label = { Text(ResizeMath.scaleLabel(step)) }
-                        )
-                    }
-                }
-                SoftSlider(
-                    value = ResizeMath.positionOf(factor),
-                    onValueChange = { position ->
-                        val raw = ResizeMath.factorAt(position)
-                        val snap = ResizeMath.snapFactor(raw)
-                        if (snap != lastSnap) {
-                            if (snap != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            lastSnap = snap
-                        }
-                        factor = snap ?: raw
-                    }
-                )
-
-                SectionLabel("Fit the longer side to")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(1280, 1920, 2560, 3840).forEach { side ->
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                factor = ResizeMath.factorOf(photo.width, ResizeMath.fitLongSide(photo.width, photo.height, side))
-                                    .coerceIn(ResizeMath.MIN_FACTOR, ResizeMath.MAX_FACTOR)
-                            },
-                            label = { Text("$side px") }
-                        )
-                    }
-                }
-
-                SectionLabel("Sharpening")
-                SegmentedControl(
-                    ResizeMath.sharpness.mapIndexed { i, s -> i.toString() to s.label },
-                    selected = sharpIndex.toString(),
-                    onSelect = { sharpIndex = it.toInt() }
-                )
-                Text(
-                    if (factor > 1.0)
-                        "Upscaling smooths the picture and keeps edges clean. It cannot add detail the camera never captured; sharpening makes edges look crisper."
-                    else
-                        "Making a picture smaller keeps it clean, and a little sharpening brings back crispness.",
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.error
                 )
             }
+
+            SettingLabel("Scale")
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                ChoiceRow(
+                    ResizeMath.scaleSteps.map { it.toString() to ResizeMath.scaleLabel(it) },
+                    selected = ResizeMath.scaleSteps.firstOrNull { abs(factor - it) < 0.005 }?.toString() ?: "",
+                    onSelect = { factor = it.toDouble() },
+                    modifier = Modifier.padding(top = 0.dp)
+                )
+            }
+            SoftSlider(
+                value = ResizeMath.positionOf(factor),
+                onValueChange = { position ->
+                    val raw = ResizeMath.factorAt(position)
+                    val snap = ResizeMath.snapFactor(raw)
+                    if (snap != lastSnap) {
+                        if (snap != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        lastSnap = snap
+                    }
+                    factor = snap ?: raw
+                }
+            )
+
+            SettingLabel("Fit the longer side to")
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                ChoiceRow(
+                    listOf(1280, 1920, 2560, 3840).map { it.toString() to "$it px" },
+                    selected = "",
+                    onSelect = { side ->
+                        factor = ResizeMath.factorOf(photo.width, ResizeMath.fitLongSide(photo.width, photo.height, side.toInt()))
+                            .coerceIn(ResizeMath.MIN_FACTOR, ResizeMath.MAX_FACTOR)
+                    }
+                )
+            }
+
+            SettingLabel("Sharpening")
+            SegmentedControl(
+                ResizeMath.sharpness.mapIndexed { i, s -> i.toString() to s.label },
+                selected = sharpIndex.toString(),
+                onSelect = { sharpIndex = it.toInt() }
+            )
+            SettingHint(
+                if (factor > 1.0)
+                    "Upscaling smooths the picture and keeps edges clean. It cannot add detail the camera never captured; sharpening makes edges look crisper."
+                else
+                    "Making a picture smaller keeps it clean, and a little sharpening brings back crispness."
+            )
         }
     }
 
@@ -340,6 +343,246 @@ private fun VideoResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -
         }
     }
 
+    ResizeFrame(
+        title = "Upscale and Resize",
+        saveLabel = "Export",
+        saveEnabled = video != null && progress == null,
+        onClose = onClose,
+        onSave = { start() },
+        preview = {
+            AsyncImage(
+                model = item.uri,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
+            )
+            if (video == null) CircularProgressIndicator()
+        }
+    ) {
+        if (video != null && target != null && bitrate != null) {
+            Text(
+                "${video.width} x ${video.height}  \u2022  ${fps.roundToInt()} fps  \u2022  " +
+                    "${formatDuration(video.durationMs)}  \u2022  ${Formatter.formatFileSize(context, item.size)}",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "New video: ${target.width} x ${target.height}",
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.gallerix.ocean
+            )
+            Text(
+                "About ${Formatter.formatFileSize(context, bytes)}  \u2022  ${ResizeMath.mbps(bitrate)}",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            SettingLabel("Resolution")
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                ChoiceRow(
+                    ResizeMath.videoResolutions.mapIndexed { i, r -> i.toString() to r.label },
+                    selected = resolutionIndex.toString(),
+                    onSelect = { resolutionIndex = it.toInt() }
+                )
+            }
+
+            SettingLabel("Quality")
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                ChoiceRow(
+                    ResizeMath.VideoQuality.entries.map { it.name to it.label },
+                    selected = quality.name,
+                    onSelect = { quality = ResizeMath.VideoQuality.valueOf(it) }
+                )
+            }
+            SettingHint(
+                buildString {
+                    append(
+                        when {
+                            upscale -> "Making a video bigger smooths it to the new size. It cannot add detail the camera never captured. "
+                            resolution.shortSide in 1 until minOf(video.width, video.height) ->
+                                "A smaller video makes a smaller file that is easier to share. "
+                            else -> ""
+                        }
+                    )
+                    append("Higher quality keeps more detail and makes a bigger file. Sound is kept as it is.")
+                }
+            )
+        }
+    }
+
+    progress?.let { p -> WorkingDialog("Making the new video", p) { job?.cancel() } }
+}
+
+// ====================================================================== GIF
+
+/** How the new GIF is built: how many colours, and whether to dither (the same choices as the GIF editor had). */
+private enum class GifQuality(val label: String, val options: GifEncodeOptions) {
+    Best("Best looks", GifEncodeOptions(256, dither = true, optimize = true)),
+    Balanced("Balanced", GifEncodeOptions(128, dither = true, optimize = true)),
+    Small("Smallest file", GifEncodeOptions(64, dither = false, optimize = true))
+}
+
+/** The sizes offered for a GIF. Bigger GIFs get big fast, so the top is 2x. */
+private val GifScaleSteps = listOf(0.25, 0.33, 0.5, 0.75, 1.0, 1.5, 2.0)
+private const val GifMaxSide = 4096
+
+@Composable
+private fun GifResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var failed by remember { mutableStateOf(false) }
+    val loaded by produceState<LoadedGif?>(null, item.uri) {
+        val gif = GifFiles.load(context, item.uri)
+        if (gif == null) failed = true
+        value = gif
+    }
+    val gif = loaded
+    DisposableEffect(gif) { onDispose { gif?.recycle() } }
+    LaunchedEffect(failed) {
+        if (failed) {
+            Toast.makeText(context, "Could not open this GIF", Toast.LENGTH_LONG).show()
+            onClose()
+        }
+    }
+
+    var factor by remember { mutableDoubleStateOf(1.0) }
+    var quality by remember { mutableStateOf(GifQuality.Best) }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+
+    // Sizes are counted from the ORIGINAL GIF. A huge GIF is opened smaller to fit in memory (gif.shrink),
+    // so the scale used for drawing is multiplied back up.
+    val originalW = gif?.originalWidth ?: 0
+    val originalH = gif?.originalHeight ?: 0
+    val longest = max(originalW, originalH)
+    val maxFactor = if (longest > 0) GifMaxSide.toDouble() / longest else 1.0
+    val appliedFactor = factor.coerceAtMost(maxFactor)
+    val capped = gif != null && factor > maxFactor
+    val outW = max(1, (originalW * appliedFactor).roundToInt())
+    val outH = max(1, (originalH * appliedFactor).roundToInt())
+    val estimate = gif?.let {
+        GifOps.estimateBytes(it.fileBytes, it.originalWidth, it.originalHeight, it.delays.size, outW, outH, it.delays.size)
+    } ?: 0L
+
+    fun start() {
+        val g = gif ?: return
+        progress = 0f
+        job = scope.launch {
+            try {
+                val edits = GifEdits(
+                    start = 0, end = g.frames.size - 1, speed = 1.0, direction = GifOps.Direction.FORWARD,
+                    playOnce = g.loopCount == -1,
+                    rotation = 0, flipHorizontal = false, flipVertical = false,
+                    crop = NormRect.Full,
+                    scale = appliedFactor * g.shrink
+                )
+                val uri = GifFiles.export(context, g, edits, quality.options) { progress = it }
+                if (uri != null) {
+                    Toast.makeText(context, "Saved to Pictures/Gallerix", Toast.LENGTH_SHORT).show()
+                    vm.refresh()
+                    onClose()
+                } else {
+                    Toast.makeText(context, "Could not save the GIF", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: CancellationException) {
+                Toast.makeText(context, "Cancelled", Toast.LENGTH_SHORT).show()
+            } finally {
+                progress = null
+                job = null
+            }
+        }
+    }
+
+    ResizeFrame(
+        title = "Upscale and Resize",
+        saveLabel = "Export",
+        saveEnabled = gif != null && progress == null && abs(appliedFactor - 1.0) > 0.001,
+        onClose = onClose,
+        onSave = { start() },
+        preview = {
+            AsyncImage(
+                model = item.uri,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp))
+            )
+            if (gif == null) CircularProgressIndicator()
+        }
+    ) {
+        if (gif != null) {
+            Text(
+                "$originalW x $originalH  \u2022  ${gif.delays.size} pictures  \u2022  ${Formatter.formatFileSize(context, gif.fileBytes)}",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "New GIF: $outW x $outH",
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.gallerix.ocean
+            )
+            Text(
+                "About ${Formatter.formatFileSize(context, estimate)}",
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (capped) {
+                Text(
+                    "Limited to $GifMaxSide px on the longer side.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            SettingLabel("Scale")
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                ChoiceRow(
+                    GifScaleSteps.map { it.toString() to "${(it * 100).roundToInt()}%" },
+                    selected = GifScaleSteps.firstOrNull { abs(factor - it) < 0.005 }?.toString() ?: "",
+                    onSelect = { factor = it.toDouble() },
+                    modifier = Modifier.padding(top = 0.dp)
+                )
+            }
+
+            SettingLabel("Quality")
+            Box(Modifier.horizontalScroll(rememberScrollState())) {
+                ChoiceRow(
+                    GifQuality.entries.map { it.name to it.label },
+                    selected = quality.name,
+                    onSelect = { quality = GifQuality.valueOf(it) }
+                )
+            }
+            SettingHint(
+                "The animation, speed and loop stay exactly as they are. A smaller GIF is a smaller file. " +
+                    "Making it bigger smooths it; it cannot add detail the GIF never had. A GIF can show only 256 colours." +
+                    if (gif.shrink > 1) " This GIF is very large, so it is processed at 1/${gif.shrink} of its size." else ""
+            )
+        }
+    }
+
+    progress?.let { p -> WorkingDialog("Making the new GIF", p) { job?.cancel() } }
+}
+
+// ====================================================================== shared pieces
+
+/**
+ * The layout every pane shares: top bar (Save / title / Close), the picture in a sunken frame,
+ * and the options on a raised card.
+ */
+@Composable
+private fun ResizeFrame(
+    title: String,
+    saveLabel: String,
+    saveEnabled: Boolean,
+    onClose: () -> Unit,
+    onSave: () -> Unit,
+    preview: @Composable () -> Unit,
+    options: @Composable () -> Unit
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -347,105 +590,40 @@ private fun VideoResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        ResizeTopBar(onClose, saveEnabled = video != null && progress == null) { start() }
-
-        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-            AsyncImage(
-                model = item.uri,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GradientButton(saveLabel, onClick = onSave, enabled = saveEnabled)
+            Spacer(Modifier.width(14.dp))
+            Text(
+                title, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, modifier = Modifier.weight(1f)
             )
-            if (video == null) CircularProgressIndicator()
+            RoundIconButton(Icons.Filled.Close, "Close", onClose)
         }
 
-        Column(
+        // The picture in a sunken frame
+        Box(
             Modifier
-                .padding(horizontal = 16.dp)
-                .heightIn(max = 400.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (video != null && target != null && bitrate != null) {
-                Text(
-                    "${video.width} x ${video.height}  \u2022  ${fps.roundToInt()} fps  \u2022  " +
-                        "${formatDuration(video.durationMs)}  \u2022  ${Formatter.formatFileSize(context, item.size)}",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "New video: ${target.width} x ${target.height}",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.gallerix.ocean
-                )
-                Text(
-                    "About ${Formatter.formatFileSize(context, bytes)}  \u2022  ${ResizeMath.mbps(bitrate)}",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .neuInset(26.dp)
+                .padding(10.dp),
+            contentAlignment = Alignment.Center
+        ) { preview() }
 
-                SectionLabel("Resolution")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ResizeMath.videoResolutions.forEachIndexed { i, r ->
-                        FilterChip(
-                            selected = i == resolutionIndex,
-                            onClick = { resolutionIndex = i },
-                            label = { Text(r.label) }
-                        )
-                    }
-                }
-
-                SectionLabel("Quality")
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ResizeMath.VideoQuality.entries.forEach { q ->
-                        FilterChip(
-                            selected = q == quality,
-                            onClick = { quality = q },
-                            label = { Text(q.label) }
-                        )
-                    }
-                }
-                Text(
-                    buildString {
-                        append(
-                            when {
-                                upscale -> "Making a video bigger smooths it to the new size. It cannot add detail the camera never captured. "
-                                resolution.shortSide in 1 until minOf(video.width, video.height) ->
-                                    "A smaller video makes a smaller file that is easier to share. "
-                                else -> ""
-                            }
-                        )
-                        append("Higher quality keeps more detail and makes a bigger file. Sound is kept as it is.")
-                    },
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        // The options on a raised card
+        Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+            NeuCard(radius = 26.dp, padding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) { options() }
             }
         }
     }
-
-    progress?.let { p -> WorkingDialog("Making the new video", p) { job?.cancel() } }
-}
-
-// ====================================================================== shared pieces
-
-@Composable
-private fun ResizeTopBar(onClose: () -> Unit, saveEnabled: Boolean, onSave: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TextButton(onClick = onClose) { Text("Cancel") }
-        Spacer(Modifier.weight(1f))
-        Button(onClick = onSave, enabled = saveEnabled) { Text("Save") }
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelLarge)
 }
 
 /** A small box with a progress bar and a Cancel button, shown while the work runs. */

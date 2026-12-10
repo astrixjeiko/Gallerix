@@ -21,6 +21,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setQuality(v: Int) { viewModelScope.launch { repo.setQuality(v) } }
     fun setSortBy(v: String) { viewModelScope.launch { repo.setSortBy(v) } }
     fun setSortDescending(v: Boolean) { viewModelScope.launch { repo.setSortDescending(v) } }
+    fun setSort(by: String, descending: Boolean) { viewModelScope.launch { repo.setSort(by, descending) } }
+    fun setFavorite(ids: Collection<Long>, favorite: Boolean) { viewModelScope.launch { repo.setFavorite(ids, favorite) } }
     fun setGroupBy(v: String) { viewModelScope.launch { repo.setGroupBy(v) } }
     fun setGroupAlbums(v: Boolean) { viewModelScope.launch { repo.setGroupAlbums(v) } }
     fun setMute(v: Boolean) { viewModelScope.launch { repo.setMute(v) } }

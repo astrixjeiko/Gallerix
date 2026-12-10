@@ -56,6 +56,7 @@ import com.astrix.gallerix.data.SettingsViewModel
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.albums.AlbumDetailRoute
 import com.astrix.gallerix.ui.albums.AlbumsScreen
+import com.astrix.gallerix.ui.albums.FavoritesScreen
 import com.astrix.gallerix.ui.background.BackgroundRemoverScreen
 import com.astrix.gallerix.ui.collage.CollageScreen
 import com.astrix.gallerix.ui.components.FloatingTabBar
@@ -68,6 +69,7 @@ import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.gif.GifEditorScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.resize.ResizeScreen
+import com.astrix.gallerix.ui.search.SearchScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
 import com.astrix.gallerix.ui.theme.PillCyan
@@ -251,6 +253,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 vault = vault,
                                 onSetupLock = { nav.navigate(VAULT_ROUTE) },
                                 onOpenTrash = { nav.navigate("trash") },
+                                onOpenSearch = { nav.navigate("search") },
+                                onOpenFavorites = { nav.navigate("favorites") },
                                 grouped = settings.groupAlbums,
                                 onOpenAlbum = { nav.navigate("album/${it.id}") }
                             )
@@ -390,6 +394,10 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onBack = { nav.popBackStack() },
                             loopVideo = settings.loopVideo,
                             muteVideo = settings.muteVideo,
+                            favorites = settings.favoriteIds,
+                            onToggleFavorite = { item ->
+                                settingsVm.setFavorite(listOf(item.id), item.id.toString() !in settings.favoriteIds)
+                            },
                             onEdit = { item ->
                                 when {
                                     item.isGif -> {
@@ -431,6 +439,29 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             defaultFormat = runCatching { ImageFormat.valueOf(settings.saveFormat) }
                                 .getOrDefault(ImageFormat.JPEG),
                             defaultQuality = settings.saveQuality
+                        )
+                    }
+                    composable("favorites") {
+                        FavoritesScreen(
+                            vm = vm,
+                            favoriteIds = settings.favoriteIds,
+                            columns = settings.gridColumns,
+                            onBack = { nav.popBackStack() },
+                            onOpen = { list, index ->
+                                vm.openViewer(list, index)
+                                nav.navigate("viewer")
+                            }
+                        )
+                    }
+                    composable("search") {
+                        SearchScreen(
+                            vm = vm,
+                            onBack = { nav.popBackStack() },
+                            onOpenAlbum = { nav.navigate("album/${it.id}") },
+                            onOpenItem = { list, index ->
+                                vm.openViewer(list, index)
+                                nav.navigate("viewer")
+                            }
                         )
                     }
                     composable("trash") { TrashScreen(vm, onBack = { nav.popBackStack() }) }

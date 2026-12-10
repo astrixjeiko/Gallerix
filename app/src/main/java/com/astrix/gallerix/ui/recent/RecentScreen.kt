@@ -107,10 +107,10 @@ fun RecentScreen(
                     columns = GridCells.Fixed(columns),
                     // Extra room at the bottom so the floating bars never hide the last row
                     contentPadding = PaddingValues(
-                        start = 16.dp, end = 16.dp, top = 0.dp, bottom = TabBarClearance
+                        start = 20.dp, end = 20.dp, top = 0.dp, bottom = TabBarClearance
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .hideBarOnScroll(onHideBar)

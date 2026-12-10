@@ -1,89 +1,60 @@
 package com.astrix.gallerix.ui.components
 
+import android.annotation.SuppressLint
 import androidx.compose.animation.animateColorAsState
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitEachGesture
-import kotlin.math.sqrt
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.ClipOp
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.astrix.gallerix.R
-import com.astrix.gallerix.ui.theme.BrandGradient
 import com.astrix.gallerix.ui.theme.Danger
 import com.astrix.gallerix.ui.theme.PillCyan
-import com.astrix.gallerix.ui.theme.PillOrchid
-import com.astrix.gallerix.ui.theme.PillOcean
-import com.astrix.gallerix.ui.theme.PillViolet
 import com.astrix.gallerix.ui.theme.gallerix
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
-/** Empty space left at the bottom of scrolling screens so the floating bars never cover content. */
+/** Empty space left at the bottom of scrolling screens so the floating dock never covers content. */
 val TabBarClearance = 120.dp
 
 /** "1,248 items" / "1 item" */
@@ -101,7 +72,7 @@ fun formatDuration(ms: Long): String {
 
 // ---------------------------------------------------------------- header
 
-/** The top of every main screen: app icon, big title, and room for one round button. */
+/** The top of every main screen: the big title on the left, round buttons on the right. */
 @Composable
 fun ScreenHeader(
     title: String,
@@ -116,16 +87,12 @@ fun ScreenHeader(
             .heightIn(min = 38.dp),   // as tall as the round button, so every tab's header lines up
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Image(
-            painterResource(R.drawable.gallerix_logo), contentDescription = null,
-            modifier = Modifier.size(32.dp).clip(RoundedCornerShape(10.dp))
-        )
-        Spacer(Modifier.width(10.dp))
         Text(
             title,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.5).sp,
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.sp,
             maxLines = 1,
             modifier = Modifier.weight(1f)
         )
@@ -133,7 +100,7 @@ fun ScreenHeader(
     }
 }
 
-/** Small round button with a thin border. badge > 0 shows a red counter on its corner. */
+/** Round raised button. badge > 0 shows a red counter on its corner. */
 @Composable
 fun RoundIconButton(
     icon: ImageVector,
@@ -147,10 +114,8 @@ fun RoundIconButton(
         Box(
             Modifier
                 .size(38.dp)
-                .shadow(2.dp, CircleShape)
+                .neuRaised(999.dp, NeuDepth.Button)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.gallerix.border, CircleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
@@ -160,7 +125,7 @@ fun RoundIconButton(
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 3.dp, y = (-3).dp)
+                    .offset(x = 4.dp, y = (-4).dp)
                     .defaultMinSize(minWidth = 17.dp, minHeight = 17.dp)
                     .background(Danger, CircleShape)
                     .padding(horizontal = 4.dp),
@@ -172,10 +137,22 @@ fun RoundIconButton(
     }
 }
 
+/** A small round radio dot: sunken when empty, a bright dot when chosen. */
+@Composable
+fun NeuRadio(selected: Boolean, modifier: Modifier = Modifier, size: Dp = 20.dp) {
+    val x = MaterialTheme.gallerix
+    Box(modifier.size(size).neuInset(999.dp), contentAlignment = Alignment.Center) {
+        if (selected) {
+            Box(Modifier.size(size * 0.4f).background(x.accent, CircleShape))
+        }
+    }
+}
+
 /**
- * "Today ......... 8 items (o)" above a group of photos.
+ * "Today ................ (o)" above a group of photos.
  * first = true for the section right under the header, which sits closer to it.
  * onSelect adds a round button that selects the whole section; selected shows it ticked.
+ * (count is kept so older callers still compile; the new design does not show it.)
  */
 @Composable
 fun DateLabel(
@@ -186,6 +163,7 @@ fun DateLabel(
     selected: Boolean = false,
     onSelect: (() -> Unit)? = null
 ) {
+    val x = MaterialTheme.gallerix
     Row(
         modifier.fillMaxWidth().padding(
             start = 2.dp, end = 2.dp,
@@ -195,48 +173,46 @@ fun DateLabel(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            label, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            label, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
-        Text(
-            itemsLabel(count), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         if (onSelect != null) {
-            Icon(
-                if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                contentDescription = if (selected) "Unselect all in $label" else "Select all in $label",
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.gallerix.textTertiary,
-                modifier = Modifier
-                    .padding(start = 6.dp)
+            Box(
+                Modifier
                     .size(22.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onSelect)
-            )
+                    .clickable(onClick = onSelect),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Box(
+                        Modifier.size(18.dp).neuRaised(999.dp, NeuDepth.Button).padding(2.dp)
+                            .background(x.accent, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Check, "Unselect all in $label", tint = x.onAccent, modifier = Modifier.size(11.dp))
+                    }
+                } else {
+                    Box(Modifier.size(18.dp).neuInset(999.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(6.dp).background(x.textTertiary, CircleShape))
+                    }
+                }
+            }
         }
     }
 }
 
-// ---------------------------------------------------------------- floating tab bar
+// ---------------------------------------------------------------- the dock (tab bar)
 
-class TabSpec(val label: String, val icon: ImageVector, val accent: Color)
+/** accent is kept so older callers compile; the monochrome design does not use it. */
+class TabSpec(val label: String, val icon: ImageVector, val accent: Color = Color.Unspecified)
 
-// Sizes of the floating-circle tab bar
-private val TabBarTop = 36.dp        // empty room above the bar where the circle floats
-private val TabBarHeight = 64.dp
-private val TabBarInset = 22.dp      // keeps the cut-out away from the rounded ends of the bar
-private val CircleRadius = 25.dp
-private val NotchGap = 5.dp          // see-through ring between the circle and the bar
-private val NotchFillet = 9.dp       // rounding of the bar where it meets the cut-out
-private val IconRestY = 24.dp        // where an icon sits in the bar, measured from the bar's top edge
+private val DockHeight = 68.dp
 
 /**
- * The floating glass tab bar. The bar stays detached from the screen edges and every tab keeps its
- * label. Only the active tab's icon rises out of the bar into a circle, sitting in a round cut-out.
- *
- * When you pick another tab the circle sinks into the bar, glides across, and pops up again with a
- * little bounce, while the cut-out in the bar follows it. Made for up to 5 tabs.
+ * The raised dock at the bottom. The active tab sits in a sunken pill that glides to the tab you pick.
+ * Made for up to 5 tabs.
  */
 @Composable
 fun FloatingTabBar(
@@ -245,162 +221,62 @@ fun FloatingTabBar(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    CircleTabs(tabs, selectedIndex, onSelect, modifier)
-}
-
-@Composable
-private fun CircleTabs(
-    tabs: List<TabSpec>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier
-) {
     val x = MaterialTheme.gallerix
     val haptic = LocalHapticFeedback.current
     val count = tabs.size
     val selected = selectedIndex.coerceIn(0, count - 1)
-
-    val pos = remember { Animatable(selected.toFloat()) }   // where the circle is, in tab slots
-    val lift = remember { Animatable(1f) }                  // 0 = sunk into the bar, 1 = floating out
-    var lifted by remember { mutableIntStateOf(selected) }  // whose icon is in the circle
-
-    // The move: sink, glide across, pop up with a bounce
+    val pos = remember { Animatable(selected.toFloat()) }
     LaunchedEffect(selected) {
-        if (lifted == selected && pos.value == selected.toFloat()) return@LaunchedEffect
-        lift.animateTo(0f, tween(130, easing = FastOutSlowInEasing))
-        lifted = selected
-        pos.animateTo(selected.toFloat(), tween(320, easing = FastOutSlowInEasing))
-        lift.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 380f))
+        pos.animateTo(selected.toFloat(), spring(dampingRatio = 0.78f, stiffness = 380f))
     }
-    val accent by animateColorAsState(tabs[selected].accent, tween(450), label = "circleColor")
 
-    Box(modifier.fillMaxWidth().height(TabBarTop + TabBarHeight)) {
-
-        // The bar with its cut-out, and the circle
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val top = TabBarTop.toPx()
-            val barH = TabBarHeight.toPx()
-            val inset = TabBarInset.toPx()
-            val slotW = (w - 2 * inset) / count
-            val cx = inset + slotW * (pos.value + 0.5f)
-            val l = lift.value.coerceAtLeast(0f)
-
-            val path = barPath(
-                w, top, barH, cx,
-                notch = (CircleRadius + NotchGap).toPx() * l,
-                fillet = NotchFillet.toPx() * minOf(1f, l)
+    Box(modifier.fillMaxWidth().height(DockHeight)) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .neuRaised(34.dp, NeuDepth.Dock)
+                .padding(horizontal = 8.dp)
+        ) {
+            val slotPx = constraints.maxWidth.toFloat() / count
+            val slotDp = maxWidth / count
+            // the sunken pill under the active tab
+            Box(
+                Modifier
+                    .offset { IntOffset((slotPx * pos.value).roundToInt(), 0) }
+                    .width(slotDp)
+                    .fillMaxHeight()
+                    .padding(horizontal = 2.dp, vertical = 8.dp)
+                    .neuInset(26.dp)
             )
-
-            // Soft shadow, drawn only outside the bar so it does not darken the glass
-            clipPath(path, clipOp = ClipOp.Difference) {
-                translate(top = 6.dp.toPx()) {
-                    for (i in 1..6) {
-                        drawPath(path, x.shadow.copy(alpha = 0.05f), style = Stroke(width = i * 4.dp.toPx()))
+            Row(Modifier.fillMaxSize()) {
+                tabs.forEachIndexed { index, tab ->
+                    val active = index == selected
+                    val tint by animateColorAsState(if (active) x.accent else x.textTertiary, label = "tabTint")
+                    val source = remember { MutableInteractionSource() }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(interactionSource = source, indication = null) {
+                                if (!active) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelect(index)
+                                }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(tab.icon, tab.label, tint = tint, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            tab.label, color = tint, fontSize = 10.sp, lineHeight = 12.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1
+                        )
                     }
                 }
             }
-            // Glass body in the original flat color, and the thin edge (it follows the cut-out too)
-            drawPath(path, x.glass)
-            drawPath(path, x.border, style = Stroke(1.dp.toPx()))
-
-            // The circle. Sunk in the bar it is a small disc behind the icon; floating it is the full circle.
-            val radius = 15.dp.toPx() + (CircleRadius.toPx() - 15.dp.toPx()) * l
-            val center = Offset(cx, top + IconRestY.toPx() * (1f - l))
-            val glow = minOf(1f, l)
-            for (i in 1..4) {
-                drawCircle(accent.copy(alpha = 0.08f * glow), radius + i * 3.dp.toPx(), center)
-            }
-            drawCircle(
-                Brush.linearGradient(
-                    listOf(accent, lerp(accent, Color.White, 0.30f)),
-                    start = Offset(center.x - radius, center.y - radius),
-                    end = Offset(center.x + radius, center.y + radius)
-                ),
-                radius, center
-            )
-            drawCircle(
-                Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
-                    startY = center.y - radius, endY = center.y
-                ),
-                radius, center
-            )
-        }
-
-        // Icons and labels. Every tab keeps its label; the lifted tab's icon rides up into the circle.
-        Row(
-            Modifier
-                .fillMaxSize()
-                .padding(start = TabBarInset, end = TabBarInset, top = TabBarTop)
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val l = if (index == lifted) lift.value.coerceAtLeast(0f) else 0f
-                val amount = minOf(1f, l)
-                val source = remember { MutableInteractionSource() }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(interactionSource = source, indication = null) {
-                            if (index != selected) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelect(index)
-                            }
-                        }
-                ) {
-                    Icon(
-                        tab.icon, tab.label,
-                        tint = lerp(x.textTertiary, Color.White, amount),
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .offset { IntOffset(0, (IconRestY * (1f - l) - 11.dp).roundToPx()) }
-                            .size(22.dp)
-                            .graphicsLayer {
-                                scaleX = 1f + 0.1f * amount
-                                scaleY = 1f + 0.1f * amount
-                            }
-                    )
-                    Text(
-                        tab.label,
-                        color = lerp(x.textTertiary, tab.accent, amount),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 9.dp)
-                    )
-                }
-            }
         }
     }
-}
-
-/**
- * The bar as a shape: a capsule with a round cut-out of radius [notch] centered on its top edge at [cx],
- * and rounded shoulders ([fillet]) where the cut-out meets the top edge.
- * Near the rounded ends of the bar the shoulder shrinks so no thin spike is left behind.
- */
-private fun barPath(w: Float, top: Float, h: Float, cx: Float, notch: Float, fillet: Float): Path {
-    val bar = Path().apply { addRoundRect(RoundRect(0f, top, w, top + h, CornerRadius(h / 2f))) }
-    if (notch <= 0.5f) return bar
-
-    var hole = Path().apply { addOval(Rect(Offset(cx, top), notch)) }
-    val capR = h / 2f
-    for (side in intArrayOf(-1, 1)) {
-        val room = if (side < 0) cx - capR else w - capR - cx   // flat top edge left on this side
-        val fMax = if (room > notch) maxOf(0f, (room * room - notch * notch) / (2f * notch)) else 0f
-        val f = minOf(fillet, notch * 0.5f, fMax)
-        if (f > 0.5f) {
-            val dx = sqrt(notch * notch + 2f * notch * f)
-            val x0 = if (side < 0) cx - dx else cx
-            val x1 = if (side < 0) cx else cx + dx
-            val corner = Path().apply { addRect(Rect(x0, top, x1, top + f)) }
-            val disc = Path().apply { addOval(Rect(Offset(cx + side * dx, top + f), f)) }
-            val shoulder = Path.combine(PathOperation.Difference, corner, disc)
-            hole = Path.combine(PathOperation.Union, hole, shoulder)
-        }
-    }
-    return Path.combine(PathOperation.Difference, bar, hole)
 }
 
 // ---------------------------------------------------------------- cards and settings pieces
@@ -408,42 +284,41 @@ private fun barPath(w: Float, top: Float, h: Float, cx: Float, notch: Float, fil
 @Composable
 fun SoftCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
-    padding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
+    padding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val x = MaterialTheme.gallerix
+    val density = LocalDensity.current
+    val radius = remember(shape, density) {
+        val px = (shape as? CornerBasedShape)?.topStart?.toPx(Size(1000f, 1000f), density) ?: (24f * density.density)
+        (px / density.density).dp
+    }
     Column(
-        modifier
-            .fillMaxWidth()
-            .shadow(6.dp, shape, ambientColor = x.shadow, spotColor = x.shadow)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, x.border, shape)
-            .padding(padding),
+        modifier.fillMaxWidth().neuRaised(radius, NeuDepth.Card).padding(padding),
         content = content
     )
 }
 
-/** A settings card with a small uppercase title. */
+/** A small uppercase title, then the settings on a raised card (card = false: no card, the content stands alone). */
 @Composable
-fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    SoftCard {
+fun SettingsGroup(title: String, card: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    Column {
         Text(
             title.uppercase(),
             fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
             color = MaterialTheme.gallerix.textTertiary,
-            modifier = Modifier.padding(bottom = 12.dp)
+            modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
         )
-        content()
+        if (card) SoftCard(content = content) else Column(content = content)
     }
 }
 
 @Composable
 fun SettingLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = modifier)
+    Text(text, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, modifier = modifier)
 }
 
 @Composable
@@ -461,8 +336,33 @@ fun SettingHint(text: String, modifier: Modifier = Modifier) {
 fun SettingDivider() {
     HorizontalDivider(
         color = MaterialTheme.gallerix.border,
-        modifier = Modifier.padding(vertical = 8.dp)
+        modifier = Modifier.padding(vertical = 10.dp)
     )
+}
+
+/** The switch: a sunken track with a round raised knob. */
+@SuppressLint("UseOfNonLambdaOffsetOverload")
+@Composable
+fun NeuSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val x = MaterialTheme.gallerix
+    val pos by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "switch")
+    val knob by animateColorAsState(if (checked) x.accent else x.textTertiary, label = "switchKnob")
+    Box(
+        modifier
+            .size(width = 54.dp, height = 30.dp)
+            .neuInset(15.dp)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = 3.dp + 24.dp * pos)
+                .size(24.dp)
+                .neuRaised(999.dp, NeuDepth.Button)
+                .padding(3.dp)
+                .background(knob, CircleShape)
+        )
+    }
 }
 
 @Composable
@@ -480,22 +380,11 @@ fun SettingToggleRow(
             SettingLabel(title)
             if (subtitle != null) SettingHint(subtitle, Modifier.padding(top = 2.dp))
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = PillViolet,
-                checkedThumbColor = Color.White,
-                checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                uncheckedThumbColor = Color.White,
-                uncheckedBorderColor = Color.Transparent
-            )
-        )
+        NeuSwitch(checked, onChange)
     }
 }
 
-/** System / Light / Dark style switcher. options = value to label. */
+/** System / Light / Dark style switcher: a sunken track, the chosen option is a raised capsule. options = value to label. */
 @Composable
 fun SegmentedControl(
     options: List<Pair<String, String>>,
@@ -503,38 +392,39 @@ fun SegmentedControl(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val x = MaterialTheme.gallerix
     Row(
         modifier
             .fillMaxWidth()
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .neuInset(999.dp)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEach { (value, label) ->
             val active = value == selected
+            val source = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .weight(1f)
+                    .then(if (active) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier)
                     .clip(CircleShape)
-                    .background(if (active) MaterialTheme.colorScheme.surface else Color.Transparent)
-                    .clickable { onSelect(value) }
-                    .padding(vertical = 8.dp),
+                    .clickable(interactionSource = source, indication = null) { onSelect(value) }
+                    .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (active) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (active) x.accent else x.textTertiary
                 )
             }
         }
     }
 }
 
-/** One row of small choice pills. Keep it to about three or four short options. */
+/** A short row of choices in a sunken capsule (2 to 5 short options). The chosen one is raised. */
 @Composable
 fun ChoiceRow(
     options: List<Pair<String, String>>,
@@ -542,32 +432,39 @@ fun ChoiceRow(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val x = MaterialTheme.gallerix
+    Row(
+        modifier
+            .padding(top = 8.dp)
+            .neuInset(999.dp)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
         options.forEach { (value, label) ->
             val active = value == selected
+            val source = remember { MutableInteractionSource() }
             Box(
                 Modifier
+                    .defaultMinSize(minWidth = 34.dp)
+                    .then(if (active) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier)
                     .clip(CircleShape)
-                    .background(if (active) MaterialTheme.gallerix.ocean else MaterialTheme.colorScheme.surfaceVariant)
-                    .border(
-                        1.dp,
-                        if (active) Color.Transparent else MaterialTheme.gallerix.border,
-                        CircleShape
-                    )
-                    .clickable { onSelect(value) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clickable(interactionSource = source, indication = null) { onSelect(value) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     label,
                     fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (active) x.accent else x.textTertiary
                 )
             }
         }
     }
 }
 
+/** The main button ("Save", "Export"): a raised capsule with bold text. */
 @Composable
 fun GradientButton(
     text: String,
@@ -577,15 +474,17 @@ fun GradientButton(
 ) {
     Box(
         modifier
-            .alpha(if (enabled) 1f else 0.5f)
-            .shadow(6.dp, CircleShape, ambientColor = PillCyan.copy(alpha = 0.3f), spotColor = PillCyan.copy(alpha = 0.3f))
+            .alpha(if (enabled) 1f else 0.45f)
+            .neuRaised(999.dp, NeuDepth.Button)
             .clip(CircleShape)
-            .background(BrandGradient)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(
+            text, color = MaterialTheme.gallerix.accent, fontSize = 13.sp, lineHeight = 16.sp,
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -593,18 +492,42 @@ fun GradientButton(
 fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
+            .neuRaised(999.dp, NeuDepth.Button)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.gallerix.border, CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(
+            text, fontSize = 13.sp, lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
+        )
     }
 }
 
-/** Big rounded card with a glowing icon, a title and a line of text. Used by the lock screen. */
+/** A small sunken square with an icon in it: the icon plate on tool cards and cards like the lock screen. */
+@Composable
+fun NeuIconWell(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 52.dp, tint: Color = MaterialTheme.gallerix.accent) {
+    Box(modifier.size(size).neuInset(size * 0.32f), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.46f))
+    }
+}
+
+/** A small label chip ("Images", "GIF"): sunken, with an optional icon. */
+@Composable
+fun NeuChip(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null) {
+    val x = MaterialTheme.gallerix
+    Row(
+        modifier.neuInset(999.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (icon != null) Icon(icon, null, tint = x.textTertiary, modifier = Modifier.size(12.dp))
+        Text(text, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Big raised card with an icon plate, a title and a line of text. Used by the lock screen. */
 @Composable
 fun EmblemCard(
     icon: ImageVector,
@@ -616,26 +539,18 @@ fun EmblemCard(
 ) {
     SoftCard(
         modifier,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(30.dp),
         padding = PaddingValues(horizontal = 20.dp, vertical = 28.dp)
     ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                Modifier
-                    .size(68.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.18f), PillViolet.copy(alpha = 0.22f))))
-                    .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(22.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, null, tint = accent, modifier = Modifier.size(30.dp))
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            NeuIconWell(icon, size = 72.dp)
+            Spacer(Modifier.height(16.dp))
+            Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             if (subtitle != null) {
                 Text(
                     subtitle,
                     fontSize = 12.sp,
+                    lineHeight = 17.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 4.dp)
@@ -646,86 +561,91 @@ fun EmblemCard(
     }
 }
 
-/** The four small pills from the app icon. */
+// ---------------------------------------------------------------- the hidden Vault bar
+
 /**
- * The four color bars at the bottom of a screen.
- * With [onSecret] set, holding them lights the bars up one after another; if you keep holding until
- * the last one glows, [onSecret] is called. Let go early and everything fades back.
+ * The way into the Vault. It looks like a plain bevelled bar at the bottom of Settings, nothing more.
+ * Really it is a slider: put a finger on it and slide from left to right, and the Vault opens.
+ * Let go early and the knob springs back. With [onSecret] = null it is only decoration.
+ * (The name BrandFooter is kept so Settings does not need a new import.)
  */
 @Composable
 fun BrandFooter(modifier: Modifier = Modifier, onSecret: (() -> Unit)? = null) {
-    val colors = listOf(PillViolet, PillOrchid, PillCyan, PillOcean)
-    val lit = remember { List(colors.size) { Animatable(0f) } }
-    val scope = rememberCoroutineScope()
+    val x = MaterialTheme.gallerix
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val latestSecret by rememberUpdatedState(onSecret)
+    val progress = remember { Animatable(0f) }          // 0 = left end, 1 = right end
+    val knobWidth = 54.dp
+    val barWidth = 176.dp
 
-    val holdModifier = if (onSecret == null) Modifier else Modifier.pointerInput(Unit) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
-            var done = false
-            val sequence = scope.launch {
-                delay(350.milliseconds)
-                for (i in colors.indices) {
-                    launch { lit[i].animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 400f)) }
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    delay(380.milliseconds)
-                }
-                delay(250.milliseconds)
-                done = true
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                latestSecret?.invoke()
-                // reset quietly once the new screen is covering this one
-                delay(700.milliseconds)
-                lit.forEach { it.snapTo(0f) }
-            }
-            waitForUpOrCancellation()
-            if (!done) {
-                sequence.cancel()
-                scope.launch { lit.forEach { launch { it.animateTo(0f, tween(250)) } } }
-            }
-        }
-    }
-
-    // The full-width box only centers the bars. The hold is detected on the bars themselves (the inner Row),
-    // so pressing the empty space on either side does nothing.
     Box(
-        modifier.fillMaxWidth().height(18.dp),
+        modifier.fillMaxWidth().height(44.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
+        Box(
             Modifier
-                .height(18.dp)
-                .then(holdModifier),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .width(barWidth)
+                .height(44.dp)
+                .then(
+                    if (onSecret == null) Modifier else Modifier.pointerInput(Unit) {
+                        var done = false
+                        detectHorizontalDragGestures(
+                            onDragStart = { done = false },
+                            onHorizontalDrag = { change, delta ->
+                                change.consume()
+                                val travel = (size.width - knobWidth.toPx()).coerceAtLeast(1f)
+                                val next = (progress.value + delta / travel).coerceIn(0f, 1f)
+                                scope.launch { progress.snapTo(next) }
+                                if (!done && next >= 0.97f) {
+                                    done = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    latestSecret?.invoke()
+                                    // spring back quietly once the Vault is covering this screen
+                                    scope.launch {
+                                        delay(700.milliseconds)
+                                        progress.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 300f))
+                                    }
+                                }
+                            },
+                            onDragEnd = { if (!done) scope.launch { progress.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 420f)) } },
+                            onDragCancel = { if (!done) scope.launch { progress.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 420f)) } }
+                        )
+                    }
+                ),
+            contentAlignment = Alignment.CenterStart
         ) {
-            colors.forEachIndexed { i, base ->
-                val a = lit[i].value
-                val glow = minOf(1f, a)
-                Box(
-                    Modifier
-                        .drawBehind {
-                            for (k in 1..3) {
-                                val g = k * 2.5.dp.toPx()
-                                drawRoundRect(
-                                    base.copy(alpha = 0.10f * glow),
-                                    Offset(-g, -g), Size(size.width + 2 * g, size.height + 2 * g),
-                                    CornerRadius(size.height / 2f + g)
-                                )
-                            }
-                        }
-                        .width(20.dp + 6.dp * a)
-                        .height(6.dp + 4.dp * a)
-                        .background(lerp(base, Color.White, 0.30f * glow), CircleShape)
-                )
-            }
+            // the bar: a plain raised, bevelled strip
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .neuRaised(999.dp, NeuDepth.Button)
+            )
+            // the knob: the same material, only a little brighter once it moves
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset { IntOffset(((barWidth - knobWidth).toPx() * progress.value).roundToInt(), 0) }
+                    .width(knobWidth)
+                    .height(14.dp)
+                    .neuRaised(999.dp, NeuDepth.Button)
+                    .padding(2.dp)
+                    .background(
+                        lerp(Color.Transparent, x.accent.copy(alpha = 0.22f), progress.value),
+                        CircleShape
+                    )
+            )
         }
     }
 }
 
+// ---------------------------------------------------------------- slider
+
 /**
- * A smooth 0 to 1 slider. The handle is drawn from `value`, so it always moves with it.
+ * A smooth 0 to 1 slider: a sunken groove, a bright filled part and a round raised knob.
+ * The handle is drawn from `value`, so it always moves with it.
  * onValueChangeFinished is called when the finger lifts (or after a tap), a good moment to save.
  */
 @Composable
@@ -736,45 +656,64 @@ fun SoftSlider(
     enabled: Boolean = true,
     onValueChangeFinished: () -> Unit = {}
 ) {
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    val active = MaterialTheme.gallerix.ocean
+    val x = MaterialTheme.gallerix
     val latestChange by rememberUpdatedState(onValueChange)
     val latestFinished by rememberUpdatedState(onValueChangeFinished)
-    Canvas(
+    val v = value.coerceIn(0f, 1f)
+    val pad = 14.dp
+    val knob = 26.dp
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .height(40.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                val pad = 14.dp.toPx()
-                detectTapGestures { p ->
-                    latestChange(((p.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
+                val p = 14.dp.toPx()
+                detectTapGestures { pos ->
+                    latestChange(((pos.x - p) / (size.width - 2 * p)).coerceIn(0f, 1f))
                     latestFinished()
                 }
             }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
-                val pad = 14.dp.toPx()
+                val p = 14.dp.toPx()
                 detectHorizontalDragGestures(
-                    onDragStart = { p ->
-                        latestChange(((p.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
-                    },
+                    onDragStart = { pos -> latestChange(((pos.x - p) / (size.width - 2 * p)).coerceIn(0f, 1f)) },
                     onDragEnd = { latestFinished() },
                     onDragCancel = { latestFinished() },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        latestChange(((change.position.x - pad) / (size.width - 2 * pad)).coerceIn(0f, 1f))
+                        latestChange(((change.position.x - p) / (size.width - 2 * p)).coerceIn(0f, 1f))
                     }
                 )
             }
     ) {
-        val pad = 14.dp.toPx()
-        val usable = size.width - 2 * pad
-        val cy = size.height / 2f
-        val x = pad + usable * value.coerceIn(0f, 1f)
-        drawLine(track, Offset(pad, cy), Offset(pad + usable, cy), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(active, Offset(pad, cy), Offset(x, cy), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Round)
-        drawCircle(active, 11.dp.toPx(), Offset(x, cy))
+        val usable = maxWidth - pad * 2
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .padding(horizontal = pad)
+                .fillMaxWidth()
+                .height(8.dp)
+                .neuInset(999.dp)
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = pad)
+                .width(usable * v)
+                .height(8.dp)
+                .background(x.accent.copy(alpha = 0.85f), CircleShape)
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = pad + usable * v - knob / 2)
+                .size(knob)
+                .neuRaised(999.dp, NeuDepth.Button)
+                .padding(7.dp)
+                .background(x.accent, CircleShape)
+        )
     }
 }

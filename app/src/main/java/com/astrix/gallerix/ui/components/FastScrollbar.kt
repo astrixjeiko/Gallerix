@@ -81,12 +81,21 @@ fun FastScrollbar(
         if (recentlyScrolled || dragging) 1f else 0f, tween(200), label = "fastScrollAlpha"
     )
 
-    // How far down the list we are, 0 to 1
+    // How far down the list we are, 0 to 1. The index of the first visible item never gets all the way to the last
+    // item (the screen is full of items by then), so the sum alone stops a little short of the end. At the very top
+    // and the very end the handle is therefore placed exactly at the top and the bottom.
     val scrollFraction by remember {
         derivedStateOf {
             val info = state.layoutInfo
-            val range = (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
-            (state.firstVisibleItemIndex.toFloat() / range).coerceIn(0f, 1f)
+            when {
+                !state.canScrollBackward -> 0f
+                !state.canScrollForward -> 1f
+                else -> {
+                    val range = (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
+                    // Below 1 until we really are at the end, so it never shows "the end" too early
+                    (state.firstVisibleItemIndex.toFloat() / range).coerceIn(0f, 0.99f)
+                }
+            }
         }
     }
     val canScroll by remember { derivedStateOf { state.canScrollForward || state.canScrollBackward } }
@@ -120,7 +129,14 @@ fun FastScrollbar(
                             dragFraction = (dragFraction + dy / trackPx).coerceIn(0f, 1f)
                             val info = state.layoutInfo
                             val range = (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(0)
-                            scope.launch { state.scrollToItem((dragFraction * range).roundToInt()) }
+                            // Dragged all the way down: go to the very last item (the list stops at its end), so the
+                            // last row is fully on screen. Otherwise it would stop a row or two short.
+                            val target = if (dragFraction >= 0.995f) {
+                                (info.totalItemsCount - 1).coerceAtLeast(0)
+                            } else {
+                                (dragFraction * range).roundToInt()
+                            }
+                            scope.launch { state.scrollToItem(target) }
                         }
                     }
             ) {

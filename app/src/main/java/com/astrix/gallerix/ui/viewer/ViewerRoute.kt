@@ -41,6 +41,8 @@ fun ViewerRoute(
     onBack: () -> Unit,
     loopVideo: Boolean = true,
     muteVideo: Boolean = false,
+    favorites: Set<String> = emptySet(),
+    onToggleFavorite: (GalleryItem) -> Unit = {},
     onEdit: (GalleryItem) -> Unit,
 ) {
     val context = LocalContext.current
@@ -124,6 +126,8 @@ fun ViewerRoute(
         onInfo = { infoItem = it },
         loopVideo = loopVideo,
         muteVideo = muteVideo,
+        favorites = favorites,
+        onToggleFavorite = onToggleFavorite,
     )
 
     renameItem?.let { item ->

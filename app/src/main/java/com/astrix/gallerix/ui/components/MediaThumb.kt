@@ -68,7 +68,7 @@ fun Thumb(
     Box(
         Modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(
                 onClick = { onOpen(item) },
@@ -85,7 +85,7 @@ fun Thumb(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(inset)
-                .clip(RoundedCornerShape(inset / 2))
+                .clip(RoundedCornerShape(12.dp - inset / 3))
         )
         if (selected) {
             Box(
@@ -105,8 +105,8 @@ fun Thumb(
             Text(
                 label, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .align(Alignment.BottomEnd).padding(4.dp)
-                    .background(Color(0xB80D101D), CircleShape)
+                    .align(Alignment.BottomStart).padding(5.dp)
+                    .background(Color(0xC7111317), CircleShape)
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             )
         } else if (item.isVideo) {
@@ -114,8 +114,8 @@ fun Thumb(
                 Icons.Filled.PlayArrow, contentDescription = "Video",
                 tint = Color.White,
                 modifier = Modifier
-                    .align(Alignment.BottomEnd).padding(4.dp)
-                    .background(Color(0xB80D101D), CircleShape)
+                    .align(Alignment.BottomStart).padding(5.dp)
+                    .background(Color(0xC7111317), CircleShape)
                     .padding(2.dp)
                     .size(12.dp)
             )
@@ -130,3 +130,4 @@ fun Thumb(
         }
     }
 }
+
