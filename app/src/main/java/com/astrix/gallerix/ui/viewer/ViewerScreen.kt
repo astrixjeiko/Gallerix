@@ -2,30 +2,17 @@
 
 package com.astrix.gallerix.ui.viewer
 
-import android.view.LayoutInflater
-import androidx.compose.foundation.gestures.detectTapGestures
-import com.astrix.gallerix.R
-
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.text.format.DateUtils
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
-import android.graphics.BitmapFactory
-import android.text.format.DateUtils
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.MaterialTheme
-import com.astrix.gallerix.ui.components.NeuDepth
-import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.components.neuRaised
-import com.astrix.gallerix.ui.theme.gallerix
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -34,7 +21,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.layout.*
@@ -46,8 +32,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -67,10 +58,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
@@ -78,9 +71,20 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.astrix.gallerix.R
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.SoftSlider
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.components.formatDuration
+import com.astrix.gallerix.ui.theme.gallerix
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Hold-to-fast-forward: playback speed while a side of the screen is held. */
 private const val HOLD_SPEED = 2f
@@ -161,10 +165,27 @@ fun ViewerScreen(
     val progress = (dragY / (screenHeightPx * 0.5f)).coerceIn(0f, 1f)
 
     // The picture always fills the screen (no frame, no rounded corners). A tap only slides the bars away or back.
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    // When the bars slide away, the phone's own status bar and navigation bar go too. They come back with the bars,
+    // and always when you leave the viewer.
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(barsVisible) {
+        val controller = hostView.context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, hostView) }
+        if (barsVisible) {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            hostView.context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, hostView) }
+                ?.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
     val screenColor = MaterialTheme.colorScheme.background
-    // A video's own controls rise above the dock while the dock is showing
-    val videoBottom by animateDpAsState(if (barsVisible) navBottom + 100.dp else navBottom, label = "videoBottom")
 
     // "4032x3024" for photos (read from the file's header, which is quick)
     val dimensions by produceState<String?>(null, current.uri, current.isVideo) {
@@ -226,30 +247,48 @@ fun ViewerScreen(
                     }
                 }
             }
-            // Hold the left or right side of a video to play it at 2x. Let go to go back to normal.
+            // Videos: a tap slides the bars away or back, and holding the left or right side plays at 2x until you let
+            // go. Both are read here, without taking the touch away from anyone, so the pager still swipes and the
+            // controls still get their own taps.
             .pointerInput(current.isVideo, player) {
                 if (!current.isVideo) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
                     val edge = size.width * HOLD_EDGE_FRACTION
                     val onSide = down.position.x < edge || down.position.x > size.width - edge
-                    if (!onSide) return@awaitEachGesture
-                    val p = player ?: return@awaitEachGesture
-                    // Returns null when the finger moved (a swipe) or lifted early (a tap)
-                    awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-
-                    fastForward = true
-                    p.setPlaybackSpeed(HOLD_SPEED)
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    try {
-                        // Keep the finger's events away from the pager until it lifts
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            event.changes.forEach { it.consume() }
-                        } while (event.changes.any { it.pressed })
-                    } finally {
-                        fastForward = false
-                        p.setPlaybackSpeed(1f)
+                    // Watch the finger until it lifts (a tap), moves (a swipe) or stays down long enough (a hold)
+                    val outcome = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        var result: String? = null
+                        while (result == null) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            result = when {
+                                change == null || change.isConsumed -> "cancel"
+                                !change.pressed -> "up"
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop -> "moved"
+                                else -> null
+                            }
+                        }
+                        result
+                    }
+                    when (outcome) {
+                        "up" -> barsVisible = !barsVisible
+                        null if onSide -> {
+                            val p = player ?: return@awaitEachGesture
+                            fastForward = true
+                            p.setPlaybackSpeed(HOLD_SPEED)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            try {
+                                // Keep the finger's events away from the pager until it lifts
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    event.changes.forEach { it.consume() }
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                fastForward = false
+                                p.setPlaybackSpeed(1f)
+                            }
+                        }
                     }
                 }
             }
@@ -268,13 +307,7 @@ fun ViewerScreen(
         ) { page ->
             val item = items[page]
             if (item.isVideo) {
-                VideoPage(
-                    player = player,
-                    isCurrent = page == settled,
-                    bottomPadding = videoBottom,
-                    controlsVisible = barsVisible,
-                    onTap = { barsVisible = !barsVisible }
-                )
+                VideoPage(player = player, isCurrent = page == settled)
             } else {
                 ZoomableImage(
                     item = item,
@@ -359,16 +392,23 @@ fun ViewerScreen(
             exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(260)),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            Box(
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(screenColor.copy(alpha = 0f), screenColor.copy(alpha = 0.92f))))
+                    .navigationBarsPadding()
             ) {
+                Spacer(Modifier.height(24.dp))
+                // (player is a delegated value, so it is read once into a plain one for the null check)
+                val videoPlayer = player
+                if (current.isVideo && videoPlayer != null) {
+                    VideoControls(videoPlayer)
+                    Spacer(Modifier.height(12.dp))
+                }
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 14.dp)
+                        .padding(start = 20.dp, end = 20.dp, bottom = 14.dp)
                         .height(68.dp)
                         .neuRaised(34.dp, NeuDepth.Dock)
                         .padding(horizontal = 8.dp),
@@ -404,37 +444,114 @@ private fun ViewerAction(icon: ImageVector, label: String, bright: Boolean = fal
     }
 }
 
+/** Only the picture: the player's controls are drawn by [VideoControls]. It sits in the middle of the screen. */
 @SuppressLint("InflateParams")
 @Composable
-private fun VideoPage(
-    player: ExoPlayer?,
-    isCurrent: Boolean,
-    bottomPadding: Dp,
-    controlsVisible: Boolean,
-    onTap: () -> Unit
-) {
+private fun VideoPage(player: ExoPlayer?, isCurrent: Boolean) {
     AndroidView(
-        // Made from a layout file so that it uses a TextureView. The default SurfaceView can stay blank under
-        // the sliding bars and the drag-down gesture; a TextureView is drawn like any other part of the screen.
+        // Made from a layout file so that it uses a TextureView (see res/layout/gx_player_view.xml)
         factory = { ctx ->
             (LayoutInflater.from(ctx).inflate(R.layout.gx_player_view, null, false) as PlayerView).apply {
-                useController = controlsVisible
-                controllerShowTimeoutMs = 0   // the controls stay until the bars are slid away with a tap
+                useController = false
             }
         },
         // Only the page you are looking at gets the player; the others are detached
-        update = { view ->
-            view.player = if (isCurrent) player else null
-            view.useController = controlsVisible
-        },
+        update = { view -> view.player = if (isCurrent) player else null },
         onRelease = { view -> view.player = null },
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = bottomPadding)
-            // A tap on the picture slides the bars away or back. The controls' own buttons keep working:
-            // they use the tap first, and this only sees taps that nobody used.
-            .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
+        modifier = Modifier.fillMaxSize()
     )
+}
+
+/** The app's own video controls: a raised pill with play / pause, the time, a seek bar and the length. */
+@Composable
+private fun VideoControls(player: ExoPlayer) {
+    val x = MaterialTheme.gallerix
+    var playing by remember { mutableStateOf(player.isPlaying) }
+    var position by remember { mutableLongStateOf(player.currentPosition) }
+    var duration by remember { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onPlaybackStateChanged(playbackState: Int) { duration = player.duration.coerceAtLeast(0L) }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    // Keep the clock moving
+    LaunchedEffect(player) {
+        while (true) {
+            if (!scrubbing) position = player.currentPosition
+            duration = player.duration.coerceAtLeast(0L)
+            playing = player.isPlaying
+            delay(150.milliseconds)
+        }
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .neuRaised(30.dp, NeuDepth.Card)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .neuRaised(999.dp, NeuDepth.Button)
+                .clip(CircleShape)
+                .clickable {
+                    if (playing) player.pause()
+                    else {
+                        if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                        player.play()
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (playing) "Pause" else "Play",
+                tint = x.accent, modifier = Modifier.size(24.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            formatDuration(if (scrubbing) (scrubFraction * duration).toLong() else position),
+            fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SoftSlider(
+            value = if (scrubbing) scrubFraction
+            else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+            onValueChange = {
+                scrubbing = true
+                scrubFraction = it
+                if (duration > 0) player.seekTo((it * duration).toLong())
+            },
+            onValueChangeFinished = { scrubbing = false },
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            formatDuration(duration),
+            fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.width(6.dp))
+    }
+}
+
+/** The Activity behind a Compose view's context (the context can be wrapped). */
+private fun android.content.Context.findActivity(): android.app.Activity? {
+    var c: android.content.Context? = this
+    while (c is android.content.ContextWrapper) {
+        if (c is android.app.Activity) return c
+        c = c.baseContext
+    }
+    return null
 }
 
 private fun shareItem(context: android.content.Context, item: GalleryItem) {

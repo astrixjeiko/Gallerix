@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The video player view. It is made from a layout file so it can use a TextureView, which (unlike the
-     default SurfaceView) stays visible and in place under the sliding bars and while the picture is dragged. -->
+<!-- The video picture only. The controls (play, pause, seek) are drawn by the app itself, in the app's own style.
+     It uses a TextureView so it stays visible and in place under the sliding bars and the drag-down gesture. -->
 <com.astrix.gallerix.ui.viewer.PassThroughPlayerView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     app:surface_type="texture_view"
-    app:use_controller="true" />
+    app:use_controller="false"
+    app:show_buffering="never"
+    app:shutter_background_color="#00000000" />

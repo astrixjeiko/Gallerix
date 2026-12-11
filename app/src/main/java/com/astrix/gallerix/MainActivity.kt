@@ -399,7 +399,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             columns = settings.gridColumns,
                             settings = settings,
                             onSetPinned = { paths, pin -> settingsVm.setPinned(paths, pin) },
-                            onColumnsChange = { settingsVm.setGrid(it) }
+                            onColumnsChange = { settingsVm.setGrid(it) },
+                            onHideBar = { barHidden = it }
                         )
                     }
                     composable("viewer") {

@@ -1,5 +1,7 @@
 package com.astrix.gallerix.ui.albums
 
+import com.astrix.gallerix.ui.components.hideBarOnScroll
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -83,6 +85,7 @@ fun AlbumsScreen(
     onOpenTrash: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
+    onHideBar: (Boolean) -> Unit = {},      // true while scrolling down: the tab bar slides away, like in Recent
     grouped: Boolean = true,
     onOpenAlbum: (Album) -> Unit
 ) {
@@ -150,7 +153,7 @@ fun AlbumsScreen(
                 ),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
             ) {
                 item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
                     FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)

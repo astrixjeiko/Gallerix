@@ -29,7 +29,8 @@ fun AlbumDetailRoute(
     onSetPinned: (Collection<String>, Boolean) -> Unit = { _, _ -> },
     onOpenTrash: () -> Unit = {},
     columns: Int = 4,
-    onColumnsChange: (Int) -> Unit = {}
+    onColumnsChange: (Int) -> Unit = {},
+    onHideBar: (Boolean) -> Unit = {}
 ) {
     val all by vm.items.collectAsStateWithLifecycle()
     val tree by vm.tree.collectAsStateWithLifecycle()
@@ -55,7 +56,8 @@ fun AlbumDetailRoute(
             settings = settings,
             onOpenTrash = onOpenTrash,
             columns = columns,
-            onColumnsChange = onColumnsChange
+            onColumnsChange = onColumnsChange,
+            onHideBar = onHideBar
         )
         // Selecting photos and videos (same bars as the Recent tab)
         SelectionOverlay(

@@ -12,8 +12,11 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +35,7 @@ import com.astrix.gallerix.ui.components.MediaFilterButton
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
 
 @Composable
@@ -44,7 +48,8 @@ fun AlbumDetailScreen(
     settings: AppSettings = AppSettings(),
     onOpenTrash: () -> Unit = {},
     columns: Int = 4,
-    onColumnsChange: (Int) -> Unit = {}
+    onColumnsChange: (Int) -> Unit = {},
+    onHideBar: (Boolean) -> Unit = {}
 ) {
     val all by vm.items.collectAsStateWithLifecycle()
     val tree by vm.tree.collectAsStateWithLifecycle()                // the folder itself: always found
@@ -64,6 +69,20 @@ fun AlbumDetailScreen(
     val albumSelection by vm.albumSelection.collectAsStateWithLifecycle()
     val albumSelecting = albumSelection.isNotEmpty()
     val gridState = rememberLazyGridState()
+
+    // When the last thing in this album is moved or deleted the album is gone, so leave instead of showing an
+    // empty page. Nothing happens for an album that was opened empty, or while a filter hides everything.
+    var seenContent by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    LaunchedEffect(album == null, list.isEmpty(), subAlbums.isEmpty(), filter) {
+        val gone = album == null && tree.byId.isNotEmpty()
+        val emptied = album != null && seenContent && list.isEmpty() && subAlbums.isEmpty() && filter == MediaFilter.ALL
+        if (list.isNotEmpty() || subAlbums.isNotEmpty()) seenContent = true
+        if ((gone || emptied) && !leaving) {
+            leaving = true
+            onBack()
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -125,6 +144,7 @@ fun AlbumDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .pinchToChangeColumns(columns, onChange = onColumnsChange)
+                    .hideBarOnScroll(onHideBar)
             ) {
                 if (subAlbums.isNotEmpty()) {
                     // Two album tiles per row. Same margins as the Albums tab: 16 dp at the screen edge and 16 dp
