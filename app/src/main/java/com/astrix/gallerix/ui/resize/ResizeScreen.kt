@@ -77,14 +77,14 @@ import com.astrix.gallerix.ui.video.VideoInfo
 import com.astrix.gallerix.ui.video.exportResized
 import com.astrix.gallerix.ui.video.readFrameRate
 import com.astrix.gallerix.ui.video.readInfo
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 /**
  * Tools > Upscale and Resize. Changes the resolution (the number of pixels) of a photo, a video or a GIF.
@@ -239,13 +239,16 @@ private fun PhotoResizePane(
 
             SettingLabel("Fit the longer side to")
             Box(Modifier.horizontalScroll(rememberScrollState())) {
+                val sides = listOf(1280, 1920, 2560, 3840)
+                fun factorFor(side: Int) =
+                    ResizeMath.factorOf(photo.width, ResizeMath.fitLongSide(photo.width, photo.height, side))
+                        .coerceIn(ResizeMath.MIN_FACTOR, ResizeMath.MAX_FACTOR)
                 ChoiceRow(
-                    listOf(1280, 1920, 2560, 3840).map { it.toString() to "$it px" },
-                    selected = "",
-                    onSelect = { side ->
-                        factor = ResizeMath.factorOf(photo.width, ResizeMath.fitLongSide(photo.width, photo.height, side.toInt()))
-                            .coerceIn(ResizeMath.MIN_FACTOR, ResizeMath.MAX_FACTOR)
-                    }
+                    sides.map { it.toString() to "$it px" },
+                    // The raised holder always sits on one of them: the size closest to where the scale is now, like a
+                    // slider that snaps. It is exactly that size when the new size line above matches it.
+                    selected = sides.minByOrNull { abs(factor - factorFor(it)) }.toString(),
+                    onSelect = { side -> factor = factorFor(side.toInt()) }
                 )
             }
 
@@ -362,7 +365,7 @@ private fun VideoResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -
         if (video != null && target != null && bitrate != null) {
             Text(
                 "${video.width} x ${video.height}  \u2022  ${fps.roundToInt()} fps  \u2022  " +
-                    "${formatDuration(video.durationMs)}  \u2022  ${Formatter.formatFileSize(context, item.size)}",
+                        "${formatDuration(video.durationMs)}  \u2022  ${Formatter.formatFileSize(context, item.size)}",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -558,8 +561,8 @@ private fun GifResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -> 
             }
             SettingHint(
                 "The animation, speed and loop stay exactly as they are. A smaller GIF is a smaller file. " +
-                    "Making it bigger smooths it; it cannot add detail the GIF never had. A GIF can show only 256 colours." +
-                    if (gif.shrink > 1) " This GIF is very large, so it is processed at 1/${gif.shrink} of its size." else ""
+                        "Making it bigger smooths it; it cannot add detail the GIF never had. A GIF can show only 256 colours." +
+                        if (gif.shrink > 1) " This GIF is very large, so it is processed at 1/${gif.shrink} of its size." else ""
             )
         }
     }

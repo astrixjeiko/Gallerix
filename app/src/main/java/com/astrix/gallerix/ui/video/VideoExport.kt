@@ -94,16 +94,36 @@ internal suspend fun exportVideo(context: Context, source: Uri, edits: VideoEdit
  * Every clip is fitted into a frame of width x height (black bars where the shapes differ).
  * The originals are never touched. Returns the new Uri, or null if it failed.
  */
-internal suspend fun exportJoined(context: Context, sources: List<Uri>, width: Int, height: Int): Uri? {
+internal suspend fun exportJoined(
+    context: Context,
+    sources: List<Uri>,
+    width: Int,
+    height: Int,
+    // How loud each clip is, in the same order as [sources]: 1 = as it is, 0 = silent, up to 2 = twice as loud
+    volumes: List<Float> = emptyList()
+): Uri? {
     val temp = File(context.cacheDir, "gallerix_join_${System.currentTimeMillis()}.mp4")
     val finished = try {
         runExport(context, temp) { transformer, path ->
             val fit = Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT)
             val sequence = EditedMediaItemSequence.Builder().apply {
-                for (uri in sources) {
+                for ((index, uri) in sources.withIndex()) {
+                    val volume = volumes.getOrElse(index) { 1f }.coerceIn(0f, 2f)
+                    // Every clip gets its own sound processor. A silent clip keeps its sound track (turned all
+                    // the way down) so the joined video's sound stays one unbroken track.
+                    val audio = ArrayList<AudioProcessor>()
+                    if (abs(volume - 1f) > 0.01f) {
+                        val mixer = ChannelMixingAudioProcessor()
+                        for (channels in 1..2) {
+                            val coefficients = FloatArray(channels * channels)
+                            for (i in 0 until channels) coefficients[i * channels + i] = volume
+                            mixer.putChannelMixingMatrix(ChannelMixingMatrix(channels, channels, coefficients))
+                        }
+                        audio.add(mixer)
+                    }
                     addItem(
                         EditedMediaItem.Builder(MediaItem.fromUri(uri))
-                            .setEffects(Effects(emptyList(), listOf<Effect>(fit)))
+                            .setEffects(Effects(audio, listOf<Effect>(fit)))
                             .build()
                     )
                 }

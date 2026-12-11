@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,21 +34,27 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ChoiceRow
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorPanel
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.PanelTitle
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.ValueTag
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.editor.BitmapOps
 import com.astrix.gallerix.ui.editor.ImageFormat
+import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -317,13 +325,22 @@ fun CollageScreen(
                             }
                         }
                     } else {
-                        Box(Modifier.horizontalScroll(rememberScrollState())) {
-                            ChoiceRow(
-                                fitTemplates.mapIndexed { i, t -> i.toString() to t.name },
-                                selected = fitSel.toString(),
-                                onSelect = { fitIndex = it.toInt() }
-                            )
-                        }
+                        val current = fitTemplates[fitSel]
+                        fun indexOf(vertical: Boolean, count: Int) =
+                            fitTemplates.indexOfFirst { it.vertical == vertical && it.groups.size == count }
+                        FitLayoutControl(
+                            vertical = current.vertical,
+                            count = current.groups.size,
+                            counts = fitTemplates.filter { it.vertical == current.vertical }.map { it.groups.size }.distinct(),
+                            onOrientation = { v ->
+                                val i = indexOf(v, current.groups.size)
+                                if (i >= 0) fitIndex = i
+                            },
+                            onCount = { c ->
+                                val i = indexOf(current.vertical, c)
+                                if (i >= 0) fitIndex = i
+                            }
+                        )
                         SettingHint("The canvas follows your photos. Nothing is cropped.", Modifier.padding(top = 10.dp))
                     }
                 }
@@ -673,5 +690,67 @@ private fun Swatch(argb: Int, selected: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         if (transparent) Icon(Icons.Outlined.Block, "Transparent", Modifier.size(18.dp))
+    }
+}
+
+/**
+ * Fit mode: how the photos are lined up. The left switch picks the direction (columns side by side, or rows
+ * on top of each other), the bar beside it picks how many. 1 is one long strip.
+ */
+@Composable
+private fun FitLayoutControl(
+    vertical: Boolean,
+    count: Int,
+    counts: List<Int>,
+    onOrientation: (Boolean) -> Unit,
+    onCount: (Int) -> Unit
+) {
+    val x = MaterialTheme.gallerix
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // direction: rows or columns
+        Row(Modifier.neuInset(999.dp).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(false to Icons.Outlined.ViewStream, true to Icons.Outlined.ViewColumn).forEach { (isVertical, icon) ->
+                val active = vertical == isVertical
+                Box(
+                    Modifier
+                        .size(width = 44.dp, height = 36.dp)
+                        .then(if (active) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier)
+                        .clip(CircleShape)
+                        .clickable { onOrientation(isVertical) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        icon, if (isVertical) "Columns" else "Rows",
+                        tint = if (active) x.accent else x.textTertiary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        // how many
+        Row(
+            Modifier.weight(1f).neuInset(999.dp).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            counts.forEach { c ->
+                val active = c == count
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .then(if (active) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier)
+                        .clip(CircleShape)
+                        .clickable { onCount(c) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        if (active && c > 1) "$c ${if (vertical) "col" else "row"}" else "$c",
+                        fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (active) x.accent else x.textTertiary
+                    )
+                }
+            }
+        }
     }
 }

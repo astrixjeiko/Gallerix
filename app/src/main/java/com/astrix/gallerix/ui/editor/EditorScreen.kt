@@ -36,7 +36,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrix.gallerix.data.MediaViewModel
@@ -46,7 +45,6 @@ import com.astrix.gallerix.ui.components.EditorToolBar
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.HintStrip
-import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.OptionButton
 import com.astrix.gallerix.ui.components.OptionGrid
 import com.astrix.gallerix.ui.components.PanelTitle
@@ -56,7 +54,6 @@ import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.components.ValueTag
 import com.astrix.gallerix.ui.components.neuInset
-import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -179,7 +176,10 @@ fun EditorScreen(
         tool = next
     }
 
-    val totalTurns = ((turns.sum() % 4) + 4) % 4
+    // The swipe gesture lives in a block that keeps running between edits. If it called edit() directly it would
+    // keep flipping the photo it saw first, so it goes through these, which always hold the newest version.
+    val swipeMirror = rememberUpdatedState { edit { BitmapOps.flipHorizontal(it) } }
+    val swipeFlip = rememberUpdatedState { edit { BitmapOps.flipVertical(it) } }
 
     Column(
         Modifier.fillMaxSize()
@@ -200,13 +200,10 @@ fun EditorScreen(
 
         // The picture, with a small info chip on each side
         EditorFrame(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                SideChip("Swipe", "to Flip", icon = Icons.Outlined.SwapVert)
+            Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .padding(horizontal = 6.dp)
+                        .fillMaxSize()
                         .pointerInput(tool) {
                             if (tool != Tool.Flip) return@pointerInput
                             var dx = 0f
@@ -216,8 +213,8 @@ fun EditorScreen(
                                 onDrag = { change, drag -> change.consume(); dx += drag.x; dy += drag.y },
                                 onDragEnd = {
                                     if (max(abs(dx), abs(dy)) > 80f) {
-                                        if (abs(dx) > abs(dy)) edit { BitmapOps.flipHorizontal(it) }
-                                        else edit { BitmapOps.flipVertical(it) }
+                                        // (the .value is read now, so it is always the newest photo)
+                                        if (abs(dx) > abs(dy)) swipeMirror.value() else swipeFlip.value()
                                     }
                                 }
                             )
@@ -240,11 +237,12 @@ fun EditorScreen(
                                 }
                             )
                             if (tool == Tool.Crop) CropOverlay(crop) { crop = it }
+                            // a fixed grid to line the horizon or a building up against while tilting
+                            if (tool == Tool.Tilt) TiltGrid()
                         }
                     }
                     if (current == null || busy) CircularProgressIndicator()
                 }
-                SideChip("${totalTurns * 90}\u00B0", "%.1f\u00B0".format(angle), icon = Icons.AutoMirrored.Outlined.RotateRight)
             }
         }
 
@@ -377,24 +375,6 @@ fun EditorScreen(
     }
 }
 
-/** A small round-cornered tag at the side of the picture: an icon and two short lines. */
-@Composable
-private fun SideChip(top: String, bottom: String, icon: ImageVector) {
-    val x = MaterialTheme.gallerix
-    Column(
-        Modifier
-            .width(54.dp)
-            .neuRaised(22.dp, NeuDepth.Button)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, null, tint = x.accent, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(top, fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
-        Text(bottom, fontSize = 9.sp, lineHeight = 12.sp, color = x.textTertiary, textAlign = TextAlign.Center, maxLines = 1)
-    }
-}
-
 /** "Reverse 16:9": a small raised capsule that turns the crop shape on its side. */
 @Composable
 private fun ReverseChip(text: String, enabled: Boolean, onClick: () -> Unit) {
@@ -491,6 +471,29 @@ private fun CropOverlay(crop: Rect, onChange: (Rect) -> Unit) {
         drawRect(Color.White, Offset(l, t), Size(r - l, b - t), style = Stroke(3.dp.toPx()))
         listOf(l to t, r to t, l to b, r to b).forEach { (x, y) ->
             drawCircle(Color.White, 9.dp.toPx(), Offset(x, y))
+        }
+    }
+}
+
+/**
+ * Straightening grid for the Tilt tool: it stays still while the photo turns under it, so a horizon or a
+ * building edge can be lined up with its lines. A little stronger through the middle.
+ */
+@Composable
+private fun TiltGrid() {
+    Canvas(Modifier.fillMaxSize()) {
+        val divisions = 8
+        val hair = 1.dp.toPx()
+        for (i in 1 until divisions) {
+            val strong = i == divisions / 2
+            val x = size.width * i / divisions
+            val y = size.height * i / divisions
+            val light = Color.White.copy(alpha = if (strong) 0.85f else 0.5f)
+            val shade = Color.Black.copy(alpha = 0.3f)    // a thin dark edge so the line shows on bright photos too
+            drawLine(shade, Offset(x + hair, 0f), Offset(x + hair, size.height), hair)
+            drawLine(light, Offset(x, 0f), Offset(x, size.height), hair)
+            drawLine(shade, Offset(0f, y + hair), Offset(size.width, y + hair), hair)
+            drawLine(light, Offset(0f, y), Offset(size.width, y), hair)
         }
     }
 }

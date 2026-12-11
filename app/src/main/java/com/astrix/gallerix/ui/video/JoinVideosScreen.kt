@@ -1,5 +1,15 @@
 package com.astrix.gallerix.ui.video
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import com.astrix.gallerix.ui.components.NeuSwitch
+import com.astrix.gallerix.ui.components.SettingLabel
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 import android.text.format.Formatter
 import android.view.TextureView
 import android.widget.Toast
@@ -95,6 +105,7 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> U
     var currentIndex by remember { mutableIntStateOf(0) }
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     var positionMs by remember { mutableLongStateOf(0L) }       // how far into the whole joined video
+    val volumes = remember { mutableStateMapOf<Long, Float>() }  // loudness of each clip (by id): 1 = as it is, 0 = silent
 
     // The first clip sets the shape of the result
     val firstUri = clips.firstOrNull()?.uri
@@ -144,9 +155,10 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> U
         saving = true
         val (width, height) = outputSize(first?.info)
         val uris = clips.map { it.uri }
+        val loudness = clips.map { volumes[it.id] ?: 1f }
         exportJob = scope.launch {
             val uri = try {
-                exportJoined(context, uris, width, height)
+                exportJoined(context, uris, width, height, loudness)
             } finally {
                 saving = false
             }
@@ -167,6 +179,8 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> U
         while (true) {
             val index = player.currentMediaItemIndex.coerceIn(0, (clips.size - 1).coerceAtLeast(0))
             positionMs = clips.take(index).sumOf { it.durationMs } + player.currentPosition
+            // The preview plays each clip at its own loudness (it cannot play louder than normal)
+            player.volume = (volumes[clips.getOrNull(index)?.id] ?: 1f).coerceAtMost(1f)
             delay(100.milliseconds)
         }
     }
@@ -273,6 +287,8 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> U
             itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
                 ClipRow(
                     clip = clip,
+                    volume = volumes[clip.id] ?: 1f,
+                    onVolume = { volumes[clip.id] = it },
                     canMoveUp = index > 0,
                     canMoveDown = index < clips.lastIndex,
                     onMoveUp = {
@@ -286,14 +302,6 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> U
                         clips[index] = below
                     },
                     onRemove = { clips.removeAt(index) }
-                )
-            }
-            item(key = "hint") {
-                SettingHint(
-                    if (clips.size < 2) "Add at least two videos to join them."
-                    else "The videos play in this order. Clips with a different shape are fitted with " +
-                            "black bars. The new video is saved to Movies/Gallerix, and your originals stay as they are.",
-                    Modifier.padding(top = 2.dp, start = 6.dp)
                 )
             }
         }
@@ -354,6 +362,8 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> U
 @Composable
 private fun ClipRow(
     clip: GalleryItem,
+    volume: Float,
+    onVolume: (Float) -> Unit,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMoveUp: () -> Unit,
@@ -364,59 +374,87 @@ private fun ClipRow(
     val request = remember(clip.uri) {
         ImageRequest.Builder(context).data(clip.uri).size(200).build()
     }
-    Row(
+    var open by remember { mutableStateOf(false) }      // the volume controls of this clip
+    val muted = volume <= 0.001f
+    Column(
         Modifier
             .fillMaxWidth()
             .neuRaised(24.dp, NeuDepth.Card)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(10.dp)
     ) {
-        // Move up / down (stacked small arrows where the mockup has the grip)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            MiniButton(Icons.Filled.KeyboardArrowUp, "Move up", canMoveUp, onMoveUp)
-            MiniButton(Icons.Filled.KeyboardArrowDown, "Move down", canMoveDown, onMoveDown)
-        }
-        Spacer(Modifier.width(6.dp))
-        Box {
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Move up / down (stacked small arrows where the mockup has the grip)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                MiniButton(Icons.Filled.KeyboardArrowUp, "Move up", canMoveUp, onMoveUp)
+                MiniButton(Icons.Filled.KeyboardArrowDown, "Move down", canMoveDown, onMoveDown)
+            }
+            Spacer(Modifier.width(6.dp))
+            Box {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(24.dp)
+                        .background(Color(0xCC15171C), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFFF3F4F6), modifier = Modifier.size(14.dp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    clip.displayName,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    Formatter.formatShortFileSize(context, clip.size),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            ValueTag(formatDuration(clip.durationMs))
+            Spacer(Modifier.width(6.dp))
+            MiniButton(
+                if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                "Volume of this clip", true, { open = !open }, size = 34.dp
             )
-            Box(
-                Modifier
-                    .align(Alignment.Center)
-                    .size(24.dp)
-                    .background(Color(0xCC15171C), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFFF3F4F6), modifier = Modifier.size(14.dp))
+            MiniButton(Icons.Filled.Close, "Remove", true, onRemove, size = 34.dp)
+        }
+        // Volume of just this clip: mute it, or turn it down or up
+        AnimatedVisibility(visible = open, enter = expandVertically(), exit = shrinkVertically()) {
+            Column(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SettingLabel("Mute this clip", Modifier.weight(1f))
+                    NeuSwitch(checked = muted, onChange = { onVolume(if (it) 0f else 1f) })
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SettingLabel("Volume", Modifier.weight(1f))
+                    ValueTag("${(volume * 100).roundToInt()}%")
+                }
+                SoftSlider(
+                    value = volume / 2f,
+                    onValueChange = {
+                        val v = it * 2f
+                        onVolume(if (abs(v - 1f) < 0.04f) 1f else v)   // easy to land on 100%
+                    }
+                )
+                SettingHint("Above 100% makes it louder in the new video. The preview plays at normal volume at most.")
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                clip.displayName,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                Formatter.formatShortFileSize(context, clip.size),
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        ValueTag(formatDuration(clip.durationMs))
-        Spacer(Modifier.width(6.dp))
-        MiniButton(Icons.Filled.Close, "Remove", true, onRemove, size = 34.dp)
     }
 }
 

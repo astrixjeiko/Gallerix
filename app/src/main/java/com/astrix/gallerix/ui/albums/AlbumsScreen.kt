@@ -308,7 +308,8 @@ private fun PinnedSection(
         Spacer(Modifier.height(10.dp))
         Box {
             Column(
-                Modifier.fillMaxWidth(),
+                // a little room under the last row, covered by the fade, so its shadow never shows below it
+                Modifier.fillMaxWidth().padding(bottom = if (collapsed) 20.dp else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 visible.forEach { pair ->
@@ -335,8 +336,9 @@ private fun PinnedSection(
                         .background(
                             Brush.verticalGradient(
                                 0f to Color.Transparent,
-                                0.45f to Color.Transparent,
-                                0.95f to background
+                                0.56f to Color.Transparent,
+                                0.88f to background,
+                                1f to background
                             )
                         )
                 )

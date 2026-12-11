@@ -1,9 +1,5 @@
 package com.astrix.gallerix.ui.viewer
 
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.unit.dp
-
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -30,16 +26,12 @@ import com.astrix.gallerix.data.GalleryItem
 fun ZoomableImage(
     item: GalleryItem,
     onZoomedChange: (Boolean) -> Unit,
-    onTap: () -> Unit,
-    cornerRadius: androidx.compose.ui.unit.Dp = 0.dp
+    onTap: () -> Unit
 ) {
     val context = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var box by remember { mutableStateOf(IntSize.Zero) }
-    // width / height of the picture, known once it has loaded: the corners are cut on the picture itself,
-    // not on the empty space around a picture that does not fill the screen
-    var shape by remember(item.uri) { mutableFloatStateOf(0f) }
 
     // Layer 1: the small thumbnail that is probably already in memory
     val thumb = remember(item.uri) {
@@ -99,28 +91,13 @@ fun ZoomableImage(
                 translationY = offset.y
             }
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-            Box(
-                (if (shape > 0f) Modifier.aspectRatio(shape) else Modifier.fillMaxSize())
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius))
-            ) {
-                AsyncImage(
-                    model = thumb, contentDescription = null,
-                    contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
-                    onSuccess = { state ->
-                        val s = state.painter.intrinsicSize
-                        if (shape <= 0f && s.width > 0f && s.height > 0f) shape = s.width / s.height
-                    }
-                )
-                AsyncImage(
-                    model = full, contentDescription = null,
-                    contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize(),
-                    onSuccess = { state ->
-                        val s = state.painter.intrinsicSize
-                        if (s.width > 0f && s.height > 0f) shape = s.width / s.height
-                    }
-                )
-            }
-        }
+        AsyncImage(
+            model = thumb, contentDescription = null,
+            contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()
+        )
+        AsyncImage(
+            model = full, contentDescription = null,
+            contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()
+        )
     }
 }
