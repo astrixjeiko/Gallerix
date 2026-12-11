@@ -63,7 +63,8 @@ fun VaultScreen(
     columns: Int = 4,
     onBack: () -> Unit,
     onOpen: (Int) -> Unit,
-    onColumnsChange: (Int) -> Unit = {}
+    onColumnsChange: (Int) -> Unit = {},
+    onHideMedia: () -> Unit = {}          // opens the picker for choosing what to hide
 ) {
     SecureScreen()
     val unlocked by vault.unlocked.collectAsStateWithLifecycle()
@@ -237,17 +238,13 @@ fun VaultScreen(
                         .fillMaxHeight()
                         .neuInset(999.dp)
                         .clip(CircleShape)
-                        .clickable {
-                            Toast.makeText(
-                                context, "Select photos in Recent or an album, then tap Hide.", Toast.LENGTH_LONG
-                            ).show()
-                        },
+                        .clickable { onHideMedia() },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Outlined.VisibilityOff, null, tint = MaterialTheme.gallerix.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("hide media", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Hide media", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(

@@ -1,5 +1,12 @@
 package com.astrix.gallerix.ui.collage
 
+import androidx.compose.material.icons.outlined.ViewColumn
+import androidx.compose.material.icons.outlined.ViewStream
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
+
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -18,8 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.ViewColumn
-import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,18 +48,14 @@ import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorPanel
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.GradientButton
-import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.PanelTitle
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.ValueTag
-import com.astrix.gallerix.ui.components.neuInset
-import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.editor.BitmapOps
 import com.astrix.gallerix.ui.editor.ImageFormat
-import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -745,7 +746,7 @@ private fun FitLayoutControl(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (active && c > 1) "$c ${if (vertical) "col" else "row"}" else "$c",
+                        "$c",
                         fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
                         color = if (active) x.accent else x.textTertiary
                     )

@@ -80,6 +80,7 @@ import com.astrix.gallerix.ui.tools.MediaPickerScreen
 import com.astrix.gallerix.ui.tools.ToolKind
 import com.astrix.gallerix.ui.tools.ToolsScreen
 import com.astrix.gallerix.ui.trash.TrashScreen
+import com.astrix.gallerix.ui.vault.VaultHideScreen
 import com.astrix.gallerix.ui.vault.VaultScreen
 import com.astrix.gallerix.ui.vault.VaultViewerScreen
 import com.astrix.gallerix.ui.video.JoinVideosScreen
@@ -165,12 +166,14 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
-    val inVault = currentRoute == VAULT_ROUTE || currentRoute == "vaultviewer"
+    val inVault = currentRoute == VAULT_ROUTE || currentRoute == "vaultviewer" || currentRoute == "vaulthide"
     LaunchedEffect(inVault) { if (!inVault) vault.relock() }
     val selected by vm.selected.collectAsStateWithLifecycle()
     val albumSelection by vm.albumSelection.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty() || albumSelection.isNotEmpty()
-    val showBar = (currentRoute == null || currentRoute == TABS_ROUTE) && !selecting
+    // an album, or an album inside an album, keeps the tab bar too
+    val inAlbum = currentRoute?.startsWith("album/") == true
+    val showBar = (currentRoute == null || currentRoute == TABS_ROUTE || inAlbum) && !selecting
 
     // Scrolling down in Recent hides the tab bar. Any new screen shows it again.
     // The tabs: one pager, so swiping drags the pages with your finger and settles smoothly
@@ -304,8 +307,19 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 vault.openViewer(index)
                                 nav.navigate("vaultviewer")
                             },
-                            onColumnsChange = { settingsVm.setGrid(it) }
+                            onColumnsChange = { settingsVm.setGrid(it) },
+                            onHideMedia = { nav.navigate("vaulthide") }
                         )
+                    }
+                    composable("vaulthide") {
+                        PermissionGate {
+                            VaultHideScreen(
+                                vm = vm,
+                                vault = vault,
+                                columns = settings.gridColumns,
+                                onBack = { nav.popBackStack() }
+                            )
+                        }
                     }
 
                     // ---- Tools: gallery picker, then the tool itself ----
@@ -427,7 +441,33 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         )
                     }
                     composable("join") {
-                        JoinVideosScreen(vm, onClose = { nav.popBackStack() })
+                        JoinVideosScreen(
+                            vm,
+                            onClose = { nav.popBackStack() },
+                            onAddMore = { current ->
+                                vm.openJoin(current)      // keep the order the clips are in now
+                                nav.navigate("joinadd")
+                            }
+                        )
+                    }
+                    composable("joinadd") {
+                        PermissionGate {
+                            val existing = vm.joinItems
+                            MediaPickerScreen(
+                                vm = vm,
+                                tool = ToolKind.JOIN,
+                                columns = settings.gridColumns,
+                                onBack = { nav.popBackStack() },
+                                onColumnsChange = { settingsVm.setGrid(it) },
+                                onConfirm = { chosen ->
+                                    vm.openJoin(existing + chosen)
+                                    nav.popBackStack()
+                                },
+                                excludeIds = existing.map { it.id }.toSet(),
+                                maxPicks = ToolKind.JOIN.maxItems - existing.size,
+                                confirmLabel = "Add videos"
+                            )
+                        }
                     }
                     composable("videoeditor") {
                         VideoEditorScreen(vm, onClose = { nav.popBackStack() })
@@ -481,7 +521,11 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     FloatingTabBar(
                         tabs = tabSpecs,
                         selectedIndex = tabIndex.coerceAtLeast(0),
-                        onSelect = { index -> goToTab(index) },
+                        onSelect = { index ->
+                            // from inside an album: close every album first, then go to the tab
+                            if (inAlbum) nav.popBackStack(TABS_ROUTE, inclusive = false)
+                            goToTab(index)
+                        },
                         modifier = Modifier
                             .navigationBarsPadding()
                             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)

@@ -61,13 +61,19 @@ fun MediaPickerScreen(
     columns: Int,
     onBack: () -> Unit,
     onConfirm: (List<GalleryItem>) -> Unit,
-    onColumnsChange: (Int) -> Unit = {}
+    onColumnsChange: (Int) -> Unit = {},
+    // For adding more to something already started (Join Videos > Add video):
+    excludeIds: Set<Long> = emptySet(),      // files that are already in, so they are not listed again
+    maxPicks: Int? = null,                   // how many more can be added
+    confirmLabel: String? = null             // wording of the button
 ) {
     val context = LocalContext.current
     val all by vm.items.collectAsStateWithLifecycle()
     val candidates = remember(all, tool) {
-        all.filter { tool.accepts(it) }
+        all.filter { tool.accepts(it) && it.id !in excludeIds }
     }
+    val limit = maxPicks ?: tool.maxItems
+    val minPicks = if (maxPicks != null) 1 else tool.minItems
     val byId = remember(candidates) { candidates.associateBy { it.id } }
     var picked by remember { mutableStateOf(listOf<Long>()) }
     val single = tool.maxItems == 1
@@ -91,7 +97,7 @@ fun MediaPickerScreen(
                 Text(tool.pickTitle, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
                 Text(
                     if (single) "Tap one to open it in ${tool.title}"
-                    else "Select ${tool.minItems} to ${tool.maxItems} $noun",
+                    else "Select $minPicks to $limit $noun",
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -128,8 +134,8 @@ fun MediaPickerScreen(
                                 when {
                                     single -> onConfirm(listOf(item))
                                     index >= 0 -> picked = picked - item.id
-                                    picked.size >= tool.maxItems ->
-                                        Toast.makeText(context, "Up to ${tool.maxItems} $noun", Toast.LENGTH_SHORT).show()
+                                    picked.size >= limit ->
+                                        Toast.makeText(context, "Up to $limit $noun", Toast.LENGTH_SHORT).show()
                                     else -> picked = picked + item.id
                                 }
                             }
@@ -168,8 +174,8 @@ fun MediaPickerScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 GradientButton(
-                    text = tool.actionLabel,
-                    enabled = picked.size >= tool.minItems,
+                    text = confirmLabel ?: tool.actionLabel,
+                    enabled = picked.size >= minPicks,
                     onClick = { onConfirm(picked.mapNotNull { byId[it] }) }
                 )
             }

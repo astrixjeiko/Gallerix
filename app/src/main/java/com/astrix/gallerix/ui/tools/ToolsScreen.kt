@@ -141,7 +141,7 @@ fun ToolsScreen(onOpenTool: (ToolKind) -> Unit) {
 private fun ToolCard(tool: ToolKind, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier
-            .height(212.dp)
+            .height(232.dp)
             .neuRaised(26.dp, NeuDepth.Card)
             .clip(RoundedCornerShape(26.dp))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)

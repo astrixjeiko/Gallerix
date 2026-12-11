@@ -2,6 +2,10 @@
 
 package com.astrix.gallerix.ui.viewer
 
+import android.view.LayoutInflater
+import androidx.compose.foundation.gestures.detectTapGestures
+import com.astrix.gallerix.R
+
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.view.MotionEvent
@@ -13,6 +17,15 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.MaterialTheme
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,11 +46,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.*
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,13 +80,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
-import com.astrix.gallerix.ui.components.NeuDepth
-import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.components.neuRaised
-import com.astrix.gallerix.ui.theme.gallerix
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Hold-to-fast-forward: playback speed while a side of the screen is held. */
 private const val HOLD_SPEED = 2f
@@ -267,7 +271,9 @@ fun ViewerScreen(
                 VideoPage(
                     player = player,
                     isCurrent = page == settled,
-                    bottomPadding = videoBottom
+                    bottomPadding = videoBottom,
+                    controlsVisible = barsVisible,
+                    onTap = { barsVisible = !barsVisible }
                 )
             } else {
                 ZoomableImage(
@@ -398,19 +404,36 @@ private fun ViewerAction(icon: ImageVector, label: String, bright: Boolean = fal
     }
 }
 
+@SuppressLint("InflateParams")
 @Composable
-private fun VideoPage(player: ExoPlayer?, isCurrent: Boolean, bottomPadding: Dp) {
+private fun VideoPage(
+    player: ExoPlayer?,
+    isCurrent: Boolean,
+    bottomPadding: Dp,
+    controlsVisible: Boolean,
+    onTap: () -> Unit
+) {
     AndroidView(
+        // Made from a layout file so that it uses a TextureView. The default SurfaceView can stay blank under
+        // the sliding bars and the drag-down gesture; a TextureView is drawn like any other part of the screen.
         factory = { ctx ->
-            PassThroughPlayerView(ctx).apply {
-                useController = true
-                controllerShowTimeoutMs = 0   // controls stay visible, since tapping the picture no longer toggles them
+            (LayoutInflater.from(ctx).inflate(R.layout.gx_player_view, null, false) as PlayerView).apply {
+                useController = controlsVisible
+                controllerShowTimeoutMs = 0   // the controls stay until the bars are slid away with a tap
             }
         },
         // Only the page you are looking at gets the player; the others are detached
-        update = { view -> view.player = if (isCurrent) player else null },
+        update = { view ->
+            view.player = if (isCurrent) player else null
+            view.useController = controlsVisible
+        },
         onRelease = { view -> view.player = null },
-        modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding)
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = bottomPadding)
+            // A tap on the picture slides the bars away or back. The controls' own buttons keep working:
+            // they use the tap first, and this only sees taps that nobody used.
+            .pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }
     )
 }
 
@@ -424,7 +447,10 @@ private fun shareItem(context: android.content.Context, item: GalleryItem) {
 }
 
 /** A PlayerView that lets taps and drags on the picture pass through. Its buttons still work. */
-private class PassThroughPlayerView(context: android.content.Context) : PlayerView(context) {
+class PassThroughPlayerView @JvmOverloads constructor(
+    context: android.content.Context,
+    attrs: android.util.AttributeSet? = null
+) : PlayerView(context, attrs) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean = false
 }

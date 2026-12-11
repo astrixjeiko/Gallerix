@@ -1,5 +1,10 @@
 package com.astrix.gallerix.ui.video
 
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import com.astrix.gallerix.ui.tools.ToolKind
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -88,7 +93,12 @@ private fun outputSize(info: VideoInfo?): Pair<Int, Int> {
 }
 
 @Composable
-fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> Unit = onClose) {
+fun JoinVideosScreen(
+    vm: MediaViewModel,
+    onClose: () -> Unit,
+    // Called with the clips as they are now (order included), to open the picker for more
+    onAddMore: (List<GalleryItem>) -> Unit = { onClose() }
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clips = remember { mutableStateListOf<GalleryItem>().apply { addAll(vm.joinItems) } }
@@ -105,7 +115,18 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> U
     var currentIndex by remember { mutableIntStateOf(0) }
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     var positionMs by remember { mutableLongStateOf(0L) }       // how far into the whole joined video
-    val volumes = remember { mutableStateMapOf<Long, Float>() }  // loudness of each clip (by id): 1 = as it is, 0 = silent
+    // Loudness of each clip (by clip id): 1 = as it is, 0 = silent. Saved, so it is still here after adding more videos.
+    val volumes = rememberSaveable(
+        saver = listSaver<SnapshotStateMap<Long, Float>, Any>(
+            save = { map -> map.flatMap { (id, level) -> listOf(id, level) } },
+            restore = { flat ->
+                val restored = mutableStateMapOf<Long, Float>()
+                var k = 0
+                while (k + 1 < flat.size) { restored[flat[k] as Long] = flat[k + 1] as Float; k += 2 }
+                restored
+            }
+        )
+    ) { mutableStateMapOf() }
 
     // The first clip sets the shape of the result
     val firstUri = clips.firstOrNull()?.uri
@@ -320,13 +341,19 @@ fun JoinVideosScreen(vm: MediaViewModel, onClose: () -> Unit, onAddMore: () -> U
                     .height(48.dp)
                     .neuInset(999.dp)
                     .clip(CircleShape)
-                    .clickable(enabled = !saving, onClick = onAddMore),
+                    .clickable(enabled = !saving) {
+                        if (clips.size >= ToolKind.JOIN.maxItems) {
+                            Toast.makeText(context, "Up to ${ToolKind.JOIN.maxItems} videos", Toast.LENGTH_SHORT).show()
+                        } else {
+                            onAddMore(clips.toList())
+                        }
+                    },
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Filled.Add, null, tint = MaterialTheme.gallerix.accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("add video", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Add video", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.width(10.dp))
             Box(
