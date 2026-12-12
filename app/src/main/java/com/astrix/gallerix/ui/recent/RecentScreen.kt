@@ -55,6 +55,8 @@ fun RecentScreen(
     onOpenTrash: () -> Unit = {},
     onCollage: (List<GalleryItem>) -> Unit = {},
     onJoin: (List<GalleryItem>) -> Unit = {},
+    favoriteIds: Set<String> = emptySet(),
+    onSetFavorite: (Collection<Long>, Boolean) -> Unit = { _, _ -> },
     onHideBar: (Boolean) -> Unit = {},
     onOpen: (GalleryItem) -> Unit = {}
 ) {
@@ -207,7 +209,9 @@ fun RecentScreen(
             scopeItems = { vm.shown.value },   // "Select all" follows the filter
             onSetupLock = onSetupLock,
             onCollage = onCollage,
-            onJoin = onJoin
+            onJoin = onJoin,
+            favoriteIds = favoriteIds,
+            onSetFavorite = onSetFavorite
         )
     }
 }

@@ -243,6 +243,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                 onHideBar = { barHidden = it },
                                 onCollage = { vm.openCollage(it); nav.navigate("collage") },
                                 onJoin = { vm.openJoin(it); nav.navigate("join") },
+                                favoriteIds = settings.favoriteIds,
+                                onSetFavorite = { ids, fav -> settingsVm.setFavorite(ids, fav) },
                                 onSetupLock = { nav.navigate(VAULT_ROUTE) },
                                 onOpen = { item ->
                                     val list = vm.shown.value   // the viewer follows the filter
@@ -412,6 +414,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             columns = settings.gridColumns,
                             settings = settings,
                             onSetPinned = { paths, pin -> settingsVm.setPinned(paths, pin) },
+                            onSetFavorite = { ids, fav -> settingsVm.setFavorite(ids, fav) },
                             onColumnsChange = { settingsVm.setGrid(it) },
                             onHideBar = { barHidden = it }
                         )

@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.SelectAll
@@ -85,7 +87,9 @@ fun BoxScope.SelectionOverlay(
     scopeItems: () -> List<GalleryItem>,
     onSetupLock: () -> Unit,
     onCollage: (List<GalleryItem>) -> Unit = {},
-    onJoin: (List<GalleryItem>) -> Unit = {}
+    onJoin: (List<GalleryItem>) -> Unit = {},
+    favoriteIds: Set<String> = emptySet(),
+    onSetFavorite: (Collection<Long>, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -97,6 +101,11 @@ fun BoxScope.SelectionOverlay(
     val canJoin = remember(selected) {
         val chosen = vm.selectedItems()
         chosen.size in 2..10 && chosen.all { it.isVideo }
+    }
+    // Favorite: if every selected item is already a favorite the button takes them out again
+    val allFavorite = remember(selected, favoriteIds) {
+        val chosen = vm.selectedItems()
+        chosen.isNotEmpty() && chosen.all { it.id.toString() in favoriteIds }
     }
     val canCollage = remember(selected) {
         val chosen = vm.selectedItems()
@@ -239,6 +248,18 @@ fun BoxScope.SelectionOverlay(
         renameItem = item
     }
 
+    fun doFavorite() {
+        val batch = vm.selectedItems()
+        if (batch.isEmpty()) return
+        val add = !allFavorite
+        onSetFavorite(batch.map { it.id }, add)
+        toast(
+            if (add) (if (batch.size == 1) "Added to Favorites" else "Added ${batch.size} to Favorites")
+            else (if (batch.size == 1) "Removed from Favorites" else "Removed ${batch.size} from Favorites")
+        )
+        vm.clearSelection()
+    }
+
     fun doJoin() {
         val videos = vm.selectedItems()
         if (videos.size !in 2..10 || videos.any { !it.isVideo }) return
@@ -339,19 +360,26 @@ fun BoxScope.SelectionOverlay(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // One slot that changes: Rename for a single item, Collage for several photos,
-                // Join for several videos.
-                // So the bar always keeps the same number of buttons.
+                // The same order every time, safest to most final: Favorite, then the one slot that changes
+                // (Rename for a single item, Collage for several photos, Join for several videos; it keeps its
+                // place, empty, when none applies), then Move, Hide and Delete last.
+                ActionButton(
+                    if (allFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    if (allFavorite) "Unfavorite" else "Favorite",
+                    { doFavorite() }, Modifier.weight(1f)
+                )
                 if (selected.size == 1) {
                     ActionButton(Icons.Outlined.DriveFileRenameOutline, "Rename", { doRename() }, Modifier.weight(1f))
                 } else if (canCollage) {
                     ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.weight(1f))
                 } else if (canJoin) {
                     ActionButton(Icons.Outlined.VideoLibrary, "Join", { doJoin() }, Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
                 ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.weight(1f))
-                ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.weight(1f))
                 ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.weight(1f))
+                ActionButton(Icons.Outlined.Delete, "Delete", { doDelete() }, Modifier.weight(1f))
             }
         }
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -70,10 +71,12 @@ import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.DragHandle
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
 import com.astrix.gallerix.ui.components.NeuChip
 import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.ReorderableColumn
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SafeThumbnail
 import com.astrix.gallerix.ui.components.ScreenHeader
@@ -164,56 +167,57 @@ fun AlbumsScreen(
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
- val gridState = rememberLazyGridState()
-LazyVerticalGrid(
- state = gridState,
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(
-                    start = 20.dp, end = 20.dp,
-                    top = 8.dp,
-                    bottom = 100.dp + navBottom
-                ),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
-            ) {
-                item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
-                    FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)
-                }
-                if (pinned.isNotEmpty()) {
-                    item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
-                        PinnedSection(
-                            pinned = pinned,
-                            selection = selection,
-                            selecting = selecting,
-                            hintFor = { if (it.name.lowercase() in sameName) parentOf(it) else null },
-                            onClick = open,
+                val gridState = rememberLazyGridState()
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(
+                        start = 20.dp, end = 20.dp,
+                        top = 8.dp,
+                        bottom = 100.dp + navBottom
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
+                ) {
+                    item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
+                        FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)
+                    }
+                    if (pinned.isNotEmpty()) {
+                        item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
+                            PinnedSection(
+                                pinned = pinned,
+                                selection = selection,
+                                selecting = selecting,
+                                hintFor = { if (it.name.lowercase() in sameName) parentOf(it) else null },
+                                onClick = open,
+                                onLongClick = startSelecting,
+                                onReorder = onReorderPinned,
+                                onScrollBy = { gridState.scrollBy(it) }
+                            )
+                        }
+                    }
+                    item(key = "all_albums_title", span = { GridItemSpan(maxLineSpan) }) {
+                        SectionHeader("All albums", "${albums.size} ${if (albums.size == 1) "album" else "albums"}")
+                    }
+                    items(albums, key = { it.id }) { album ->
+                        AlbumCard(
+                            album, open,
+                            // In the flat list, say which folder an album lives in
+                            hint = if (grouped) null
+                            else album.path.removeSuffix("/").substringBeforeLast('/', "").ifEmpty { null },
+                            selectionMode = selecting,
+                            selected = album.path.lowercase() in selection,
+                            pinned = isPinned(album),
                             onLongClick = startSelecting,
-                            onReorder = onReorderPinned
+                            subCovers = if (album.subfolders > 0)
+                                tree.children[album.path].orEmpty().take(4).map { it.cover }
+                            else emptyList()
                         )
                     }
                 }
-                item(key = "all_albums_title", span = { GridItemSpan(maxLineSpan) }) {
-                    SectionHeader("All albums", "${albums.size} ${if (albums.size == 1) "album" else "albums"}")
-                }
-                items(albums, key = { it.id }) { album ->
-                    AlbumCard(
-                        album, open,
-                        // In the flat list, say which folder an album lives in
-                        hint = if (grouped) null
-                        else album.path.removeSuffix("/").substringBeforeLast('/', "").ifEmpty { null },
-                        selectionMode = selecting,
-                        selected = album.path.lowercase() in selection,
-                        pinned = isPinned(album),
-                        onLongClick = startSelecting,
-                        subCovers = if (album.subfolders > 0)
-                            tree.children[album.path].orEmpty().take(4).map { it.cover }
-                        else emptyList()
-                    )
-                }
+                FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 100.dp + navBottom))
             }
- FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 100.dp + navBottom))
-}
         }
 
         // The filter matches no album
@@ -323,7 +327,8 @@ private fun PinnedSection(
     hintFor: (Album) -> String?,
     onClick: (Album) -> Unit,
     onLongClick: (Album) -> Unit,
-    onReorder: (List<String>) -> Unit
+    onReorder: (List<String>) -> Unit,
+    onScrollBy: (suspend (Float) -> Float)? = null
 ) {
     val background = MaterialTheme.colorScheme.background
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -346,24 +351,15 @@ private fun PinnedSection(
         }
         Spacer(Modifier.height(10.dp))
         if (showArrange) {
-            // One album per row with arrows to move it up or down. The new order is saved at once.
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                pinned.forEachIndexed { index, album ->
-                    fun move(by: Int) {
-                        val keys = pinned.map { it.path.lowercase() }.toMutableList()
-                        val to = index + by
-                        if (to !in keys.indices) return
-                        val k = keys.removeAt(index)
-                        keys.add(to, k)
-                        onReorder(keys)
-                    }
-                    ArrangeRow(
-                        album = album, position = index + 1,
-                        hint = hintFor(album),
-                        canUp = index > 0, canDown = index < pinned.lastIndex,
-                        onUp = { move(-1) }, onDown = { move(1) }
-                    )
-                }
+            // One album per row. Hold the grip on the left and drag a row up or down; the new order is saved when you let go.
+            ReorderableColumn(
+                items = pinned,
+                key = { it.path.lowercase() },
+                onReorder = { list -> onReorder(list.map { it.path.lowercase() }) },
+                spacing = 12.dp,
+                scrollBy = onScrollBy
+            ) { album, handle, dragging ->
+                ArrangeRow(album = album, hint = hintFor(album), handle = handle, dragging = dragging)
             }
         } else Box {
             Column(
@@ -406,7 +402,8 @@ private fun PinnedSection(
                 }
             }
         }
-        if (needsMore && expanded) {
+        // "Show less" belongs to the compact list, so it is not shown while rearranging
+        if (needsMore && expanded && !showArrange) {
             Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
                 MoreButton("Show less", Icons.Filled.KeyboardArrowUp) { expanded = false }
             }
@@ -414,27 +411,23 @@ private fun PinnedSection(
     }
 }
 
-/** One row in Rearrange mode: the album, its place in the list and the up and down arrows. */
+/** One row in Rearrange mode: a grip on the left, then the album. It lifts (a deeper shadow) while it is dragged. */
 @Composable
 private fun ArrangeRow(
     album: Album,
-    position: Int,
     hint: String?,
-    canUp: Boolean,
-    canDown: Boolean,
-    onUp: () -> Unit,
-    onDown: () -> Unit
+    handle: Modifier,
+    dragging: Boolean
 ) {
-    val x = MaterialTheme.gallerix
     Row(
         Modifier
             .fillMaxWidth()
             .height(64.dp)
-            .neuRaised(22.dp, NeuDepth.Button)
-            .padding(start = 12.dp, end = 10.dp),
+            .neuRaised(22.dp, if (dragging) NeuDepth.Dock else NeuDepth.Button)
+            .padding(start = 4.dp, end = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("$position", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = x.textTertiary, modifier = Modifier.width(22.dp))
+        DragHandle(handle)
         SafeThumbnail(
             item = album.cover, size = 120, contentDescription = album.name,
             modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
@@ -448,34 +441,6 @@ private fun ArrangeRow(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        ArrowKey(Icons.Filled.KeyboardArrowUp, "Move up", canUp, onUp)
-        Spacer(Modifier.width(8.dp))
-        ArrowKey(Icons.Filled.KeyboardArrowDown, "Move down", canDown, onDown)
-    }
-}
-
-@Composable
-private fun ArrowKey(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
-    val x = MaterialTheme.gallerix
-    // A disabled key sinks in and its arrow fades. (Fading the whole key would cut its bevel off at the edge.)
-    Box(
-        Modifier
-            .size(36.dp)
-            .then(if (enabled) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier.neuInset(999.dp))
-            .clip(CircleShape)
-            .combinedClickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            icon, description,
-            tint = if (enabled) x.accent else x.textTertiary.copy(alpha = 0.5f),
-            modifier = Modifier.size(20.dp)
-        )
     }
 }
 

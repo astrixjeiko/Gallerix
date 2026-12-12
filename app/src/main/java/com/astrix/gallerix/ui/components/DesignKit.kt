@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -42,9 +43,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -56,6 +61,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -359,19 +367,35 @@ fun SettingDivider() {
     )
 }
 
-/** The switch: a sunken track with a round raised knob. */
+/**
+ * The switch: a sunken track with a round raised knob. The knob glides across (a soft spring with no bounce)
+ * and the track fills with a little of the accent colour as it turns on.
+ */
 @SuppressLint("UseOfNonLambdaOffsetOverload")
 @Composable
 fun NeuSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val x = MaterialTheme.gallerix
-    val pos by animateFloatAsState(if (checked) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "switch")
-    val knob by animateColorAsState(if (checked) x.accent else x.textTertiary, label = "switchKnob")
+    val pos by animateFloatAsState(
+        if (checked) 1f else 0f,
+        spring(dampingRatio = 0.9f, stiffness = 260f),
+        label = "switch"
+    )
+    val knob by animateColorAsState(if (checked) x.accent else x.textTertiary, tween(300), label = "switchKnob")
     Box(
         modifier
             .size(width = 54.dp, height = 30.dp)
             .neuInset(15.dp)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) }
     ) {
+        // the track warms up behind the knob, from the left edge to the knob
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .padding(3.dp)
+                .width(24.dp + 24.dp * pos)
+                .height(24.dp)
+                .background(x.accent.copy(alpha = 0.16f * pos), CircleShape)
+        )
         Box(
             Modifier
                 .align(Alignment.CenterStart)
@@ -403,7 +427,10 @@ fun SettingToggleRow(
     }
 }
 
-/** System / Light / Dark style switcher: a sunken track, the chosen option is a raised capsule. options = value to label. */
+/**
+ * System / Light / Dark style switcher: a sunken track, and a raised capsule that slides under the chosen option.
+ * options = value to label.
+ */
 @Composable
 fun SegmentedControl(
     options: List<Pair<String, String>>,
@@ -412,38 +439,59 @@ fun SegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val x = MaterialTheme.gallerix
-    Row(
+    val density = LocalDensity.current
+    val count = options.size.coerceAtLeast(1)
+    val index = options.indexOfFirst { it.first == selected }
+    val pos = remember { Animatable(index.coerceAtLeast(0).toFloat()) }
+    LaunchedEffect(index) {
+        if (index >= 0) pos.animateTo(index.toFloat(), spring(dampingRatio = 0.85f, stiffness = 340f))
+    }
+    var rowHeightPx by remember { mutableIntStateOf(0) }
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .neuInset(999.dp)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(4.dp)
     ) {
-        options.forEach { (value, label) ->
-            val active = value == selected
-            val source = remember { MutableInteractionSource() }
+        val gap = 4.dp
+        val slot = (maxWidth - gap * (count - 1)) / count
+        // the raised capsule: one slot wide, it slides to the chosen option
+        if (index >= 0 && rowHeightPx > 0) {
             Box(
                 Modifier
-                    .weight(1f)
-                    .then(if (active) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier)
-                    .clip(CircleShape)
-                    .clickable(interactionSource = source, indication = null) { onSelect(value) }
-                    .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    label,
-                    fontSize = 13.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (active) x.accent else x.textTertiary
+                    .offset { IntOffset(((slot + gap).toPx() * pos.value).roundToInt(), 0) }
+                    .width(slot)
+                    .height(with(density) { rowHeightPx.toDp() })
+                    .neuRaised(999.dp, NeuDepth.Button)
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().onSizeChanged { rowHeightPx = it.height },
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            options.forEachIndexed { i, (value, label) ->
+                val tint by animateColorAsState(
+                    if (i == index) x.accent else x.textTertiary, tween(250), label = "segTint"
                 )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(value) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = tint)
+                }
             }
         }
     }
 }
 
-/** A short row of choices in a sunken capsule (2 to 5 short options). The chosen one is raised. */
+/**
+ * A short row of choices in a sunken capsule (2 to 5 short options). A raised capsule slides, and stretches or
+ * shrinks to fit, under the chosen one. When nothing is chosen the capsule is not shown.
+ */
 @Composable
 fun ChoiceRow(
     options: List<Pair<String, String>>,
@@ -452,32 +500,69 @@ fun ChoiceRow(
     modifier: Modifier = Modifier
 ) {
     val x = MaterialTheme.gallerix
-    Row(
+    val density = LocalDensity.current
+    val index = options.indexOfFirst { it.first == selected }
+    // where each option sits in the row (measured), so the capsule knows where to go
+    val starts = remember { mutableStateMapOf<Int, Float>() }
+    val widths = remember { mutableStateMapOf<Int, Float>() }
+    var rowHeightPx by remember { mutableIntStateOf(0) }
+    val capsuleX = remember { Animatable(0f) }
+    val capsuleW = remember { Animatable(0f) }
+    var placed by remember { mutableStateOf(false) }
+    val targetX = starts[index]
+    val targetW = widths[index]
+    LaunchedEffect(index, targetX, targetW) {
+        if (index < 0 || targetX == null || targetW == null) {
+            placed = false
+            return@LaunchedEffect
+        }
+        if (!placed) {
+            // the first time there is nothing to slide from
+            capsuleX.snapTo(targetX)
+            capsuleW.snapTo(targetW)
+            placed = true
+        } else {
+            launch { capsuleX.animateTo(targetX, spring(dampingRatio = 0.85f, stiffness = 340f)) }
+            launch { capsuleW.animateTo(targetW, spring(dampingRatio = 0.85f, stiffness = 340f)) }
+        }
+    }
+    Box(
         modifier
             .padding(top = 8.dp)
             .neuInset(999.dp)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+            .padding(3.dp)
     ) {
-        options.forEach { (value, label) ->
-            val active = value == selected
-            val source = remember { MutableInteractionSource() }
+        if (placed && index >= 0 && rowHeightPx > 0) {
             Box(
                 Modifier
-                    .defaultMinSize(minWidth = 34.dp)
-                    .then(if (active) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier)
-                    .clip(CircleShape)
-                    .clickable(interactionSource = source, indication = null) { onSelect(value) }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    label,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (active) x.accent else x.textTertiary
+                    .offset { IntOffset(capsuleX.value.roundToInt(), 0) }
+                    .width(with(density) { capsuleW.value.toDp() })
+                    .height(with(density) { rowHeightPx.toDp() })
+                    .neuRaised(999.dp, NeuDepth.Button)
+            )
+        }
+        Row(
+            Modifier.onSizeChanged { rowHeightPx = it.height },
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            options.forEachIndexed { i, (value, label) ->
+                val tint by animateColorAsState(
+                    if (i == index) x.accent else x.textTertiary, tween(250), label = "choiceTint"
                 )
+                Box(
+                    Modifier
+                        .defaultMinSize(minWidth = 34.dp)
+                        .onGloballyPositioned { c ->
+                            starts[i] = c.positionInParent().x
+                            widths[i] = c.size.width.toFloat()
+                        }
+                        .clip(CircleShape)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(value) }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = tint)
+                }
             }
         }
     }

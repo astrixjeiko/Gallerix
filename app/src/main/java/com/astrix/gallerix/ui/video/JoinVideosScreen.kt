@@ -5,6 +5,9 @@ import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
@@ -34,8 +37,6 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapVert
@@ -56,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,14 +67,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -82,6 +87,7 @@ import coil3.request.ImageRequest
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.DragHandle
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.NeuAlertDialog
@@ -95,6 +101,9 @@ import com.astrix.gallerix.ui.components.ValueTag
 import com.astrix.gallerix.ui.components.formatDuration
 import com.astrix.gallerix.ui.components.neuInset
 import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.components.rememberLazyReorderState
+import com.astrix.gallerix.ui.components.reorderContainer
+import com.astrix.gallerix.ui.components.reorderHandle
 import com.astrix.gallerix.ui.theme.gallerix
 import com.astrix.gallerix.ui.tools.ToolKind
 import kotlinx.coroutines.Dispatchers
@@ -328,36 +337,43 @@ fun JoinVideosScreen(
             ValueTag("Total ${formatDuration(totalMs)}")
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
- val listState = rememberLazyListState()
-LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
-                ClipRow(
-                    clip = clip,
-                    volume = volumes[clip.id] ?: 1f,
-                    onVolume = { volumes[clip.id] = it },
-                    canMoveUp = index > 0,
-                    canMoveDown = index < clips.lastIndex,
-                    onMoveUp = {
-                        val above = clips[index - 1]
-                        clips[index - 1] = clip
-                        clips[index] = above
-                    },
-                    onMoveDown = {
-                        val below = clips[index + 1]
-                        clips[index + 1] = clip
-                        clips[index] = below
-                    },
-                    onRemove = { clips.removeAt(index) }
-                )
+            val listState = rememberLazyListState()
+            // drag a clip by its grip to change the order; the others slide out of the way
+            val reorder = rememberLazyReorderState(
+                listState,
+                onMove = { from, to -> clips.add(to, clips.removeAt(from)) }
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().reorderContainer(reorder),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
+                    val dragging = reorder.isDragged(index)
+                    val indexNow by rememberUpdatedState(index)
+                    ClipRow(
+                        clip = clip,
+                        volume = volumes[clip.id] ?: 1f,
+                        onVolume = { volumes[clip.id] = it },
+                        handle = Modifier.reorderHandle(reorder) { indexNow },
+                        dragging = dragging,
+                        onRemove = { clips.removeAt(index) },
+                        modifier = Modifier
+                            // the clip being dragged is placed by the finger, the others glide to their new place
+                            .animateItem(
+                                placementSpec = if (dragging) null else spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                    visibilityThreshold = IntOffset.VisibilityThreshold
+                                )
+                            )
+                            .zIndex(if (dragging) 1f else 0f)
+                            .graphicsLayer { translationY = reorder.translationFor(index) }
+                    )
+                }
             }
+            FastScrollbar(state = listState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, bottom = 12.dp))
         }
- FastScrollbar(state = listState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, bottom = 12.dp))
-}
 
         // ---------- add more / reverse the order ----------
         Row(
@@ -423,11 +439,10 @@ private fun ClipRow(
     clip: GalleryItem,
     volume: Float,
     onVolume: (Float) -> Unit,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onRemove: () -> Unit
+    handle: Modifier,
+    dragging: Boolean,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val request = remember(clip.uri) {
@@ -436,18 +451,15 @@ private fun ClipRow(
     var open by remember { mutableStateOf(false) }      // the volume controls of this clip
     val muted = volume <= 0.001f
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .neuRaised(24.dp, NeuDepth.Card)
+            .neuRaised(24.dp, if (dragging) NeuDepth.Dock else NeuDepth.Card)
             .padding(10.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // Move up / down (stacked small arrows where the mockup has the grip)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                MiniButton(Icons.Filled.KeyboardArrowUp, "Move up", canMoveUp, onMoveUp)
-                MiniButton(Icons.Filled.KeyboardArrowDown, "Move down", canMoveDown, onMoveDown)
-            }
-            Spacer(Modifier.width(6.dp))
+            // the grip: hold it and drag the clip up or down
+            DragHandle(handle)
+            Spacer(Modifier.width(2.dp))
             Box {
                 AsyncImage(
                     model = request,

@@ -27,6 +27,7 @@ fun AlbumDetailRoute(
     onOpenFolder: (Album) -> Unit = {},
     settings: AppSettings = AppSettings(),
     onSetPinned: (Collection<String>, Boolean) -> Unit = { _, _ -> },
+    onSetFavorite: (Collection<Long>, Boolean) -> Unit = { _, _ -> },
     onOpenTrash: () -> Unit = {},
     columns: Int = 4,
     onColumnsChange: (Int) -> Unit = {},
@@ -66,7 +67,9 @@ fun AlbumDetailRoute(
             scopeItems = { directItems },
             onSetupLock = onSetupLock,
             onCollage = onCollage,
-            onJoin = onJoin
+            onJoin = onJoin,
+            favoriteIds = settings.favoriteIds,
+            onSetFavorite = onSetFavorite
         )
         // Selecting albums: Pin / Unpin and Hide
         AlbumSelectionOverlay(
