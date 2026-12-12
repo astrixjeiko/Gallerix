@@ -65,7 +65,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val _trash = MutableStateFlow<List<GalleryItem>>(emptyList())
     val trash: StateFlow<List<GalleryItem>> = _trash
 
-        // ---- Recent filter: all, photos, videos or GIFs ----
+    // ---- Recent filter: all, photos, videos or GIFs ----
     private val _filter = MutableStateFlow(MediaFilter.ALL)
     val filter: StateFlow<MediaFilter> = _filter
 
@@ -245,6 +245,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openCollage(list: List<GalleryItem>) {
         collageItems = list
+    }
+
+    var compressItems: List<GalleryItem> = emptyList()
+        private set
+
+    fun openCompress(list: List<GalleryItem>) {
+        compressItems = list
     }
 
     // ---- Coming back to the app after a while ----

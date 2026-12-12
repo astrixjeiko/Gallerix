@@ -8,14 +8,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
@@ -39,7 +43,6 @@ import com.astrix.gallerix.ui.components.NeuChip
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuIconWell
 import com.astrix.gallerix.ui.components.ScreenHeader
-import com.astrix.gallerix.ui.components.TabBarClearance
 import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.PillCyan
 import com.astrix.gallerix.ui.theme.PillOcean
@@ -82,6 +85,11 @@ enum class ToolKind(
         "Collage", "Arrange multi-photo frames & layouts",
         Icons.Outlined.GridView, PillViolet, setOf(FileKind.PHOTO), 2, 9, "Choose photos", "Create collage"
     ),
+    COMPRESS(
+        "Compress", "Shrink file size, one or many at once",
+        Icons.Outlined.Compress, PillViolet, setOf(FileKind.PHOTO, FileKind.VIDEO, FileKind.GIF), 1, 30,
+        "Choose photos, videos or GIFs", "Compress"
+    ),
     JOIN(
         "Join Videos", "Merge multiple clips into one timeline",
         Icons.Outlined.VideoLibrary, PillCyan, setOf(FileKind.VIDEO), 2, 10, "Choose videos", "Join videos"
@@ -115,14 +123,19 @@ enum class ToolKind(
 
 @Composable
 fun ToolsScreen(onOpenTool: (ToolKind) -> Unit) {
-    val rows = remember { ToolKind.entries.chunked(2) }
+    // Always A to Z by name, so a new tool lands in the right place without anyone ordering it by hand
+    val rows = remember { ToolKind.entries.sortedBy { it.title.lowercase() }.chunked(2) }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Tools")
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = TabBarClearance),
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp,
+                    // the tab bar is 84 dp tall above the phone's nav bar; 20 dp more = the gap between the cards
+                    bottom = 104.dp + navBottom
+                ),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             rows.forEach { row ->

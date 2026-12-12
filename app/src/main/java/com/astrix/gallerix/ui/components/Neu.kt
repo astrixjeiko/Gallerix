@@ -47,7 +47,10 @@ enum class NeuDepth(val blur: Dp, val distance: Dp) {
 
 /** Pass a very big radius (999.dp) for a circle or a capsule. */
 fun Modifier.neuRaised(radius: Dp = 22.dp, depth: NeuDepth = NeuDepth.Card): Modifier = composed {
-    val x = MaterialTheme.gallerix
+    val x0 = MaterialTheme.gallerix
+    // The big Dock shadow (tab bar, dialogs) is white-on-light in light mode and reads as a glow, especially over
+    // photos. So in light mode its bright shadow is much softer. 0.35 = how much of the white is kept.
+    val x = if (depth == NeuDepth.Dock && !x0.isDark) x0.copy(lightEdge = x0.lightEdge.copy(alpha = x0.lightEdge.alpha * 0.35f)) else x0
     drawBehind { drawRaised(x, radius.toPx(), depth.blur.toPx(), depth.distance.toPx()) }
 }
 

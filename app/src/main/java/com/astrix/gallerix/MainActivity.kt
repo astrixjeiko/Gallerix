@@ -67,6 +67,7 @@ import com.astrix.gallerix.ui.components.LocalMediaProblemReporter
 import com.astrix.gallerix.ui.components.LocalMediaReloadTick
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.components.TabSpec
+import com.astrix.gallerix.ui.compress.CompressScreen
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.gif.GifEditorScreen
@@ -345,6 +346,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                     onConfirm = { chosen ->
                                         val destination = when (tool) {
                                             ToolKind.COLLAGE -> { vm.openCollage(chosen); "collage" }
+                                            ToolKind.COMPRESS -> { vm.openCompress(chosen); "compress" }
                                             ToolKind.JOIN -> { vm.openJoin(chosen); "join" }
                                             ToolKind.BACKGROUND -> { vm.openEditor(chosen.first()); "background" }
                                             ToolKind.RESIZE -> { vm.openEditor(chosen.first()); "resize" }
@@ -360,6 +362,13 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     }
                     composable("gifeditor") {
                         GifEditorScreen(vm, onClose = { nav.popBackStack() })
+                    }
+                    composable("compress") {
+                        CompressScreen(
+                            vm,
+                            onClose = { nav.popBackStack() },
+                            keepExif = settings.preserveExif
+                        )
                     }
                     composable("resize") {
                         ResizeScreen(
