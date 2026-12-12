@@ -1,15 +1,5 @@
 package com.astrix.gallerix.ui.background
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.runtime.mutableStateOf
-import com.astrix.gallerix.ui.components.EditorPanel
-import com.astrix.gallerix.ui.components.EditorTopBar
-import com.astrix.gallerix.ui.components.OptionButton
-import com.astrix.gallerix.ui.components.OptionGrid
-import com.astrix.gallerix.ui.components.SoftButton
-import com.astrix.gallerix.ui.components.neuInset
-
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.widget.Toast
@@ -26,8 +16,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -61,6 +54,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -76,9 +70,17 @@ import coil3.compose.AsyncImage
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ColorMath
 import com.astrix.gallerix.ui.components.ColorSelector
+import com.astrix.gallerix.ui.components.EditorPanel
+import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.OptionButton
+import com.astrix.gallerix.ui.components.OptionGrid
 import com.astrix.gallerix.ui.components.SaveImageDialog
 import com.astrix.gallerix.ui.components.SegmentedControl
+import com.astrix.gallerix.ui.components.SoftButton
+import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.TRANSPARENT_ARGB
+import com.astrix.gallerix.ui.components.ValueTag
+import com.astrix.gallerix.ui.components.neuInset
 import com.astrix.gallerix.ui.editor.BitmapOps
 import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.theme.PillCyan
@@ -128,6 +130,7 @@ fun BackgroundRemoverScreen(
     var reversed by remember { mutableStateOf(false) }                  // shapes turned on their side
     var ratio by remember { mutableFloatStateOf(1f) }                   // canvas width / height
     var scale by remember { mutableFloatStateOf(1f) }                   // subject size, 1 = fits the canvas
+    var tilt by remember { mutableFloatStateOf(0f) }                    // subject turn in degrees, -45 to 45
     var offX by remember { mutableFloatStateOf(0f) }                    // subject middle vs canvas middle (fractions)
     var offY by remember { mutableFloatStateOf(0f) }
     // The finger's own movement, before snapping. The subject shows the snapped version.
@@ -262,10 +265,11 @@ fun BackgroundRemoverScreen(
                     bgColor = bgColor,
                     ratio = shownRatio,
                     scale = scale,
+                    tilt = tilt,
                     offX = offX,
                     offY = offY,
                     reveal = reveal.value,
-                    interactive = ready && section == "ratio",
+                    interactive = ready && (section == "ratio" || section == "tilt"),
                     dragging = dragging,
                     guideX = guideX,
                     guideY = guideY,
@@ -308,7 +312,7 @@ fun BackgroundRemoverScreen(
                     )
                 } else {
                     SegmentedControl(
-                        listOf("background" to "Background", "ratio" to "Ratio"),
+                        listOf("background" to "Background", "ratio" to "Ratio", "tilt" to "Tilt"),
                         selected = section,
                         onSelect = { section = it }
                     )
@@ -324,6 +328,28 @@ fun BackgroundRemoverScreen(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
+                    } else if (section == "tilt") {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Tilt", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ValueTag("%.1f\u00B0".format(tilt))
+                        }
+                        SoftSlider(
+                            value = (tilt + 45f) / 90f,
+                            onValueChange = { v ->
+                                val a = v * 90f - 45f
+                                tilt = if (abs(a) < 1f) 0f else (a * 2f).roundToInt() / 2f   // easy to land on 0, steps of 0.5
+                            }
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            SoftButton("Reset tilt", onClick = { tilt = 0f })
+                        }
+                        Text(
+                            "Slide to turn the subject. You can still drag it to move it and pinch to resize it.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     } else {
                         // The same arrangement of shapes as in the editors: Free, Original, 1:1, 2:3 / 3:4, 4:5, 9:16 and a
                         // swap button. "Free" means the shape you made with the bar below.
@@ -396,13 +422,14 @@ fun BackgroundRemoverScreen(
                 val color = bgColor
                 val r = ratio
                 val s = scale
+                val t = tilt
                 val x = offX
                 val y = offY
                 scope.launch {
                     saving = true
                     val uri = try {
                         val result = withContext(Dispatchers.Default) {
-                            BackgroundRemover.composeOnCanvas(subject, color, r, s, x, y)
+                            BackgroundRemover.composeOnCanvas(subject, color, r, s, x, y, t)
                         }
                         BitmapOps.save(context, result, format, quality)
                     } catch (e: OutOfMemoryError) {
@@ -434,6 +461,7 @@ private fun StageCanvas(
     bgColor: Int,
     ratio: Float,
     scale: Float,
+    tilt: Float,
     offX: Float,
     offY: Float,
     reveal: Float,
@@ -502,14 +530,16 @@ private fun StageCanvas(
                 val h = CanvasMath.fitHeight(srcRatio, ratio) * scale * size.height
                 val cx = (0.5f + offX) * size.width
                 val cy = (0.5f + offY) * size.height
-                drawImage(
-                    cutImage,
-                    srcOffset = IntOffset.Zero,
-                    srcSize = IntSize(cutImage.width, cutImage.height),
-                    dstOffset = IntOffset((cx - w / 2f).roundToInt(), (cy - h / 2f).roundToInt()),
-                    dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)),
-                    filterQuality = FilterQuality.Medium
-                )
+                rotate(tilt, Offset(cx, cy)) {
+                    drawImage(
+                        cutImage,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(cutImage.width, cutImage.height),
+                        dstOffset = IntOffset((cx - w / 2f).roundToInt(), (cy - h / 2f).roundToInt()),
+                        dstSize = IntSize(w.roundToInt().coerceAtLeast(1), h.roundToInt().coerceAtLeast(1)),
+                        filterQuality = FilterQuality.Medium
+                    )
+                }
             }
         }
 

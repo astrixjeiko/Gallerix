@@ -8,6 +8,8 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.withRotation
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
@@ -22,7 +24,6 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import androidx.core.graphics.scale
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -140,7 +141,8 @@ object BackgroundRemover {
         ratio: Float,
         scale: Float,
         offsetX: Float,
-        offsetY: Float
+        offsetY: Float,
+        tilt: Float = 0f          // degrees, the subject turns around its own middle
     ): Bitmap {
         val longSide = min(4096, max(cutout.width, cutout.height))
         val cw: Int
@@ -161,11 +163,13 @@ object BackgroundRemover {
         val out = createBitmap(cw, ch)
         val canvas = Canvas(out)
         if ((background ushr 24) != 0) canvas.drawColor(background)
-        canvas.drawBitmap(
-            cutout, null,
-            RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f),
-            Paint(Paint.FILTER_BITMAP_FLAG)
-        )
+        canvas.withRotation(tilt, cx, cy) {
+            drawBitmap(
+                cutout, null,
+                RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f),
+                Paint(Paint.FILTER_BITMAP_FLAG)
+            )
+        }
         return out
     }
 

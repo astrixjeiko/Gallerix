@@ -1,27 +1,45 @@
 package com.astrix.gallerix.ui.trash
 
-import androidx.compose.foundation.layout.height
-import com.astrix.gallerix.ui.components.NeuDepth
-import com.astrix.gallerix.ui.components.neuRaised
-
 import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,9 +50,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.FastScrollbar
+import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.itemsLabel
+import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.selection.ActionButton
 
 /** "28d" until Android empties the trash for this item, or null when unknown. */
@@ -104,7 +125,7 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("Recently deleted", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
                         Text(
-                            "${itemsLabel(trash.size)} \u2022 Android empties it after about 30 days",
+                            "${itemsLabel(trash.size)} \u2022 Items are deleted after about 30 days",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -126,28 +147,33 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                     )
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(trash, key = { it.id }) { item ->
-                        Thumb(
-                            // Trashed files are hidden from normal reads unless this flag is on the uri
-                            item = item.copy(
-                                uri = item.uri.buildUpon()
-                                    .appendQueryParameter("includeTrashed", "1")
-                                    .build()
-                            ),
-                            onOpen = { toggle(item.id) },
-                            selectionMode = selecting,
-                            selected = item.id in selected,
-                            onLongClick = { toggle(item.id) },
-                            badge = daysLeft(item)
-                        )
+                Box(Modifier.fillMaxSize()) {
+                    val gridState = rememberLazyGridState()
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(4),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(trash, key = { it.id }) { item ->
+                            Thumb(
+                                // Trashed files are hidden from normal reads unless this flag is on the uri
+                                item = item.copy(
+                                    uri = item.uri.buildUpon()
+                                        .appendQueryParameter("includeTrashed", "1")
+                                        .build()
+                                ),
+                                onOpen = { toggle(item.id) },
+                                selectionMode = selecting,
+                                selected = item.id in selected,
+                                onLongClick = { toggle(item.id) },
+                                badge = daysLeft(item)
+                            )
+                        }
                     }
+                    FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 120.dp))
                 }
             }
         }

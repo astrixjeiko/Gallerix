@@ -1,46 +1,67 @@
 package com.astrix.gallerix.ui.video
 
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshots.SnapshotStateMap
-import com.astrix.gallerix.ui.tools.ToolKind
-
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import com.astrix.gallerix.ui.components.NeuSwitch
-import com.astrix.gallerix.ui.components.SettingLabel
-import kotlin.math.abs
-import kotlin.math.roundToInt
-
 import android.text.format.Formatter
 import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -63,20 +84,26 @@ import coil3.request.ImageRequest
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.NeuCard
 import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.NeuSwitch
+import com.astrix.gallerix.ui.components.SettingHint
+import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.ValueTag
+import com.astrix.gallerix.ui.components.formatDuration
 import com.astrix.gallerix.ui.components.neuInset
 import com.astrix.gallerix.ui.components.neuRaised
-import com.astrix.gallerix.ui.components.SettingHint
-import com.astrix.gallerix.ui.components.formatDuration
 import com.astrix.gallerix.ui.theme.gallerix
+import com.astrix.gallerix.ui.tools.ToolKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 /** The first video decides the shape of the joined one. info is null when it could not be read. */
@@ -300,31 +327,36 @@ fun JoinVideosScreen(
             )
             ValueTag("Total ${formatDuration(totalMs)}")
         }
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
-                ClipRow(
-                    clip = clip,
-                    volume = volumes[clip.id] ?: 1f,
-                    onVolume = { volumes[clip.id] = it },
-                    canMoveUp = index > 0,
-                    canMoveDown = index < clips.lastIndex,
-                    onMoveUp = {
-                        val above = clips[index - 1]
-                        clips[index - 1] = clip
-                        clips[index] = above
-                    },
-                    onMoveDown = {
-                        val below = clips[index + 1]
-                        clips[index + 1] = clip
-                        clips[index] = below
-                    },
-                    onRemove = { clips.removeAt(index) }
-                )
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val listState = rememberLazyListState()
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
+                    ClipRow(
+                        clip = clip,
+                        volume = volumes[clip.id] ?: 1f,
+                        onVolume = { volumes[clip.id] = it },
+                        canMoveUp = index > 0,
+                        canMoveDown = index < clips.lastIndex,
+                        onMoveUp = {
+                            val above = clips[index - 1]
+                            clips[index - 1] = clip
+                            clips[index] = above
+                        },
+                        onMoveDown = {
+                            val below = clips[index + 1]
+                            clips[index + 1] = clip
+                            clips[index] = below
+                        },
+                        onRemove = { clips.removeAt(index) }
+                    )
+                }
             }
+            FastScrollbar(state = listState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, bottom = 12.dp))
         }
 
         // ---------- add more / reverse the order ----------

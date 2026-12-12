@@ -6,53 +6,86 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.painterResource
-import com.astrix.gallerix.R
-import com.astrix.gallerix.ui.components.GradientButton
-import com.astrix.gallerix.ui.components.NeuDepth
-import com.astrix.gallerix.ui.components.SoftButton
-import com.astrix.gallerix.ui.components.neuInset
-import com.astrix.gallerix.ui.components.neuRaised
-import com.astrix.gallerix.ui.theme.gallerix
 import androidx.compose.material.icons.filled.PlayArrow
-import com.astrix.gallerix.ui.components.SettingLabel
-import com.astrix.gallerix.ui.components.SettingHint
-import com.astrix.gallerix.ui.components.ChoiceRow
-import com.astrix.gallerix.ui.components.pinchToChangeColumns
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.R
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultItem
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.FastScrollbar
+import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SecureScreen
+import com.astrix.gallerix.ui.components.SettingHint
+import com.astrix.gallerix.ui.components.SettingLabel
+import com.astrix.gallerix.ui.components.SoftButton
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.components.pinchToChangeColumns
+import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -182,39 +215,44 @@ fun VaultScreen(
                     )
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(cols),
-                    contentPadding = PaddingValues(
-                        start = 20.dp, end = 20.dp, top = 0.dp,
-                        bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxSize().pinchToChangeColumns(cols) {
-                        cols = it
-                        onColumnsChange(it)
+                Box(Modifier.fillMaxSize()) {
+                    val gridState = rememberLazyGridState()
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(cols),
+                        contentPadding = PaddingValues(
+                            start = 20.dp, end = 20.dp, top = 0.dp,
+                            bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxSize().pinchToChangeColumns(cols) {
+                            cols = it
+                            onColumnsChange(it)
+                        }
+                    ) {
+                        itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
+                            VaultThumb(
+                                vault = vault, item = item,
+                                selected = item.id in selected,
+                                onClick = {
+                                    if (selected.isNotEmpty()) selected = selected.toggle(item.id)
+                                    else onOpen(index)
+                                },
+                                onLongClick = { selected = selected + item.id }
+                            )
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "note") {
+                            Text(
+                                "Uninstalling Gallerix or clearing its data permanently deletes the Vault. " +
+                                        "Use Unhide first to keep a file.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
                     }
-                ) {
-                    itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
-                        VaultThumb(
-                            vault = vault, item = item,
-                            selected = item.id in selected,
-                            onClick = {
-                                if (selected.isNotEmpty()) selected = selected.toggle(item.id)
-                                else onOpen(index)
-                            },
-                            onLongClick = { selected = selected + item.id }
-                        )
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "note") {
-                        Text(
-                            "Uninstalling Gallerix or clearing its data permanently deletes the Vault. " +
-                                    "Use Unhide first to keep a file.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
+                    FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
                 }
             }
         }

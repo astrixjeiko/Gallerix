@@ -6,10 +6,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -19,7 +32,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +49,7 @@ import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
@@ -123,39 +142,44 @@ fun VaultHideScreen(
                 Text("Nothing to hide.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f).fillMaxWidth()
-            ) {
-                items(all, key = { it.id }) { item ->
-                    val on = item.id in picked
-                    Box {
-                        Thumb(
-                            item = item,
-                            selectionMode = true,
-                            selected = on,
-                            onOpen = { picked = if (on) picked - item.id else picked + item.id }
-                        )
-                        if (on) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(22.dp)
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "\u2713", color = MaterialTheme.colorScheme.onPrimary,
-                                    fontSize = 12.sp, fontWeight = FontWeight.Bold
-                                )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val gridState = rememberLazyGridState()
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(all, key = { it.id }) { item ->
+                        val on = item.id in picked
+                        Box {
+                            Thumb(
+                                item = item,
+                                selectionMode = true,
+                                selected = on,
+                                onOpen = { picked = if (on) picked - item.id else picked + item.id }
+                            )
+                            if (on) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "\u2713", color = MaterialTheme.colorScheme.onPrimary,
+                                        fontSize = 12.sp, fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 16.dp))
             }
         }
 
@@ -192,7 +216,7 @@ fun VaultHideScreen(
             text = {
                 Text(
                     "They will be encrypted and removed from your gallery and other apps. " +
-                        "Uninstalling Gallerix deletes them forever."
+                            "Uninstalling Gallerix deletes them forever."
                 )
             },
             confirmButton = { Button(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },

@@ -1,22 +1,37 @@
 package com.astrix.gallerix.ui.albums
 
-import com.astrix.gallerix.ui.components.hideBarOnScroll
-
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
@@ -55,12 +70,14 @@ import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
 import com.astrix.gallerix.ui.components.NeuChip
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SafeThumbnail
 import com.astrix.gallerix.ui.components.ScreenHeader
+import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.components.neuInset
 import com.astrix.gallerix.ui.components.neuRaised
@@ -144,50 +161,55 @@ fun AlbumsScreen(
                     onClick = onOpenSearch
                 )
             }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(
-                    start = 20.dp, end = 20.dp,
-                    top = 8.dp,
-                    bottom = 100.dp + navBottom
-                ),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
-            ) {
-                item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
-                    FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)
-                }
-                if (pinned.isNotEmpty()) {
-                    item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
-                        PinnedSection(
-                            pinned = pinned,
-                            selection = selection,
-                            selecting = selecting,
-                            hintFor = { if (it.name.lowercase() in sameName) parentOf(it) else null },
-                            onClick = open,
-                            onLongClick = startSelecting
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val gridState = rememberLazyGridState()
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(
+                        start = 20.dp, end = 20.dp,
+                        top = 8.dp,
+                        bottom = 100.dp + navBottom
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
+                ) {
+                    item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
+                        FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)
+                    }
+                    if (pinned.isNotEmpty()) {
+                        item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
+                            PinnedSection(
+                                pinned = pinned,
+                                selection = selection,
+                                selecting = selecting,
+                                hintFor = { if (it.name.lowercase() in sameName) parentOf(it) else null },
+                                onClick = open,
+                                onLongClick = startSelecting
+                            )
+                        }
+                    }
+                    item(key = "all_albums_title", span = { GridItemSpan(maxLineSpan) }) {
+                        SectionHeader("All albums", "${albums.size} ${if (albums.size == 1) "album" else "albums"}")
+                    }
+                    items(albums, key = { it.id }) { album ->
+                        AlbumCard(
+                            album, open,
+                            // In the flat list, say which folder an album lives in
+                            hint = if (grouped) null
+                            else album.path.removeSuffix("/").substringBeforeLast('/', "").ifEmpty { null },
+                            selectionMode = selecting,
+                            selected = album.path.lowercase() in selection,
+                            pinned = isPinned(album),
+                            onLongClick = startSelecting,
+                            subCovers = if (album.subfolders > 0)
+                                tree.children[album.path].orEmpty().take(4).map { it.cover }
+                            else emptyList()
                         )
                     }
                 }
-                item(key = "all_albums_title", span = { GridItemSpan(maxLineSpan) }) {
-                    SectionHeader("All albums", "${albums.size} ${if (albums.size == 1) "album" else "albums"}")
-                }
-                items(albums, key = { it.id }) { album ->
-                    AlbumCard(
-                        album, open,
-                        // In the flat list, say which folder an album lives in
-                        hint = if (grouped) null
-                        else album.path.removeSuffix("/").substringBeforeLast('/', "").ifEmpty { null },
-                        selectionMode = selecting,
-                        selected = album.path.lowercase() in selection,
-                        pinned = isPinned(album),
-                        onLongClick = startSelecting,
-                        subCovers = if (album.subfolders > 0)
-                            tree.children[album.path].orEmpty().take(4).map { it.cover }
-                        else emptyList()
-                    )
-                }
+                FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 100.dp + navBottom))
             }
         }
 
@@ -503,19 +525,41 @@ internal fun AlbumCard(
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             if (isCollection && subCovers.size >= 2) {
-                // a 2 x 2 mosaic of the albums inside
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (r in 0..1) {
-                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            for (c in 0..1) {
-                                val cover = subCovers.getOrNull(r * 2 + c)
-                                Box(Modifier.weight(1f).fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
-                                    if (cover != null) {
-                                        SafeThumbnail(
-                                            item = cover, size = 200, contentDescription = null,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
+                // A mosaic of the albums inside: 2 pictures side by side, 3 (one tall + two small) or 4 (2 x 2).
+                // The divider lines use the card's own colour, so they look like part of the card.
+                val gap = 3.dp
+                val mosaic = subCovers.take(4)
+                @Composable
+                fun Tile(cover: GalleryItem, modifier: Modifier) {
+                    Box(modifier.background(MaterialTheme.colorScheme.surface)) {
+                        SafeThumbnail(
+                            item = cover, size = 200, contentDescription = null,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(x.cardTop, x.cardBottom)))
+                ) {
+                    when (mosaic.size) {
+                        2 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            Tile(mosaic[0], Modifier.weight(1f).fillMaxHeight())
+                            Tile(mosaic[1], Modifier.weight(1f).fillMaxHeight())
+                        }
+                        3 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            Tile(mosaic[0], Modifier.weight(1f).fillMaxHeight())
+                            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                                Tile(mosaic[1], Modifier.weight(1f).fillMaxWidth())
+                                Tile(mosaic[2], Modifier.weight(1f).fillMaxWidth())
+                            }
+                        }
+                        else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                            for (r in 0..1) {
+                                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                    Tile(mosaic[r * 2], Modifier.weight(1f).fillMaxHeight())
+                                    Tile(mosaic[r * 2 + 1], Modifier.weight(1f).fillMaxHeight())
                                 }
                             }
                         }

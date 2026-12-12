@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.astrix.gallerix.ui.components.FastScrollbar
 
 /** Android keeps Download apart from Pictures, DCIM and Movies; see DownloadsOps. */
 internal const val DOWNLOAD_PATH = "Download/"
@@ -150,30 +153,35 @@ internal fun MoveDialog(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // ---- the nested folders ----
-                LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)
-                ) {
-                    items(rows, key = { it.node.path }) { row ->
-                        val node = row.node
-                        val isCurrent = node.path == fromPath
-                        FolderRowItem(
-                            node = node,
-                            depth = row.depth,
-                            open = node.path in expanded,
-                            selected = node.path == selected,
-                            isCurrent = isCurrent,
-                            note = if (node.path == DOWNLOAD_PATH) "Copies, then removes the original" else null,
-                            onToggle = {
-                                expanded = if (node.path in expanded) expanded - node.path else expanded + node.path
-                            },
-                            onSelect = {
-                                // The folder the files are in now cannot be chosen, but it can still be opened
-                                if (!isCurrent) selected = node.path
-                                if (node.children.isNotEmpty()) expanded = expanded + node.path
-                            }
-                        )
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val listState = rememberLazyListState()
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)
+                    ) {
+                        items(rows, key = { it.node.path }) { row ->
+                            val node = row.node
+                            val isCurrent = node.path == fromPath
+                            FolderRowItem(
+                                node = node,
+                                depth = row.depth,
+                                open = node.path in expanded,
+                                selected = node.path == selected,
+                                isCurrent = isCurrent,
+                                note = if (node.path == DOWNLOAD_PATH) "Copies, then removes the original" else null,
+                                onToggle = {
+                                    expanded = if (node.path in expanded) expanded - node.path else expanded + node.path
+                                },
+                                onSelect = {
+                                    // The folder the files are in now cannot be chosen, but it can still be opened
+                                    if (!isCurrent) selected = node.path
+                                    if (node.children.isNotEmpty()) expanded = expanded + node.path
+                                }
+                            )
+                        }
                     }
+                    FastScrollbar(state = listState, modifier = Modifier.align(Alignment.TopEnd).padding(vertical = 6.dp))
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -70,8 +70,9 @@ fun SettingsScreen(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                // room for the dock (68 dp + 24 dp) and the phone's nav bar
-                .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 96.dp + navBottom),
+                // room for the dock (68 dp + 16 dp) and the phone's nav bar, plus 22 dp so the gap under the
+                // Vault bar equals the gap above it (the bar has 15 dp of empty space around it)
+                .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 106.dp + navBottom),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             SettingsGroup("Appearance", card = false) {
@@ -200,7 +201,7 @@ fun SettingsScreen(
                 SettingLabel("Fix missing thumbnails")
                 SettingHint(
                     "If photos moved by another app show a blank picture, this checks every file, hides leftover " +
-                        "entries whose file is gone, and asks Android to re-read your folders.",
+                            "entries whose file is gone, and asks Android to re-read your folders.",
                     Modifier.padding(top = 4.dp, bottom = 12.dp)
                 )
                 GradientButton(
