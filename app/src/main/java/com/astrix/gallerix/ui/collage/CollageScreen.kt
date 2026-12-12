@@ -33,16 +33,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.outlined.ViewStream
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,11 +67,15 @@ import androidx.compose.ui.unit.sp
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ChoiceRow
 import com.astrix.gallerix.ui.components.ColorSelector
+import com.astrix.gallerix.ui.components.DialogButton
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorPanel
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.OptionButton
 import com.astrix.gallerix.ui.components.PanelTitle
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingHint
@@ -469,19 +469,19 @@ fun CollageScreen(
     }
 
     if (showDiscard) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { showDiscard = false },
             title = { Text("Discard this collage?") },
             text = { Text("Your changes to the photos will be lost.") },
             confirmButton = {
-                Button(onClick = { showDiscard = false; onClose() }) { Text("Discard") }
+                DialogButton(danger = true, onClick = { showDiscard = false; onClose() }) { Text("Discard") }
             },
-            dismissButton = { TextButton(onClick = { showDiscard = false }) { Text("Keep editing") } }
+            dismissButton = { DialogTextButton(onClick = { showDiscard = false }) { Text("Keep editing") } }
         )
     }
 
     busy?.let { message ->
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = {},
             title = { Text("Saving collage") },
             text = {
@@ -594,7 +594,7 @@ private fun SaveDialog(
     var quality by remember { mutableFloatStateOf(defaultQuality.coerceIn(50, 100).toFloat()) }
     val infos = remember { SizePreset.entries.associateWith { infoFor(it) } }
 
-    AlertDialog(
+    NeuAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Save collage") },
         text = {
@@ -626,12 +626,13 @@ private fun SaveDialog(
                 }
 
                 Text("Format", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ImageFormat.entries.forEach { f ->
-                        FilterChip(
+                        OptionButton(
                             selected = f == format,
                             onClick = { format = f },
-                            label = { Text(f.label) }
+                            text = f.label,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -660,9 +661,9 @@ private fun SaveDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(preset, format, quality.roundToInt()) }) { Text("Save") }
+            DialogButton(onClick = { onSave(preset, format, quality.roundToInt()) }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { DialogTextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 

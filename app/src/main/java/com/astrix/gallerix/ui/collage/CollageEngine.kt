@@ -7,11 +7,11 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.core.graphics.createBitmap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
-import androidx.core.graphics.createBitmap
 
 enum class CollageRatio(val label: String, val w: Int, val h: Int) {
     SQUARE("1:1", 1, 1),

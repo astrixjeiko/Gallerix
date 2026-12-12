@@ -6,26 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.outlined.RotateLeft
-import androidx.compose.material.icons.automirrored.outlined.RotateRight
-import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.outlined.ContentCut
-import androidx.compose.material.icons.outlined.Crop
-import androidx.compose.material.icons.outlined.Flip
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.astrix.gallerix.ui.components.EditorPanel
-import com.astrix.gallerix.ui.components.EditorToolBar
-import com.astrix.gallerix.ui.components.EditorTopBar
-import com.astrix.gallerix.ui.components.OptionButton
-import com.astrix.gallerix.ui.components.OptionGrid
-import com.astrix.gallerix.ui.components.PanelTitle
-import com.astrix.gallerix.ui.components.TabSpec
-import com.astrix.gallerix.ui.components.ValueTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,16 +19,25 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.RotateLeft
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -80,10 +70,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.EditorPanel
+import com.astrix.gallerix.ui.components.EditorToolBar
+import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.NeuAlertDialog
+import com.astrix.gallerix.ui.components.OptionButton
+import com.astrix.gallerix.ui.components.OptionGrid
+import com.astrix.gallerix.ui.components.PanelTitle
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftSlider
+import com.astrix.gallerix.ui.components.TabSpec
+import com.astrix.gallerix.ui.components.ValueTag
 import com.astrix.gallerix.ui.components.formatDuration
 import com.astrix.gallerix.ui.theme.gallerix
 import com.astrix.gallerix.ui.video.CropOverlay
@@ -472,7 +472,7 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
     }
 
     if (askSave) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { askSave = false },
             title = { Text("Save as new GIF") },
             text = {
@@ -489,13 +489,13 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { save() }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { askSave = false }) { Text("Cancel") } }
+            confirmButton = { DialogTextButton(onClick = { save() }) { Text("Save") } },
+            dismissButton = { DialogTextButton(onClick = { askSave = false }) { Text("Cancel") } }
         )
     }
 
     progress?.let { p ->
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = {},
             title = { Text("Saving GIF") },
             text = {
@@ -504,7 +504,7 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
                     Text("${(p * 100).toInt()}%")
                 }
             },
-            confirmButton = { TextButton(onClick = { exportJob?.cancel() }) { Text("Cancel") } }
+            confirmButton = { DialogTextButton(onClick = { exportJob?.cancel() }) { Text("Cancel") } }
         )
     }
 }

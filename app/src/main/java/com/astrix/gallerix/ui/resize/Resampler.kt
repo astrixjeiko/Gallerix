@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.resize
 
+import com.astrix.gallerix.ui.resize.Resampler.radiusFor
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger

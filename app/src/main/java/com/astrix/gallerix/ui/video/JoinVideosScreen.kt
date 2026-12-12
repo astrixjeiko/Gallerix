@@ -39,12 +39,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -83,8 +81,10 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.FastScrollbar
+import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuCard
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuSwitch
@@ -328,36 +328,36 @@ fun JoinVideosScreen(
             ValueTag("Total ${formatDuration(totalMs)}")
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            val listState = rememberLazyListState()
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
-                    ClipRow(
-                        clip = clip,
-                        volume = volumes[clip.id] ?: 1f,
-                        onVolume = { volumes[clip.id] = it },
-                        canMoveUp = index > 0,
-                        canMoveDown = index < clips.lastIndex,
-                        onMoveUp = {
-                            val above = clips[index - 1]
-                            clips[index - 1] = clip
-                            clips[index] = above
-                        },
-                        onMoveDown = {
-                            val below = clips[index + 1]
-                            clips[index + 1] = clip
-                            clips[index] = below
-                        },
-                        onRemove = { clips.removeAt(index) }
-                    )
-                }
+ val listState = rememberLazyListState()
+LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            itemsIndexed(clips, key = { _, clip -> clip.id }) { index, clip ->
+                ClipRow(
+                    clip = clip,
+                    volume = volumes[clip.id] ?: 1f,
+                    onVolume = { volumes[clip.id] = it },
+                    canMoveUp = index > 0,
+                    canMoveDown = index < clips.lastIndex,
+                    onMoveUp = {
+                        val above = clips[index - 1]
+                        clips[index - 1] = clip
+                        clips[index] = above
+                    },
+                    onMoveDown = {
+                        val below = clips[index + 1]
+                        clips[index + 1] = clip
+                        clips[index] = below
+                    },
+                    onRemove = { clips.removeAt(index) }
+                )
             }
-            FastScrollbar(state = listState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, bottom = 12.dp))
         }
+ FastScrollbar(state = listState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 10.dp, bottom = 12.dp))
+}
 
         // ---------- add more / reverse the order ----------
         Row(
@@ -402,7 +402,7 @@ fun JoinVideosScreen(
     }
 
     if (saving) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = {},
             title = { Text("Joining videos") },
             text = {
@@ -413,7 +413,7 @@ fun JoinVideosScreen(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { exportJob?.cancel() }) { Text("Cancel") } }
+            dismissButton = { DialogTextButton(onClick = { exportJob?.cancel() }) { Text("Cancel") } }
         )
     }
 }

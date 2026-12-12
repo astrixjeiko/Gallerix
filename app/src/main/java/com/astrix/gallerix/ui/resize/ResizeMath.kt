@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.resize
 
+import com.astrix.gallerix.ui.resize.ResizeMath.MAX_PIXELS
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow

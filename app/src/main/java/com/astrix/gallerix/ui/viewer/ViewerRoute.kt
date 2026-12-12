@@ -1,39 +1,49 @@
 package com.astrix.gallerix.ui.viewer
 
 import android.app.Activity
-import android.widget.Toast
-import java.util.Locale
-import java.time.ZoneId
-import com.astrix.gallerix.ui.components.formatDuration
-import com.astrix.gallerix.data.DateText
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Arrangement
-import android.text.format.Formatter
 import android.text.format.DateFormat
+import android.text.format.Formatter
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.astrix.gallerix.data.DateText
 import com.astrix.gallerix.data.FileOps
-import com.astrix.gallerix.ui.components.DeleteChoiceDialog
-import com.astrix.gallerix.ui.components.RenameDialog
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.DeleteChoiceDialog
+import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.NeuAlertDialog
+import com.astrix.gallerix.ui.components.RenameDialog
+import com.astrix.gallerix.ui.components.formatDuration
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
+import java.util.Locale
 
 @Composable
 fun ViewerRoute(
@@ -222,13 +232,18 @@ private fun InfoDialog(item: GalleryItem, onDismiss: () -> Unit) {
         } else null
     }
 
-    AlertDialog(
+    NeuAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Details") },
         text = {
+            // the details sit in a sunken well and scroll inside it
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                Modifier
+                    .fillMaxWidth()
+                    .neuInset(18.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 DetailRow("Name", item.displayName)
                 DetailRow("Created", DateText.full(item.dateCreated, zone, locale, use24h))
@@ -241,7 +256,7 @@ private fun InfoDialog(item: GalleryItem, onDismiss: () -> Unit) {
                 DetailRow("Folder", item.folderPath)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+        confirmButton = { DialogTextButton(onClick = onDismiss) { Text("Close") } }
     )
 }
 
@@ -250,10 +265,12 @@ private fun InfoDialog(item: GalleryItem, onDismiss: () -> Unit) {
 private fun DetailRow(label: String, value: String) {
     Column {
         Text(
-            label,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            label.uppercase(),
+            fontSize = 10.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp,
+            color = MaterialTheme.gallerix.textTertiary
         )
         Text(value, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
     }

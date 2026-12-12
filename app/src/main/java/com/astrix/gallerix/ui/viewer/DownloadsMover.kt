@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.astrix.gallerix.data.DownloadsOps
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.ui.components.NeuAlertDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,7 +67,7 @@ internal fun rememberDownloadsMover(onFinished: () -> Unit): (List<GalleryItem>,
     }
 
     progress?.let { (done, total) ->
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = {},
             title = { Text("Moving to Download...") },
             text = {

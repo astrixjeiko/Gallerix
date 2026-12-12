@@ -1,12 +1,12 @@
 package com.astrix.gallerix.ui.resize
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlin.math.max
-import androidx.core.graphics.createBitmap
 
 /** Makes a photo bigger or smaller with [Resampler]. */
 object ImageResize {

@@ -1,11 +1,7 @@
 package com.astrix.gallerix.ui.components
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,25 +18,24 @@ fun RenameDialog(currentName: String, onConfirm: (String) -> Unit, onDismiss: ()
     var text by remember { mutableStateOf(baseName) }
     // Characters that are not allowed in file names
     val clean = text.trim().replace(Regex("[\\\\/:*?\"<>|]"), "")
-    AlertDialog(
+    NeuAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Rename") },
         text = {
-            OutlinedTextField(
+            NeuTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text("Name") },
-                suffix = { Text(extension) },
-                singleLine = true,
+                label = "Name",
+                suffix = extension.ifEmpty { null },
                 modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = {
-            Button(
+            DialogButton(
                 enabled = clean.isNotEmpty() && clean != baseName,
                 onClick = { onConfirm(clean + extension) }
             ) { Text("Rename") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { DialogTextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

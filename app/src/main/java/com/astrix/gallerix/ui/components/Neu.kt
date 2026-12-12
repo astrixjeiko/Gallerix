@@ -1,7 +1,5 @@
 package com.astrix.gallerix.ui.components
 
-import android.graphics.Paint as AndroidPaint
-import android.graphics.Path as AndroidPath
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -19,16 +17,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.withClip
 import com.astrix.gallerix.ui.theme.GallerixExtras
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlin.math.min
-import androidx.core.graphics.withClip
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Path as AndroidPath
 
 /**
  * The neumorphic look, in two pieces:

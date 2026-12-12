@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.RectF
 import android.net.Uri
+import androidx.core.graphics.createBitmap
 import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -21,7 +22,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
-import androidx.core.graphics.createBitmap
 
 enum class SizePreset(val label: String, val longSide: Int) {
     AUTO("Auto (recommended)", 0),

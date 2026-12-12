@@ -22,11 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -157,7 +154,7 @@ fun ColorPickerDialog(
     allowAlpha: Boolean = false
 ) {
     var color by remember { mutableIntStateOf(initial) }
-    AlertDialog(
+    NeuAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -171,8 +168,8 @@ fun ColorPickerDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(color) }) { Text("OK") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = { DialogButton(onClick = { onConfirm(color) }) { Text("OK") } },
+        dismissButton = { DialogTextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 
@@ -234,7 +231,9 @@ fun ColorPicker(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(170.dp)
+                .height(178.dp)
+                .neuInset(18.dp)
+                .padding(4.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .pointerInput(Unit) {
                     detectTapGestures { p ->
@@ -271,7 +270,9 @@ fun ColorPicker(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(30.dp)
+                .height(38.dp)
+                .neuInset(999.dp)
+                .padding(4.dp)
                 .clip(CircleShape)
                 .pointerInput(Unit) {
                     val pad = 15.dp.toPx()
@@ -305,7 +306,7 @@ fun ColorPicker(
 
         // See-through (only when asked for)
         if (allowAlpha) {
-            Box(Modifier.fillMaxWidth().height(30.dp).clip(CircleShape)) {
+            Box(Modifier.fillMaxWidth().height(38.dp).neuInset(999.dp).padding(4.dp).clip(CircleShape)) {
                 Checkerboard(Modifier.fillMaxSize(), 6.dp)
                 Canvas(
                     Modifier
@@ -352,14 +353,15 @@ fun ColorPicker(
             Box(
                 Modifier
                     .size(48.dp)
+                    .neuRaised(999.dp, NeuDepth.Button)
+                    .padding(4.dp)
                     .clip(CircleShape)
-                    .border(1.dp, MaterialTheme.gallerix.border, CircleShape)
             ) {
                 if (allowAlpha) Checkerboard(Modifier.fillMaxSize(), 6.dp)
                 Box(Modifier.fillMaxSize().background(Color(shown)))
             }
             var hex by remember(color) { mutableStateOf(ColorMath.toHex(color, allowAlpha)) }
-            OutlinedTextField(
+            NeuTextField(
                 value = hex,
                 onValueChange = { typed ->
                     val clean = typed
@@ -374,8 +376,7 @@ fun ColorPicker(
                         emit()
                     }
                 },
-                prefix = { Text("#") },
-                singleLine = true,
+                prefix = "#",
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Characters,
                     keyboardType = KeyboardType.Ascii

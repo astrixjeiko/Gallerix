@@ -24,7 +24,8 @@ object PinnedAlbums {
         unpinned: Set<String>,
         sortBy: String,
         descending: Boolean,
-        flatten: Boolean
+        flatten: Boolean,
+        order: List<String> = emptyList()
     ): List<Album> {
         val chosen = tree.byId.values
             .filter { isPinned(it, pinned, unpinned) }
@@ -37,7 +38,7 @@ object PinnedAlbums {
                     album
                 }
             }
-        return PinnedRules.sort(
+        val sorted = PinnedRules.sort(
             chosen, sortBy, descending,
             created = { it.cover.dateCreated },
             modified = { it.modified },
@@ -45,5 +46,10 @@ object PinnedAlbums {
             size = { it.totalSize },
             tieBreak = { it.path }
         )
+        if (order.isEmpty()) return sorted
+        // Your own order first; anything you have not placed yet follows in the normal sort order (the sort is stable)
+        val place = HashMap<String, Int>()
+        order.forEachIndexed { i, path -> place[path] = i }
+        return sorted.sortedBy { place[it.path.lowercase()] ?: Int.MAX_VALUE }
     }
 }

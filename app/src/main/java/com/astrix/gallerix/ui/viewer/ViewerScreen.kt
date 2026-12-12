@@ -2,6 +2,8 @@
 
 package com.astrix.gallerix.ui.viewer
 
+import com.astrix.gallerix.ui.components.neuInset
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -30,6 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Favorite
@@ -133,8 +137,11 @@ fun ViewerScreen(
     LaunchedEffect(loopVideo, player) {
         player?.repeatMode = if (loopVideo) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
     }
-    LaunchedEffect(muteVideo, player) {
-        player?.volume = if (muteVideo) 0f else 1f
+    // The speaker button in the video controls mutes or unmutes while watching. It starts from the Settings choice
+    // ("Mute by default") and is kept for as long as the viewer is open.
+    var mutedNow by remember(muteVideo) { mutableStateOf(muteVideo) }
+    LaunchedEffect(mutedNow, player) {
+        player?.volume = if (mutedNow) 0f else 1f
     }
 
     val settled = pagerState.settledPage
@@ -402,7 +409,7 @@ fun ViewerScreen(
                 // (player is a delegated value, so it is read once into a plain one for the null check)
                 val videoPlayer = player
                 if (current.isVideo && videoPlayer != null) {
-                    VideoControls(videoPlayer)
+                    VideoControls(videoPlayer, muted = mutedNow, onToggleMute = { mutedNow = !mutedNow })
                     Spacer(Modifier.height(12.dp))
                 }
                 Row(
@@ -464,7 +471,7 @@ private fun VideoPage(player: ExoPlayer?, isCurrent: Boolean) {
 
 /** The app's own video controls: a raised pill with play / pause, the time, a seek bar and the length. */
 @Composable
-private fun VideoControls(player: ExoPlayer) {
+private fun VideoControls(player: ExoPlayer, muted: Boolean, onToggleMute: () -> Unit) {
     val x = MaterialTheme.gallerix
     var playing by remember { mutableStateOf(player.isPlaying) }
     var position by remember { mutableLongStateOf(player.currentPosition) }
@@ -540,6 +547,23 @@ private fun VideoControls(player: ExoPlayer) {
             fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(Modifier.width(10.dp))
+        // mute / unmute
+        Box(
+            Modifier
+                .size(38.dp)
+                .then(if (muted) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
+                .clip(CircleShape)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggleMute),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                if (muted) "Unmute" else "Mute",
+                tint = if (muted) x.textTertiary else x.accent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
         Spacer(Modifier.width(6.dp))
     }
 }

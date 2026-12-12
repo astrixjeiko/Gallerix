@@ -1,6 +1,17 @@
 package com.astrix.gallerix.ui.albums
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,10 +37,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.AppSettings
-import com.astrix.gallerix.data.MediaFilter
-import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
 import com.astrix.gallerix.ui.components.RoundIconButton

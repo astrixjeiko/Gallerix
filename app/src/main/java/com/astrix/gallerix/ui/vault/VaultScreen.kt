@@ -42,12 +42,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,8 +71,11 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultItem
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.DialogButton
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SecureScreen
@@ -216,44 +216,44 @@ fun VaultScreen(
                 }
             } else {
                 Box(Modifier.fillMaxSize()) {
-                    val gridState = rememberLazyGridState()
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(cols),
-                        contentPadding = PaddingValues(
-                            start = 20.dp, end = 20.dp, top = 0.dp,
-                            bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxSize().pinchToChangeColumns(cols) {
-                            cols = it
-                            onColumnsChange(it)
-                        }
-                    ) {
-                        itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
-                            VaultThumb(
-                                vault = vault, item = item,
-                                selected = item.id in selected,
-                                onClick = {
-                                    if (selected.isNotEmpty()) selected = selected.toggle(item.id)
-                                    else onOpen(index)
-                                },
-                                onLongClick = { selected = selected + item.id }
-                            )
-                        }
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "note") {
-                            Text(
-                                "Uninstalling Gallerix or clearing its data permanently deletes the Vault. " +
-                                        "Use Unhide first to keep a file.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
+ val gridState = rememberLazyGridState()
+LazyVerticalGrid(
+ state = gridState,
+                    columns = GridCells.Fixed(cols),
+                    contentPadding = PaddingValues(
+                        start = 20.dp, end = 20.dp, top = 0.dp,
+                        bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxSize().pinchToChangeColumns(cols) {
+                        cols = it
+                        onColumnsChange(it)
                     }
-                    FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
+                ) {
+                    itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
+                        VaultThumb(
+                            vault = vault, item = item,
+                            selected = item.id in selected,
+                            onClick = {
+                                if (selected.isNotEmpty()) selected = selected.toggle(item.id)
+                                else onOpen(index)
+                            },
+                            onLongClick = { selected = selected + item.id }
+                        )
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "note") {
+                        Text(
+                            "Uninstalling Gallerix or clearing its data permanently deletes the Vault. " +
+                                    "Use Unhide first to keep a file.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
                 }
+ FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
+}
             }
         }
 
@@ -300,24 +300,24 @@ fun VaultScreen(
     }
 
     if (confirmDelete) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete forever?") },
             text = { Text("${selected.size} item(s) will be permanently deleted. This cannot be undone.") },
             confirmButton = {
-                Button(onClick = {
+                DialogButton(danger = true, onClick = {
                     vault.deleteForever(items.filter { it.id in selected })
                     selected = emptySet()
                     confirmDelete = false
                 }) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            dismissButton = { DialogTextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
         )
     }
 
     if (showLockSettings) {
         var lockMode by remember { mutableStateOf(vault.lock.mode) }
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { showLockSettings = false },
             title = { Text("Vault lock") },
             text = {
@@ -334,7 +334,7 @@ fun VaultScreen(
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { showLockSettings = false }) { Text("Done") } }
+            confirmButton = { DialogTextButton(onClick = { showLockSettings = false }) { Text("Done") } }
         )
     }
 }

@@ -97,6 +97,7 @@ fun AlbumsScreen(
     vm: MediaViewModel,
     settings: AppSettings,
     onSetPinned: (Collection<String>, Boolean) -> Unit,
+    onReorderPinned: (List<String>) -> Unit = {},
     vault: VaultViewModel,
     onSetupLock: () -> Unit,
     onOpenTrash: () -> Unit = {},
@@ -124,10 +125,11 @@ fun AlbumsScreen(
     }
 
     // Pinned albums, ordered like the photos (Settings > Sorting)
-    val pinned = remember(tree, settings.pinnedAlbums, settings.unpinnedAlbums, settings.sortBy, settings.sortDescending, grouped) {
+    val pinned = remember(tree, settings.pinnedAlbums, settings.unpinnedAlbums, settings.pinnedOrder, settings.sortBy, settings.sortDescending, grouped) {
         PinnedAlbums.resolve(
             tree, settings.pinnedAlbums, settings.unpinnedAlbums,
-            settings.sortBy, settings.sortDescending, flatten = !grouped
+            settings.sortBy, settings.sortDescending, flatten = !grouped,
+            order = settings.pinnedOrder
         )
     }
     // Two pinned folders with the same name (for example two "Screenshots"): say where each one is
@@ -162,55 +164,56 @@ fun AlbumsScreen(
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                val gridState = rememberLazyGridState()
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(2),
-                    contentPadding = PaddingValues(
-                        start = 20.dp, end = 20.dp,
-                        top = 8.dp,
-                        bottom = 100.dp + navBottom
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
-                ) {
-                    item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
-                        FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)
-                    }
-                    if (pinned.isNotEmpty()) {
-                        item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
-                            PinnedSection(
-                                pinned = pinned,
-                                selection = selection,
-                                selecting = selecting,
-                                hintFor = { if (it.name.lowercase() in sameName) parentOf(it) else null },
-                                onClick = open,
-                                onLongClick = startSelecting
-                            )
-                        }
-                    }
-                    item(key = "all_albums_title", span = { GridItemSpan(maxLineSpan) }) {
-                        SectionHeader("All albums", "${albums.size} ${if (albums.size == 1) "album" else "albums"}")
-                    }
-                    items(albums, key = { it.id }) { album ->
-                        AlbumCard(
-                            album, open,
-                            // In the flat list, say which folder an album lives in
-                            hint = if (grouped) null
-                            else album.path.removeSuffix("/").substringBeforeLast('/', "").ifEmpty { null },
-                            selectionMode = selecting,
-                            selected = album.path.lowercase() in selection,
-                            pinned = isPinned(album),
+ val gridState = rememberLazyGridState()
+LazyVerticalGrid(
+ state = gridState,
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(
+                    start = 20.dp, end = 20.dp,
+                    top = 8.dp,
+                    bottom = 100.dp + navBottom
+                ),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
+            ) {
+                item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
+                    FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)
+                }
+                if (pinned.isNotEmpty()) {
+                    item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
+                        PinnedSection(
+                            pinned = pinned,
+                            selection = selection,
+                            selecting = selecting,
+                            hintFor = { if (it.name.lowercase() in sameName) parentOf(it) else null },
+                            onClick = open,
                             onLongClick = startSelecting,
-                            subCovers = if (album.subfolders > 0)
-                                tree.children[album.path].orEmpty().take(4).map { it.cover }
-                            else emptyList()
+                            onReorder = onReorderPinned
                         )
                     }
                 }
-                FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 100.dp + navBottom))
+                item(key = "all_albums_title", span = { GridItemSpan(maxLineSpan) }) {
+                    SectionHeader("All albums", "${albums.size} ${if (albums.size == 1) "album" else "albums"}")
+                }
+                items(albums, key = { it.id }) { album ->
+                    AlbumCard(
+                        album, open,
+                        // In the flat list, say which folder an album lives in
+                        hint = if (grouped) null
+                        else album.path.removeSuffix("/").substringBeforeLast('/', "").ifEmpty { null },
+                        selectionMode = selecting,
+                        selected = album.path.lowercase() in selection,
+                        pinned = isPinned(album),
+                        onLongClick = startSelecting,
+                        subCovers = if (album.subfolders > 0)
+                            tree.children[album.path].orEmpty().take(4).map { it.cover }
+                        else emptyList()
+                    )
+                }
             }
+ FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 100.dp + navBottom))
+}
         }
 
         // The filter matches no album
@@ -319,19 +322,50 @@ private fun PinnedSection(
     selecting: Boolean,
     hintFor: (Album) -> String?,
     onClick: (Album) -> Unit,
-    onLongClick: (Album) -> Unit
+    onLongClick: (Album) -> Unit,
+    onReorder: (List<String>) -> Unit
 ) {
     val background = MaterialTheme.colorScheme.background
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var arranging by rememberSaveable { mutableStateOf(false) }
+    // nothing to arrange with fewer than two, and not while albums are being selected
+    val showArrange = arranging && pinned.size >= 2 && !selecting
     val rows = remember(pinned) { pinned.chunked(2) }
     val needsMore = rows.size > 2
     val collapsed = needsMore && !expanded
     val visible = if (collapsed) rows.take(3) else rows
 
     Column {
-        SectionHeader("Pinned", "${pinned.size} pinned")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SectionHeader("Pinned", "${pinned.size} pinned") }
+            if (pinned.size >= 2 && !selecting) {
+                Spacer(Modifier.width(12.dp))
+                if (showArrange) MoreButton("Done", Icons.Filled.Check) { arranging = false }
+                else MoreButton("Rearrange", Icons.Filled.KeyboardArrowDown) { arranging = true; expanded = true }
+            }
+        }
         Spacer(Modifier.height(10.dp))
-        Box {
+        if (showArrange) {
+            // One album per row with arrows to move it up or down. The new order is saved at once.
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                pinned.forEachIndexed { index, album ->
+                    fun move(by: Int) {
+                        val keys = pinned.map { it.path.lowercase() }.toMutableList()
+                        val to = index + by
+                        if (to !in keys.indices) return
+                        val k = keys.removeAt(index)
+                        keys.add(to, k)
+                        onReorder(keys)
+                    }
+                    ArrangeRow(
+                        album = album, position = index + 1,
+                        hint = hintFor(album),
+                        canUp = index > 0, canDown = index < pinned.lastIndex,
+                        onUp = { move(-1) }, onDown = { move(1) }
+                    )
+                }
+            }
+        } else Box {
             Column(
                 // a little room under the last row, covered by the fade, so its shadow never shows below it
                 Modifier.fillMaxWidth().padding(bottom = if (collapsed) 20.dp else 0.dp),
@@ -377,6 +411,71 @@ private fun PinnedSection(
                 MoreButton("Show less", Icons.Filled.KeyboardArrowUp) { expanded = false }
             }
         }
+    }
+}
+
+/** One row in Rearrange mode: the album, its place in the list and the up and down arrows. */
+@Composable
+private fun ArrangeRow(
+    album: Album,
+    position: Int,
+    hint: String?,
+    canUp: Boolean,
+    canDown: Boolean,
+    onUp: () -> Unit,
+    onDown: () -> Unit
+) {
+    val x = MaterialTheme.gallerix
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(64.dp)
+            .neuRaised(22.dp, NeuDepth.Button)
+            .padding(start = 12.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("$position", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = x.textTertiary, modifier = Modifier.width(22.dp))
+        SafeThumbnail(
+            item = album.cover, size = 120, contentDescription = album.name,
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(album.name, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (hint != null) "$hint \u2022 ${itemsLabel(album.count)}" else itemsLabel(album.count),
+                fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        ArrowKey(Icons.Filled.KeyboardArrowUp, "Move up", canUp, onUp)
+        Spacer(Modifier.width(8.dp))
+        ArrowKey(Icons.Filled.KeyboardArrowDown, "Move down", canDown, onDown)
+    }
+}
+
+@Composable
+private fun ArrowKey(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val x = MaterialTheme.gallerix
+    // A disabled key sinks in and its arrow fades. (Fading the whole key would cut its bevel off at the edge.)
+    Box(
+        Modifier
+            .size(36.dp)
+            .then(if (enabled) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier.neuInset(999.dp))
+            .clip(CircleShape)
+            .combinedClickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon, description,
+            tint = if (enabled) x.accent else x.textTertiary.copy(alpha = 0.5f),
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

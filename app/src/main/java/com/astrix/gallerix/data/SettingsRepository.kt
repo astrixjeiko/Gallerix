@@ -42,6 +42,8 @@ data class AppSettings(
     // folders are pinned by default; "unpinned" remembers the ones you took off.
     val pinnedAlbums: Set<String> = emptySet(),
     val unpinnedAlbums: Set<String> = emptySet(),
+    // The order you gave the pinned albums (paths in lower case). Albums not listed come after, in the sort order.
+    val pinnedOrder: List<String> = emptyList(),
     // Photos and videos you tapped the heart on (MediaStore ids as text). They appear in Albums > Favorites.
     val favoriteIds: Set<String> = emptySet()
 )
@@ -60,6 +62,7 @@ class SettingsRepository(private val context: Context) {
     private val exifKey = booleanPreferencesKey("preserve_exif")
     private val pinnedKey = stringSetPreferencesKey("pinned_albums")
     private val unpinnedKey = stringSetPreferencesKey("unpinned_albums")
+    private val pinnedOrderKey = stringPreferencesKey("pinned_order")
     private val favoritesKey = stringSetPreferencesKey("favorite_ids")
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -77,6 +80,7 @@ class SettingsRepository(private val context: Context) {
             preserveExif = p[exifKey] ?: false,
             pinnedAlbums = p[pinnedKey] ?: emptySet(),
             unpinnedAlbums = p[unpinnedKey] ?: emptySet(),
+            pinnedOrder = (p[pinnedOrderKey] ?: "").split("\n").filter { it.isNotEmpty() },
             favoriteIds = p[favoritesKey] ?: emptySet()
         )
     }
@@ -117,6 +121,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGroupAlbums(v: Boolean) { context.dataStore.edit { it[groupAlbumsKey] = v } }
     suspend fun setMute(v: Boolean) { context.dataStore.edit { it[muteKey] = v } }
     suspend fun setPreserveExif(v: Boolean) { context.dataStore.edit { it[exifKey] = v } }
+
+    /** Saves the order of the pinned albums (the order you set with Rearrange). */
+    suspend fun setPinnedOrder(order: List<String>) {
+        context.dataStore.edit { it[pinnedOrderKey] = order.joinToString("\n") }
+    }
 
     /** Pins or unpins folders. Paths are stored in lower case, so "Pictures/" and "pictures/" are one folder. */
     suspend fun setPinned(paths: Collection<String>, pinned: Boolean) {

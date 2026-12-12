@@ -7,9 +7,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
-import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.core.graphics.createBitmap
+import androidx.exifinterface.media.ExifInterface
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -22,7 +23,6 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
-import androidx.core.graphics.createBitmap
 
 enum class ImageFormat(val label: String, val mime: String, val ext: String) {
     JPEG("JPG", "image/jpeg", "jpg"),

@@ -3,18 +3,16 @@ package com.astrix.gallerix.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.astrix.gallerix.ui.editor.ImageFormat
 import kotlin.math.roundToInt
@@ -37,29 +35,34 @@ fun SaveImageDialog(
         )
     }
     var quality by remember { mutableFloatStateOf(defaultQuality.toFloat()) }
-    AlertDialog(
+    NeuAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Save as new copy") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Your original photo is never changed.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Your original photo is never changed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ImageFormat.entries.forEach { f ->
-                        FilterChip(
+                        OptionButton(
                             selected = f == format,
                             onClick = { format = f },
-                            label = { Text(f.label) }
+                            text = f.label,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
                 if (hasTransparency && format == ImageFormat.JPEG) {
                     Text(
                         "JPG cannot be transparent, so the see-through areas become white. Choose PNG or WEBP to keep them.",
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (format != ImageFormat.PNG) {
-                    Text("Quality: ${quality.roundToInt()}")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Quality")
+                        ValueTag("${quality.roundToInt()}")
+                    }
                     SoftSlider(
                         value = (quality - 50f) / 50f,
                         onValueChange = { quality = 50f + it * 50f }
@@ -67,7 +70,7 @@ fun SaveImageDialog(
                 }
             }
         },
-        confirmButton = { Button(onClick = { onSave(format, quality.roundToInt()) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = { DialogButton(onClick = { onSave(format, quality.roundToInt()) }) { Text("Save") } },
+        dismissButton = { DialogTextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

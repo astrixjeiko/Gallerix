@@ -1,6 +1,5 @@
 package com.astrix.gallerix.ui.viewer
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,16 +27,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,14 +43,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.astrix.gallerix.ui.components.DialogButton
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.FastScrollbar
+import com.astrix.gallerix.ui.components.NeuAlertDialog
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.NeuTextField
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
 
 /** Android keeps Download apart from Pictures, DCIM and Movies; see DownloadsOps. */
 internal const val DOWNLOAD_PATH = "Download/"
@@ -117,15 +118,14 @@ internal fun MoveDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 24.dp)
+        Box(
+            Modifier
+                .padding(horizontal = 22.dp, vertical = 24.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(0.82f)
                 .heightIn(max = 680.dp)
+                .neuRaised(28.dp, NeuDepth.Dock)
+                .clip(RoundedCornerShape(28.dp))
         ) {
             Column(Modifier.fillMaxWidth()) {
                 // ---- title ----
@@ -154,49 +154,49 @@ internal fun MoveDialog(
 
                 // ---- the nested folders ----
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    val listState = rememberLazyListState()
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)
-                    ) {
-                        items(rows, key = { it.node.path }) { row ->
-                            val node = row.node
-                            val isCurrent = node.path == fromPath
-                            FolderRowItem(
-                                node = node,
-                                depth = row.depth,
-                                open = node.path in expanded,
-                                selected = node.path == selected,
-                                isCurrent = isCurrent,
-                                note = if (node.path == DOWNLOAD_PATH) "Copies, then removes the original" else null,
-                                onToggle = {
-                                    expanded = if (node.path in expanded) expanded - node.path else expanded + node.path
-                                },
-                                onSelect = {
-                                    // The folder the files are in now cannot be chosen, but it can still be opened
-                                    if (!isCurrent) selected = node.path
-                                    if (node.children.isNotEmpty()) expanded = expanded + node.path
-                                }
-                            )
-                        }
+ val listState = rememberLazyListState()
+LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)
+                ) {
+                    items(rows, key = { it.node.path }) { row ->
+                        val node = row.node
+                        val isCurrent = node.path == fromPath
+                        FolderRowItem(
+                            node = node,
+                            depth = row.depth,
+                            open = node.path in expanded,
+                            selected = node.path == selected,
+                            isCurrent = isCurrent,
+                            note = if (node.path == DOWNLOAD_PATH) "Copies, then removes the original" else null,
+                            onToggle = {
+                                expanded = if (node.path in expanded) expanded - node.path else expanded + node.path
+                            },
+                            onSelect = {
+                                // The folder the files are in now cannot be chosen, but it can still be opened
+                                if (!isCurrent) selected = node.path
+                                if (node.children.isNotEmpty()) expanded = expanded + node.path
+                            }
+                        )
                     }
-                    FastScrollbar(state = listState, modifier = Modifier.align(Alignment.TopEnd).padding(vertical = 6.dp))
                 }
+ FastScrollbar(state = listState, modifier = Modifier.align(Alignment.TopEnd).padding(vertical = 6.dp))
+}
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // ---- actions ----
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { showNewFolder = true }) {
+                        DialogTextButton(onClick = { showNewFolder = true }) {
                             Icon(Icons.Outlined.CreateNewFolder, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("New folder")
                         }
-                        TextButton(onClick = onCopyElsewhere) { Text("Copy elsewhere...") }
+                        DialogTextButton(onClick = onCopyElsewhere) { Text("Copy elsewhere...") }
                     }
-                    Button(
+                    DialogButton(
                         enabled = selected != null,
                         onClick = { selected?.let(onPick) },
                         modifier = Modifier.fillMaxWidth()
@@ -229,10 +229,8 @@ internal fun MoveDialog(
 private fun Breadcrumb(selected: String?, blocked: String?, onPick: (String) -> Unit) {
     val scroll = rememberScrollState()
     LaunchedEffect(selected) { scroll.animateScrollTo(scroll.maxValue) }   // keep the end of a long path visible
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).neuInset(14.dp)
     ) {
         Row(
             Modifier.horizontalScroll(scroll).padding(horizontal = 12.dp, vertical = 10.dp),
@@ -264,7 +262,7 @@ private fun Breadcrumb(selected: String?, blocked: String?, onPick: (String) -> 
                         fontSize = 14.sp,
                         lineHeight = 20.sp,
                         fontWeight = if (last) FontWeight.Bold else FontWeight.Medium,
-                        color = if (last) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        color = if (last) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -289,13 +287,13 @@ private fun FolderRowItem(
     onSelect: () -> Unit
 ) {
     val hasChildren = node.children.isNotEmpty()
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = MaterialTheme.gallerix.accent
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 1.dp)
+            .then(if (selected) Modifier.neuInset(14.dp) else Modifier)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (selected) primary.copy(alpha = 0.12f) else Color.Transparent)
             .clickable(onClick = onSelect)
             .heightIn(min = 46.dp)
             .padding(start = 4.dp + (depth * 20).dp, end = 10.dp),
@@ -352,7 +350,7 @@ private fun NewFolderDialog(parent: String, onCreate: (String) -> Unit, onDismis
     // Characters that Android does not allow in a folder name
     val clean = name.replace(Regex("[\\\\/:*?\"<>|]"), "").trim()
     val valid = clean.isNotEmpty() && clean != "." && clean != ".."
-    AlertDialog(
+    NeuAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("New folder") },
         text = {
@@ -363,17 +361,16 @@ private fun NewFolderDialog(parent: String, onCreate: (String) -> Unit, onDismis
                     lineHeight = 18.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                OutlinedTextField(
+                NeuTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Folder name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+                    label = "Folder name",
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
                 )
             }
         },
-        confirmButton = { Button(enabled = valid, onClick = { onCreate(clean) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        confirmButton = { DialogButton(enabled = valid, onClick = { onCreate(clean) }) { Text("Create") } },
+        dismissButton = { DialogTextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
 

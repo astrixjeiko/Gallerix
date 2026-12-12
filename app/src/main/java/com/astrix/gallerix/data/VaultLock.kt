@@ -2,11 +2,11 @@ package com.astrix.gallerix.data
 
 import android.content.Context
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
-import androidx.core.content.edit
 
 class VaultLock(context: Context) {
     private val prefs = context.getSharedPreferences("vault_lock", Context.MODE_PRIVATE)

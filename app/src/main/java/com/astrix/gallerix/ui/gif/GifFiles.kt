@@ -8,6 +8,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.core.graphics.createBitmap
 import com.astrix.gallerix.ui.video.NormRect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,6 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
-import androidx.core.graphics.createBitmap
 
 /** A GIF opened for editing: every picture as a bitmap, and how long each is shown. */
 class LoadedGif(

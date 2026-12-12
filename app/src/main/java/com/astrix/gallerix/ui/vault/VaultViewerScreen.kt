@@ -2,16 +2,30 @@ package com.astrix.gallerix.ui.vault
 
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -102,12 +116,13 @@ private fun VaultImage(vault: VaultViewModel, item: VaultItem) {
 @Composable
 private fun VaultVideo(vault: VaultViewModel, item: VaultItem, active: Boolean, muteVideo: Boolean) {
     val context = LocalContext.current
+    var muted by remember(muteVideo) { mutableStateOf(muteVideo) }
     val exo = remember {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_ALL
-            volume = if (muteVideo) 0f else 1f
         }
     }
+    LaunchedEffect(muted) { exo.volume = if (muted) 0f else 1f }
 
     // Decrypt to a private temporary file, only for the page that is on screen
     val file by produceState<File?>(null, item.id, active) {
@@ -145,8 +160,25 @@ private fun VaultVideo(vault: VaultViewModel, item: VaultItem, active: Boolean, 
         }
     }
 
-    AndroidView(
-        factory = { ctx -> PlayerView(ctx).apply { useController = true; player = exo } },
-        modifier = Modifier.fillMaxSize()
-    )
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { ctx -> PlayerView(ctx).apply { useController = true; player = exo } },
+            modifier = Modifier.fillMaxSize()
+        )
+        // mute / unmute, top right (the back button is top left)
+        IconButton(
+            onClick = { muted = !muted },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(8.dp)
+                .background(Color(0x99000000), CircleShape)
+        ) {
+            Icon(
+                if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                if (muted) "Unmute" else "Mute",
+                tint = Color.White
+            )
+        }
+    }
 }

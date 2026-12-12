@@ -29,11 +29,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +47,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.DialogButton
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.FastScrollbar
+import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
@@ -131,7 +131,7 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                         )
                     }
                     if (trash.isNotEmpty()) {
-                        TextButton(onClick = { confirmEmpty = true }) {
+                        DialogTextButton(onClick = { confirmEmpty = true }) {
                             Text("Empty", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -148,33 +148,33 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                 }
             } else {
                 Box(Modifier.fillMaxSize()) {
-                    val gridState = rememberLazyGridState()
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(4),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(trash, key = { it.id }) { item ->
-                            Thumb(
-                                // Trashed files are hidden from normal reads unless this flag is on the uri
-                                item = item.copy(
-                                    uri = item.uri.buildUpon()
-                                        .appendQueryParameter("includeTrashed", "1")
-                                        .build()
-                                ),
-                                onOpen = { toggle(item.id) },
-                                selectionMode = selecting,
-                                selected = item.id in selected,
-                                onLongClick = { toggle(item.id) },
-                                badge = daysLeft(item)
-                            )
-                        }
+ val gridState = rememberLazyGridState()
+LazyVerticalGrid(
+ state = gridState,
+                    columns = GridCells.Fixed(4),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(trash, key = { it.id }) { item ->
+                        Thumb(
+                            // Trashed files are hidden from normal reads unless this flag is on the uri
+                            item = item.copy(
+                                uri = item.uri.buildUpon()
+                                    .appendQueryParameter("includeTrashed", "1")
+                                    .build()
+                            ),
+                            onOpen = { toggle(item.id) },
+                            selectionMode = selecting,
+                            selected = item.id in selected,
+                            onLongClick = { toggle(item.id) },
+                            badge = daysLeft(item)
+                        )
                     }
-                    FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 120.dp))
                 }
+ FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 120.dp))
+}
             }
         }
 
@@ -221,12 +221,12 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
     }
 
     if (confirmEmpty) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { confirmEmpty = false },
             title = { Text("Empty Trash?") },
             text = { Text("${trash.size} item(s) will be deleted forever. This cannot be undone.") },
             confirmButton = {
-                Button(onClick = {
+                DialogButton(danger = true, onClick = {
                     confirmEmpty = false
                     val uris = trash.map { it.uri }
                     if (uris.isNotEmpty()) deleteLauncher.launch(
@@ -234,7 +234,7 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                     )
                 }) { Text("Delete all") }
             },
-            dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } }
+            dismissButton = { DialogTextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } }
         )
     }
 }

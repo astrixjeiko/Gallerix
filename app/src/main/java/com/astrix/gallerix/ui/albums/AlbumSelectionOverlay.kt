@@ -1,15 +1,5 @@
 package com.astrix.gallerix.ui.albums
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import com.astrix.gallerix.ui.components.NeuDepth
-import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.components.neuRaised
-
 import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -19,25 +9,28 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.Album
 import com.astrix.gallerix.data.AppSettings
@@ -57,12 +52,16 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.DialogButton
+import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.NeuAlertDialog
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.selection.ActionButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Box
 
 /**
  * Multi-select for albums, built like the photo selection in Recent so it feels the same everywhere:
@@ -228,22 +227,22 @@ fun BoxScope.AlbumSelectionOverlay(
 
     // ---------- dialogs ----------
     if (showSetup) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { showSetup = false },
             title = { Text("Set up your Vault lock first") },
             text = { Text("Open the Vault once to choose how it unlocks, then come back and hide these albums.") },
             confirmButton = {
-                Button(onClick = {
+                DialogButton(onClick = {
                     showSetup = false
                     vm.clearAlbumSelection()
                     onSetupLock()
                 }) { Text("Open Vault") }
             },
-            dismissButton = { TextButton(onClick = { showSetup = false }) { Text("Not now") } }
+            dismissButton = { DialogTextButton(onClick = { showSetup = false }) { Text("Not now") } }
         )
     }
     if (showConfirm) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { showConfirm = false },
             title = { Text("Hide ${hideBatch.size} item(s)?") },
             text = {
@@ -253,12 +252,12 @@ fun BoxScope.AlbumSelectionOverlay(
                             "Uninstalling Gallerix deletes them forever."
                 )
             },
-            confirmButton = { Button(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },
-            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("Cancel") } }
+            confirmButton = { DialogButton(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },
+            dismissButton = { DialogTextButton(onClick = { showConfirm = false }) { Text("Cancel") } }
         )
     }
     progress?.let { done ->
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = {},
             title = { Text("Hiding...") },
             text = {

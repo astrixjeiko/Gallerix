@@ -22,12 +22,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +52,9 @@ import coil3.compose.AsyncImage
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuCard
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SaveImageDialog
@@ -77,14 +77,14 @@ import com.astrix.gallerix.ui.video.VideoInfo
 import com.astrix.gallerix.ui.video.exportResized
 import com.astrix.gallerix.ui.video.readFrameRate
 import com.astrix.gallerix.ui.video.readInfo
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * Tools > Upscale and Resize. Changes the resolution (the number of pixels) of a photo, a video or a GIF.
@@ -632,7 +632,7 @@ private fun ResizeFrame(
 /** A small box with a progress bar and a Cancel button, shown while the work runs. */
 @Composable
 private fun WorkingDialog(title: String, progress: Float, onCancel: () -> Unit) {
-    AlertDialog(
+    NeuAlertDialog(
         onDismissRequest = {},
         title = { Text(title) },
         text = {
@@ -645,6 +645,6 @@ private fun WorkingDialog(title: String, progress: Float, onCancel: () -> Unit) 
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onCancel) { Text("Cancel") } }
+        confirmButton = { DialogTextButton(onClick = onCancel) { Text("Cancel") } }
     )
 }

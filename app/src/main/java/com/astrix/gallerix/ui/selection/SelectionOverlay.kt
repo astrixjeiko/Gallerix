@@ -1,17 +1,5 @@
 package com.astrix.gallerix.ui.selection
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import com.astrix.gallerix.ui.components.NeuDepth
-import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.components.neuRaised
-import com.astrix.gallerix.ui.theme.gallerix
-
 import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -21,33 +9,65 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import com.astrix.gallerix.ui.components.DeleteChoiceDialog
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import com.astrix.gallerix.ui.components.RenameDialog
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.DeleteChoiceDialog
+import com.astrix.gallerix.ui.components.DialogButton
+import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.NeuAlertDialog
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RenameDialog
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
 import com.astrix.gallerix.ui.viewer.MoveDialog
 import com.astrix.gallerix.ui.viewer.rememberDownloadsMover
 import kotlinx.coroutines.Dispatchers
@@ -419,22 +439,22 @@ fun BoxScope.SelectionOverlay(
     }
 
     if (showSetup) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { showSetup = false },
             title = { Text("Set up your Vault lock first") },
             text = { Text("Open the Vault once to choose how it unlocks, then come back and hide these items.") },
             confirmButton = {
-                Button(onClick = {
+                DialogButton(onClick = {
                     showSetup = false
                     vm.clearSelection()
                     onSetupLock()
                 }) { Text("Open Vault") }
             },
-            dismissButton = { TextButton(onClick = { showSetup = false }) { Text("Not now") } }
+            dismissButton = { DialogTextButton(onClick = { showSetup = false }) { Text("Not now") } }
         )
     }
     if (showConfirm) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { showConfirm = false },
             title = { Text("Hide ${hideBatch.size} item(s)?") },
             text = {
@@ -443,12 +463,12 @@ fun BoxScope.SelectionOverlay(
                             "Uninstalling Gallerix deletes them forever."
                 )
             },
-            confirmButton = { Button(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },
-            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("Cancel") } }
+            confirmButton = { DialogButton(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },
+            dismissButton = { DialogTextButton(onClick = { showConfirm = false }) { Text("Cancel") } }
         )
     }
     progress?.let { done ->
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = {},
             title = { Text("Hiding...") },
             text = {
@@ -463,7 +483,7 @@ fun BoxScope.SelectionOverlay(
         )
     }
     busy?.let { message ->
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = {},
             title = { Text(message) },
             text = { LinearProgressIndicator() },

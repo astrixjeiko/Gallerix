@@ -9,7 +9,19 @@ import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -20,25 +32,35 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.compose.ui.platform.LocalContext
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.EmblemCard
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.NeuIconWell
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.TabBarClearance
 import com.astrix.gallerix.ui.components.findActivity
-import com.astrix.gallerix.ui.theme.PillCyan
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.gallerix
 
 private val AUTH = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
@@ -72,6 +94,37 @@ private fun LockLayout(
                 .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = TabBarClearance)
         ) {
             EmblemCard(Icons.Outlined.Lock, title, subtitle, content = content)
+        }
+    }
+}
+
+/** The PIN screen: no card, the dots and the keys sit straight on the background. */
+@Composable
+private fun BareLockLayout(
+    title: String,
+    subtitle: String?,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Vault")
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = TabBarClearance),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            NeuIconWell(Icons.Outlined.Lock, size = 64.dp)
+            Spacer(Modifier.height(16.dp))
+            Text(title, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            if (subtitle != null) {
+                Text(
+                    subtitle, fontSize = 12.sp, lineHeight = 17.sp, textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            content()
         }
     }
 }
@@ -180,7 +233,7 @@ private fun PinLock(vault: VaultViewModel) {
         }
     }
 
-    LockLayout(title, subtitle) {
+    BareLockLayout(title, subtitle) {
         PinDots(filled = pin.length, total = maxOf(4, pin.length))
         error?.let {
             Text(
@@ -198,17 +251,21 @@ private fun PinLock(vault: VaultViewModel) {
 
 @Composable
 private fun PinDots(filled: Int, total: Int) {
+    val x = MaterialTheme.gallerix
     Row(
-        Modifier.padding(top = 18.dp, bottom = 22.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier
+            .padding(top = 22.dp, bottom = 22.dp)
+            .neuInset(999.dp)
+            .padding(horizontal = 26.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         repeat(total) { i ->
             Box(
                 Modifier
                     .size(12.dp)
                     .clip(CircleShape)
-                    .background(if (i < filled) PillCyan else androidx.compose.ui.graphics.Color.Transparent)
-                    .border(2.dp, PillCyan, CircleShape)
+                    .background(if (i < filled) x.accent else androidx.compose.ui.graphics.Color.Transparent)
+                    .border(1.5.dp, if (i < filled) x.accent else x.textTertiary, CircleShape)
             )
         }
     }
@@ -217,11 +274,12 @@ private fun PinDots(filled: Int, total: Int) {
 @Composable
 private fun Keypad(onDigit: (Char) -> Unit, onBackspace: () -> Unit, onSubmit: () -> Unit) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         listOf("123", "456", "789").forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 row.forEach { digit ->
                     KeyButton(onClick = { onDigit(digit) }) {
                         Text(digit.toString(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -229,7 +287,7 @@ private fun Keypad(onDigit: (Char) -> Unit, onBackspace: () -> Unit, onSubmit: (
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             KeyButton(onClick = onBackspace) {
                 Icon(Icons.AutoMirrored.Outlined.Backspace, "Delete", modifier = Modifier.size(22.dp))
             }
@@ -237,7 +295,7 @@ private fun Keypad(onDigit: (Char) -> Unit, onBackspace: () -> Unit, onSubmit: (
                 Text("0", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             }
             KeyButton(onClick = onSubmit) {
-                Icon(Icons.Filled.Check, "Confirm", tint = PillCyan, modifier = Modifier.size(24.dp))
+                Icon(Icons.Filled.Check, "Confirm", tint = MaterialTheme.gallerix.accent, modifier = Modifier.size(24.dp))
             }
         }
     }
@@ -245,13 +303,15 @@ private fun Keypad(onDigit: (Char) -> Unit, onBackspace: () -> Unit, onSubmit: (
 
 @Composable
 private fun KeyButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    // a raised round key that sinks in while it is pressed
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     Box(
         Modifier
-            .size(62.dp)
+            .size(68.dp)
+            .then(if (pressed) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.gallerix.border, CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
 }

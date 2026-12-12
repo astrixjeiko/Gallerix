@@ -26,12 +26,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +46,11 @@ import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.DialogButton
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
@@ -143,44 +143,44 @@ fun VaultHideScreen(
             }
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                val gridState = rememberLazyGridState()
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(all, key = { it.id }) { item ->
-                        val on = item.id in picked
-                        Box {
-                            Thumb(
-                                item = item,
-                                selectionMode = true,
-                                selected = on,
-                                onOpen = { picked = if (on) picked - item.id else picked + item.id }
-                            )
-                            if (on) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(6.dp)
-                                        .size(22.dp)
-                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        "\u2713", color = MaterialTheme.colorScheme.onPrimary,
-                                        fontSize = 12.sp, fontWeight = FontWeight.Bold
-                                    )
-                                }
+ val gridState = rememberLazyGridState()
+LazyVerticalGrid(
+ state = gridState,
+                columns = GridCells.Fixed(columns),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(all, key = { it.id }) { item ->
+                    val on = item.id in picked
+                    Box {
+                        Thumb(
+                            item = item,
+                            selectionMode = true,
+                            selected = on,
+                            onOpen = { picked = if (on) picked - item.id else picked + item.id }
+                        )
+                        if (on) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(6.dp)
+                                    .size(22.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "\u2713", color = MaterialTheme.colorScheme.onPrimary,
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
                 }
-                FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 16.dp))
             }
+ FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 16.dp))
+}
         }
 
         Row(
@@ -210,21 +210,21 @@ fun VaultHideScreen(
     }
 
     if (showConfirm) {
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = { showConfirm = false },
             title = { Text("Hide ${batch.size} item(s)?") },
             text = {
                 Text(
                     "They will be encrypted and removed from your gallery and other apps. " +
-                            "Uninstalling Gallerix deletes them forever."
+                        "Uninstalling Gallerix deletes them forever."
                 )
             },
-            confirmButton = { Button(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },
-            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text("Cancel") } }
+            confirmButton = { DialogButton(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },
+            dismissButton = { DialogTextButton(onClick = { showConfirm = false }) { Text("Cancel") } }
         )
     }
     progress?.let { done ->
-        AlertDialog(
+        NeuAlertDialog(
             onDismissRequest = {},
             title = { Text("Hiding...") },
             text = {
