@@ -48,6 +48,7 @@ import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
+import com.astrix.gallerix.ui.components.slideshowPool
 
 @Composable
 fun AlbumDetailScreen(
@@ -72,6 +73,13 @@ fun AlbumDetailScreen(
     // Only the files that sit directly in this album, and that the filter lets through
     val list = remember(all, album?.path, filter) {
         if (album == null) emptyList() else all.filter { it.folderPath == album.path && filter.accepts(it) }
+    }
+    // The album slideshow (Settings): the albums inside this one take turns showing their pictures
+    val slideshow = settings.slideshow
+    val poolCache = remember(all, slideshow, filter) { HashMap<String, List<GalleryItem>>() }
+    val poolFor: (Album) -> List<GalleryItem> = { sub ->
+        if (!slideshow.enabled) emptyList()
+        else poolCache.getOrPut(sub.path.lowercase()) { slideshowPool(all, sub.path, filter, slideshow) }
     }
     val name = album?.name ?: "Album"
     val selected by vm.selected.collectAsStateWithLifecycle()
@@ -184,6 +192,8 @@ fun AlbumDetailScreen(
                             selectionMode = albumSelecting,
                             selected = key in albumSelection,
                             pinned = PinnedAlbums.isPinned(sub, settings.pinnedAlbums, settings.unpinnedAlbums),
+                            slideshow = slideshow,
+                            pool = poolFor(sub),
                             // Photos and albums are not selected together
                             onLongClick = { if (!selecting) vm.toggleAlbumSelect(key) }
                         )

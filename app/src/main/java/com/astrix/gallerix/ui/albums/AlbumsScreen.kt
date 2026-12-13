@@ -260,6 +260,10 @@ fun AlbumsScreen(
                             pool = poolFor(album),
                             subCovers = if (album.subfolders > 0)
                                 tree.children[album.path].orEmpty().take(4).map { it.cover }
+                            else emptyList(),
+                            // each picture of the mosaic cycles through its own album's pictures
+                            subPools = if (album.subfolders > 0 && slideshow.enabled)
+                                tree.children[album.path].orEmpty().take(4).map { poolFor(it) }
                             else emptyList()
                         )
                     }
@@ -631,7 +635,8 @@ internal fun AlbumCard(
     onLongClick: ((Album) -> Unit)? = null,
     subCovers: List<GalleryItem> = emptyList(),
     slideshow: SlideshowSettings = SlideshowSettings(),
-    pool: List<GalleryItem> = emptyList()
+    pool: List<GalleryItem> = emptyList(),
+    subPools: List<List<GalleryItem>> = emptyList()
 ) {
     val x = MaterialTheme.gallerix
     val haptic = LocalHapticFeedback.current
@@ -680,10 +685,15 @@ internal fun AlbumCard(
                 val gap = 3.dp
                 val mosaic = subCovers.take(4)
                 @Composable
-                fun Tile(cover: GalleryItem, modifier: Modifier) {
+                fun Tile(index: Int, modifier: Modifier) {
+                    val cover = mosaic[index]
                     Box(modifier.background(MaterialTheme.colorScheme.surface)) {
-                        SafeThumbnail(
-                            item = cover, size = 200, contentDescription = null,
+                        AlbumThumbnail(
+                            cover = cover,
+                            pool = subPools.getOrNull(index).orEmpty(),
+                            config = slideshow,
+                            seed = cover.id.hashCode() + index * 7919,
+                            size = 200, contentDescription = null,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -695,21 +705,21 @@ internal fun AlbumCard(
                 ) {
                     when (mosaic.size) {
                         2 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            Tile(mosaic[0], Modifier.weight(1f).fillMaxHeight())
-                            Tile(mosaic[1], Modifier.weight(1f).fillMaxHeight())
+                            Tile(0, Modifier.weight(1f).fillMaxHeight())
+                            Tile(1, Modifier.weight(1f).fillMaxHeight())
                         }
                         3 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                            Tile(mosaic[0], Modifier.weight(1f).fillMaxHeight())
+                            Tile(0, Modifier.weight(1f).fillMaxHeight())
                             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                                Tile(mosaic[1], Modifier.weight(1f).fillMaxWidth())
-                                Tile(mosaic[2], Modifier.weight(1f).fillMaxWidth())
+                                Tile(1, Modifier.weight(1f).fillMaxWidth())
+                                Tile(2, Modifier.weight(1f).fillMaxWidth())
                             }
                         }
                         else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
                             for (r in 0..1) {
                                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                                    Tile(mosaic[r * 2], Modifier.weight(1f).fillMaxHeight())
-                                    Tile(mosaic[r * 2 + 1], Modifier.weight(1f).fillMaxHeight())
+                                    Tile(r * 2, Modifier.weight(1f).fillMaxHeight())
+                                    Tile(r * 2 + 1, Modifier.weight(1f).fillMaxHeight())
                                 }
                             }
                         }

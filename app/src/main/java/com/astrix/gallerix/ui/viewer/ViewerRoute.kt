@@ -9,7 +9,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +25,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +36,7 @@ import com.astrix.gallerix.data.DateText
 import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.data.VideoThumbnails
 import com.astrix.gallerix.ui.components.DeleteChoiceDialog
 import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.LocalUndo
@@ -219,6 +223,7 @@ fun ViewerRoute(
 @Composable
 private fun InfoDialog(item: GalleryItem, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val undo = LocalUndo.current
     val zone = remember { ZoneId.systemDefault() }
     val locale = remember { Locale.getDefault() }
     val use24h = remember { DateFormat.is24HourFormat(context) }
@@ -260,6 +265,21 @@ private fun InfoDialog(item: GalleryItem, onDismiss: () -> Unit) {
                 DetailRow("Dimensions", size ?: if (details == null) "Reading..." else "Unknown")
                 if (item.isVideo && item.durationMs > 0) DetailRow("Length", formatDuration(item.durationMs))
                 DetailRow("Folder", item.folderPath)
+                if (item.isVideo) {
+                    // the frame chosen with "Set as thumbnail" in the viewer
+                    val frame = VideoThumbnails.frameFor(context, item.id)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            DetailRow("Thumbnail", if (frame == null) "Default" else "Custom frame at ${formatDuration(frame)}")
+                        }
+                        if (frame != null) {
+                            DialogTextButton(onClick = {
+                                VideoThumbnails.clear(context, item.id)
+                                undo.show("Thumbnail reset") { VideoThumbnails.set(context, item.id, frame) }
+                            }) { Text("Reset") }
+                        }
+                    }
+                }
             }
         },
         confirmButton = { DialogTextButton(onClick = onDismiss) { Text("Close") } }

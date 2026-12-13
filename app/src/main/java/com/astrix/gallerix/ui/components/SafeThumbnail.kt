@@ -24,7 +24,9 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
+import coil3.video.videoFrameMillis
 import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.data.VideoThumbnails
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -66,7 +68,9 @@ fun SafeThumbnail(
     contentDescription: String? = null
 ) {
     val context = LocalContext.current
-    val version = "${item.uri}|${item.relativePath}|${item.displayName}|${item.dateModified}|$size"
+    // A video can show a frame you picked ("Set as thumbnail" in the viewer) instead of its first one
+    val frame = if (item.isVideo) VideoThumbnails.frameFor(context, item.id) else null
+    val version = "${item.uri}|${item.relativePath}|${item.displayName}|${item.dateModified}|$size|f$frame"
 
     var attempt by remember(version) { mutableIntStateOf(0) }
     var epoch by remember(version) { mutableIntStateOf(0) }   // goes up to force a completely fresh load
@@ -100,6 +104,7 @@ fun SafeThumbnail(
             .size(size)
             .memoryCacheKey(version)
             .apply { if (item.isGif) decoderFactory(BitmapFactoryDecoder.Factory()) }
+            .apply { if (frame != null) videoFrameMillis(frame) }
             .build()
     }
 

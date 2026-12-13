@@ -103,3 +103,24 @@ private fun slideshowTransition(effect: String): ContentTransform = when (effect
     else ->
         fadeIn(tween(800)) togetherWith fadeOut(tween(800))
 }
+
+/**
+ * The pictures an album takes turns showing: everything inside it (sub-albums included) that the Albums filter and
+ * the slideshow settings allow, [SlideshowSettings.count] of them spread evenly, newest first.
+ * [items] is the whole library, in the order Settings > Sorting gives.
+ */
+fun slideshowPool(
+    items: List<GalleryItem>,
+    albumPath: String,
+    filter: com.astrix.gallerix.data.MediaFilter,
+    config: SlideshowSettings
+): List<GalleryItem> {
+    if (!config.enabled) return emptyList()
+    val prefix = albumPath.lowercase()
+    val matches = items.filter {
+        filter.accepts(it) && (config.videos || !it.isVideo) && (config.gifs || !it.isGif) &&
+                it.folderPath.lowercase().startsWith(prefix)
+    }
+    val n = config.count
+    return if (matches.size <= n) matches else List(n) { matches[(it * matches.size.toLong() / n).toInt()] }
+}

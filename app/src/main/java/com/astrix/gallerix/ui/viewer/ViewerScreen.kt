@@ -2,8 +2,6 @@
 
 package com.astrix.gallerix.ui.viewer
 
-import com.astrix.gallerix.ui.components.neuInset
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -13,19 +11,33 @@ import android.view.MotionEvent
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.verticalDrag
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -39,13 +51,28 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,7 +83,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -78,17 +104,20 @@ import androidx.media3.ui.PlayerView
 import com.astrix.gallerix.R
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.data.VideoThumbnails
+import com.astrix.gallerix.ui.components.LocalUndo
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SoftSlider
-import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.components.formatDuration
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.gallerix
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Hold-to-fast-forward: playback speed while a side of the screen is held. */
 private const val HOLD_SPEED = 2f
@@ -118,6 +147,7 @@ fun ViewerScreen(
     }
 
     val context = LocalContext.current
+    val undo = LocalUndo.current
     val pagerState = rememberPagerState(
         initialPage = vm.viewerStart.coerceIn(0, items.lastIndex)
     ) { items.size }
@@ -409,7 +439,22 @@ fun ViewerScreen(
                 // (player is a delegated value, so it is read once into a plain one for the null check)
                 val videoPlayer = player
                 if (current.isVideo && videoPlayer != null) {
-                    VideoControls(videoPlayer, muted = mutedNow, onToggleMute = { mutedNow = !mutedNow })
+                    VideoControls(
+                        videoPlayer,
+                        muted = mutedNow,
+                        onToggleMute = { mutedNow = !mutedNow },
+                        hasThumbnail = VideoThumbnails.frameFor(context, current.id) != null,
+                        onSetThumbnail = { ms ->
+                            // the frame you paused on becomes this video's thumbnail inside Gallerix
+                            val id = current.id
+                            val before = VideoThumbnails.frameFor(context, id)
+                            VideoThumbnails.set(context, id, ms)
+                            undo.show("Thumbnail set to ${formatDuration(ms)}") {
+                                if (before == null) VideoThumbnails.clear(context, id)
+                                else VideoThumbnails.set(context, id, before)
+                            }
+                        }
+                    )
                     Spacer(Modifier.height(12.dp))
                 }
                 Row(
@@ -471,7 +516,13 @@ private fun VideoPage(player: ExoPlayer?, isCurrent: Boolean) {
 
 /** The app's own video controls: a raised pill with play / pause, the time, a seek bar and the length. */
 @Composable
-private fun VideoControls(player: ExoPlayer, muted: Boolean, onToggleMute: () -> Unit) {
+private fun VideoControls(
+    player: ExoPlayer,
+    muted: Boolean,
+    onToggleMute: () -> Unit,
+    hasThumbnail: Boolean,
+    onSetThumbnail: (Long) -> Unit
+) {
     val x = MaterialTheme.gallerix
     var playing by remember { mutableStateOf(player.isPlaying) }
     var position by remember { mutableLongStateOf(player.currentPosition) }
@@ -561,6 +612,25 @@ private fun VideoControls(player: ExoPlayer, muted: Boolean, onToggleMute: () ->
                 if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                 if (muted) "Unmute" else "Mute",
                 tint = if (muted) x.textTertiary else x.accent,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        // use the frame on screen as this video's thumbnail (inside Gallerix)
+        Box(
+            Modifier
+                .size(38.dp)
+                .then(if (hasThumbnail) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
+                .clip(CircleShape)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                    onSetThumbnail(player.currentPosition)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.Image,
+                "Use this frame as the thumbnail",
+                tint = if (hasThumbnail) x.accent else x.textTertiary,
                 modifier = Modifier.size(20.dp)
             )
         }
