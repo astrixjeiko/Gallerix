@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -484,6 +485,79 @@ fun SegmentedControl(
                     Text(label, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = tint)
                 }
             }
+        }
+    }
+}
+
+/**
+ * A sunken capsule with [count] equal slots and a raised capsule that slides under the chosen one. [content] draws
+ * what is inside a slot (an icon, a number). Give it a width (Modifier.width / weight), the slots share it equally.
+ * [selectedIndex] -1 shows no capsule.
+ */
+@Composable
+fun SlidingPicker(
+    count: Int,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    slotHeight: Dp = 36.dp,
+    content: @Composable BoxScope.(index: Int, active: Boolean) -> Unit
+) {
+    val pos = remember { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex >= 0) pos.animateTo(selectedIndex.toFloat(), spring(dampingRatio = 0.85f, stiffness = 340f))
+    }
+    BoxWithConstraints(modifier.neuInset(999.dp).padding(4.dp)) {
+        val n = count.coerceAtLeast(1)
+        val gap = 4.dp
+        val slot = (maxWidth - gap * (n - 1)) / n
+        if (selectedIndex >= 0) {
+            Box(
+                Modifier
+                    .offset { IntOffset(((slot + gap).toPx() * pos.value).roundToInt(), 0) }
+                    .width(slot)
+                    .height(slotHeight)
+                    .neuRaised(999.dp, NeuDepth.Button)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            repeat(n) { i ->
+                Box(
+                    Modifier
+                        .width(slot)
+                        .height(slotHeight)
+                        .clip(CircleShape)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(i) },
+                    contentAlignment = Alignment.Center
+                ) { content(i, i == selectedIndex) }
+            }
+        }
+    }
+}
+
+/** A round radio button: a sunken ring, and a raised accent dot that grows in when chosen. */
+@Composable
+fun NeuRadio(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val x = MaterialTheme.gallerix
+    val dot by animateFloatAsState(
+        if (selected) 1f else 0f, spring(dampingRatio = 0.75f, stiffness = 380f), label = "radioDot"
+    )
+    Box(
+        modifier
+            .size(26.dp)
+            .neuInset(999.dp)
+            .clip(CircleShape)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (dot > 0.01f) {
+            Box(
+                Modifier
+                    .size(14.dp * dot)
+                    .neuRaised(999.dp, NeuDepth.Button)
+                    .padding(2.dp)
+                    .background(x.accent, CircleShape)
+            )
         }
     }
 }

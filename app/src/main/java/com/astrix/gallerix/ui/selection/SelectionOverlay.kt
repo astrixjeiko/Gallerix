@@ -1,6 +1,7 @@
 package com.astrix.gallerix.ui.selection
 
 import android.app.Activity
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,6 +65,7 @@ import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.DeleteChoiceDialog
 import com.astrix.gallerix.ui.components.DialogButton
 import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.LocalUndo
 import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RenameDialog
@@ -135,12 +137,16 @@ fun BoxScope.SelectionOverlay(
 
     // ---------- system approval dialogs ----------
 
+    val undo = LocalUndo.current
+    var pendingTrash by remember { mutableStateOf<List<Uri>>(emptyList()) }
+
     // Delete: one approval for the whole selection
     val deleteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            toast("Moved to Trash")
+            // the bar at the bottom says it, with an Undo that brings them back
+            undo.showTrashed(pendingTrash)
             vm.clearSelection()
             vm.refresh()
         }
@@ -253,10 +259,8 @@ fun BoxScope.SelectionOverlay(
         if (batch.isEmpty()) return
         val add = !allFavorite
         onSetFavorite(batch.map { it.id }, add)
-        toast(
-            if (add) (if (batch.size == 1) "Added to Favorites" else "Added ${batch.size} to Favorites")
-            else (if (batch.size == 1) "Removed from Favorites" else "Removed ${batch.size} from Favorites")
-        )
+        // taking hearts away shows the Undo bar instead of a message
+        if (add) toast(if (batch.size == 1) "Added to Favorites" else "Added ${batch.size} to Favorites")
         vm.clearSelection()
     }
 
@@ -434,6 +438,7 @@ fun BoxScope.SelectionOverlay(
             count = batch.size,
             onTrash = {
                 deleteBatch = null
+                pendingTrash = batch.map { it.uri }
                 deleteLauncher.launch(
                     IntentSenderRequest.Builder(
                         FileOps.trashRequest(context, batch.map { it.uri }, true)

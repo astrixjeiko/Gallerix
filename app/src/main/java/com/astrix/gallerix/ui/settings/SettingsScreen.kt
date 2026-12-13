@@ -3,6 +3,7 @@ package com.astrix.gallerix.ui.settings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.R
 import com.astrix.gallerix.data.GroupBy
 import com.astrix.gallerix.data.SettingsViewModel
+import com.astrix.gallerix.data.SlideshowEffect
 import com.astrix.gallerix.data.SortBy
 import com.astrix.gallerix.ui.components.BrandFooter
 import com.astrix.gallerix.ui.components.ChoiceRow
@@ -74,6 +76,8 @@ fun SettingsScreen(
 
     // Sliders keep a local value while dragging and save only when released
     var quality by remember(s.saveQuality) { mutableFloatStateOf(s.saveQuality.toFloat()) }
+
+    var slideSeconds by remember(s.slideshow.seconds) { mutableFloatStateOf(s.slideshow.seconds.toFloat()) }
 
     // Date and size sort newest / largest first by nature, names run A to Z. "Reverse sort" flips that.
     val naturalDescending = s.sortBy != SortBy.NAME
@@ -126,6 +130,86 @@ fun SettingsScreen(
                     checked = s.groupAlbums,
                     onChange = settingsVm::setGroupAlbums
                 )
+            }
+
+            // ---- Album slideshow: album covers that take turns showing pictures ----
+            SettingsGroup("Album slideshow") {
+                val show = s.slideshow
+                SettingToggleRow(
+                    title = "Slideshow covers",
+                    subtitle = "Album covers take turns showing pictures from inside the album.",
+                    checked = show.enabled,
+                    onChange = { settingsVm.setSlideshow(show.copy(enabled = it)) }
+                )
+                AnimatedVisibility(visible = show.enabled) {
+                    Column {
+                        SettingDivider()
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            SettingLabel("Change every")
+                            Text(
+                                "${slideSeconds.roundToInt()} s",
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.gallerix.ocean
+                            )
+                        }
+                        SoftSlider(
+                            value = (slideSeconds - 2f) / 13f,                 // 2 to 15 seconds
+                            onValueChange = { slideSeconds = (2f + it * 13f).roundToInt().toFloat() },
+                            onValueChangeFinished = { settingsVm.setSlideshow(show.copy(seconds = slideSeconds.roundToInt())) }
+                        )
+                        SettingDivider()
+                        SettingLabel("Order")
+                        SegmentedControl(
+                            listOf("order" to "In order", "random" to "Random"),
+                            selected = if (show.random) "random" else "order",
+                            onSelect = { settingsVm.setSlideshow(show.copy(random = it == "random")) }
+                        )
+                        SettingDivider()
+                        SettingLabel("Animation")
+                        SegmentedControl(
+                            listOf(
+                                SlideshowEffect.FADE to "Fade",
+                                SlideshowEffect.SLIDE to "Slide",
+                                SlideshowEffect.ZOOM to "Zoom"
+                            ),
+                            selected = show.effect,
+                            onSelect = { settingsVm.setSlideshow(show.copy(effect = it)) }
+                        )
+                        SettingDivider()
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            SettingLabel("Pictures per album", Modifier.weight(1f))
+                            Box(Modifier.offset(y = (-4).dp)) {
+                                ChoiceRow(
+                                    listOf("3" to "3", "5" to "5", "8" to "8", "12" to "12"),
+                                    selected = show.count.toString(),
+                                    onSelect = { settingsVm.setSlideshow(show.copy(count = it.toInt())) }
+                                )
+                            }
+                        }
+                        SettingHint("Spread through the album, newest first. More pictures means more to load.")
+                        SettingDivider()
+                        SettingToggleRow(
+                            title = "Include videos",
+                            subtitle = "Show a video's first picture",
+                            checked = show.videos,
+                            onChange = { settingsVm.setSlideshow(show.copy(videos = it)) }
+                        )
+                        SettingDivider()
+                        SettingToggleRow(
+                            title = "Include GIFs",
+                            subtitle = "Show a GIF's first picture",
+                            checked = show.gifs,
+                            onChange = { settingsVm.setSlideshow(show.copy(gifs = it)) }
+                        )
+                        SettingDivider()
+                        SettingToggleRow(
+                            title = "One after another",
+                            subtitle = "Albums change at different moments, not all at once.",
+                            checked = show.stagger,
+                            onChange = { settingsVm.setSlideshow(show.copy(stagger = it)) }
+                        )
+                    }
+                }
             }
 
             // ---- Sorting: one list, one choice, plus a Reverse switch ----

@@ -3,14 +3,16 @@ package com.astrix.gallerix.ui.collage
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,7 +38,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,10 +75,12 @@ import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.NeuRadio
 import com.astrix.gallerix.ui.components.OptionButton
 import com.astrix.gallerix.ui.components.PanelTitle
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingHint
+import com.astrix.gallerix.ui.components.SlidingPicker
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.ValueTag
@@ -347,8 +349,8 @@ fun CollageScreen(
                         }
                         if (fillTemplates.size > 1) {
                             Row(
-                                Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 fillTemplates.forEachIndexed { i, t ->
@@ -611,7 +613,7 @@ private fun SaveDialog(
                             .clickable { preset = p },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(selected = preset == p, onClick = { preset = p })
+                        NeuRadio(selected = preset == p, onClick = { preset = p }, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         Column {
                             Text(p.label)
                             Text(
@@ -673,7 +675,10 @@ private fun SmoothSlider(value: Float, onValueChange: (Float) -> Unit) {
     SoftSlider(value = value, onValueChange = onValueChange)
 }
 
-/** A tiny drawing of a layout, in the shape of the chosen ratio (Fill mode). */
+/**
+ * A tiny drawing of a layout, in the shape of the chosen ratio (Fill mode). Raised when not chosen; when chosen it
+ * sinks in and its squares take the accent colour.
+ */
 @Composable
 private fun LayoutThumb(
     template: CollageTemplate,
@@ -681,32 +686,38 @@ private fun LayoutThumb(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val cellColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val border = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-    Canvas(
+    val x = MaterialTheme.gallerix
+    val cellColor by animateColorAsState(
+        if (selected) x.accent else x.textTertiary.copy(alpha = 0.8f), tween(250), label = "thumbCells"
+    )
+    Box(
         Modifier
-            .height(52.dp)
-            .aspectRatio(ratio.aspect)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(2.dp, border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .then(if (selected) Modifier.neuInset(14.dp) else Modifier.neuRaised(14.dp, NeuDepth.Button))
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(7.dp)
     ) {
-        val gap = 3.dp.toPx()
-        CollageRenderer.cellRects(template.cells, size.width, size.height, gap).forEach { r ->
-            drawRoundRect(
-                cellColor,
-                Offset(r.left, r.top),
-                Size(r.width(), r.height()),
-                CornerRadius(2.dp.toPx())
-            )
+        Canvas(
+            Modifier
+                .height(44.dp)
+                .aspectRatio(ratio.aspect)
+        ) {
+            val gap = 3.dp.toPx()
+            CollageRenderer.cellRects(template.cells, size.width, size.height, gap).forEach { r ->
+                drawRoundRect(
+                    cellColor,
+                    Offset(r.left, r.top),
+                    Size(r.width(), r.height()),
+                    CornerRadius(2.dp.toPx())
+                )
+            }
         }
     }
 }
 
 /**
  * Fit mode: how the photos are lined up. The left switch picks the direction (columns side by side, or rows
- * on top of each other), the bar beside it picks how many. 1 is one long strip.
+ * on top of each other), the bar beside it picks how many. 1 is one long strip. Both slide to the new choice.
  */
 @Composable
 private fun FitLayoutControl(
@@ -718,50 +729,35 @@ private fun FitLayoutControl(
 ) {
     val x = MaterialTheme.gallerix
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        // direction: rows or columns
-        Row(Modifier.neuInset(999.dp).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(false to Icons.Outlined.ViewStream, true to Icons.Outlined.ViewColumn).forEach { (isVertical, icon) ->
-                val active = vertical == isVertical
-                Box(
-                    Modifier
-                        .size(width = 44.dp, height = 36.dp)
-                        .then(if (active) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier)
-                        .clip(CircleShape)
-                        .clickable { onOrientation(isVertical) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        icon, if (isVertical) "Columns" else "Rows",
-                        tint = if (active) x.accent else x.textTertiary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+        // direction: rows or columns (two slots of 44 dp)
+        SlidingPicker(
+            count = 2,
+            selectedIndex = if (vertical) 1 else 0,
+            onSelect = { onOrientation(it == 1) },
+            modifier = Modifier.width(100.dp)
+        ) { i, active ->
+            val tint by animateColorAsState(if (active) x.accent else x.textTertiary, tween(250), label = "dirTint")
+            Icon(
+                if (i == 1) Icons.Outlined.ViewColumn else Icons.Outlined.ViewStream,
+                if (i == 1) "Columns" else "Rows",
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
         }
         Spacer(Modifier.width(12.dp))
         // how many
-        Row(
-            Modifier.weight(1f).neuInset(999.dp).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            counts.forEach { c ->
-                val active = c == count
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .then(if (active) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier)
-                        .clip(CircleShape)
-                        .clickable { onCount(c) }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "$c",
-                        fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
-                        color = if (active) x.accent else x.textTertiary
-                    )
-                }
-            }
+        SlidingPicker(
+            count = counts.size,
+            selectedIndex = counts.indexOf(count),
+            onSelect = { onCount(counts[it]) },
+            modifier = Modifier.weight(1f)
+        ) { i, active ->
+            val tint by animateColorAsState(if (active) x.accent else x.textTertiary, tween(250), label = "countTint")
+            Text(
+                "${counts[i]}",
+                fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold,
+                color = tint
+            )
         }
     }
 }

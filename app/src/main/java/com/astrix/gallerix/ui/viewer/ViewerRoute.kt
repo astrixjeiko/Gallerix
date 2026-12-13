@@ -1,6 +1,7 @@
 package com.astrix.gallerix.ui.viewer
 
 import android.app.Activity
+import android.net.Uri
 import android.text.format.DateFormat
 import android.text.format.Formatter
 import android.widget.Toast
@@ -34,6 +35,7 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.DeleteChoiceDialog
 import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.LocalUndo
 import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.RenameDialog
 import com.astrix.gallerix.ui.components.formatDuration
@@ -64,6 +66,8 @@ fun ViewerRoute(
     var copyItem by remember { mutableStateOf<GalleryItem?>(null) }
     var pendingMove by remember { mutableStateOf<Pair<GalleryItem, String>?>(null) }
     var pendingDelete by remember { mutableStateOf(false) }
+    var pendingTrashUri by remember { mutableStateOf<Uri?>(null) }
+    val undo = LocalUndo.current
     var pendingPermanent by remember { mutableStateOf(false) }
     var deleteItem by remember { mutableStateOf<GalleryItem?>(null) }
     var renameItem by remember { mutableStateOf<GalleryItem?>(null) }
@@ -96,7 +100,8 @@ fun ViewerRoute(
                     onBack()
                 }
             } else if (deleting) {
-                Toast.makeText(context, "Moved to Trash", Toast.LENGTH_SHORT).show()
+                // the bar at the bottom says it, with an Undo that brings it back
+                pendingTrashUri?.let { undo.showTrashed(listOf(it)) }
                 vm.refresh()
                 onBack()
             } else if (permanent) {
@@ -160,6 +165,7 @@ fun ViewerRoute(
             onTrash = {
                 deleteItem = null
                 pendingDelete = true
+                pendingTrashUri = item.uri
                 approval.launch(
                     IntentSenderRequest.Builder(FileOps.trashRequest(context, listOf(item.uri), true)).build()
                 )

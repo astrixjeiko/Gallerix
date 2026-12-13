@@ -38,7 +38,6 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -73,8 +72,12 @@ class ReorderState internal constructor(
     private val scrollBy: (suspend (Float) -> Float)?,
     /** true when scrolling moves the whole container on screen (a plain Column inside a scrolling parent) */
     private val containerScrolls: Boolean,
-    private val edgeTop: () -> Float,
-    private val edgeBottom: () -> Float,
+    /** The visible part of the scrolling list, in window coordinates: top and bottom. Null = the container itself. */
+    private val viewport: (() -> Pair<Float, Float>)?,
+    /** How close to the top or bottom of the viewport the finger must get before the list scrolls. */
+    private val edgeMargin: Float,
+    /** Part of the bottom of the viewport that is covered (for example by the floating tab bar). */
+    private val bottomGuard: Float,
     private val haptic: HapticFeedback
 ) {
     /** The row being dragged, or -1. It follows the row as it passes others. */
@@ -83,6 +86,7 @@ class ReorderState internal constructor(
     private var fingerY by mutableFloatStateOf(0f)     // the finger, in container coordinates
     private var grab = 0f                              // where in the row the finger holds it
     internal var containerWindowY = 0f
+    internal var containerHeight = 0f
     internal var handleWindowY = 0f
     private var settling = false
     private var job: Job? = null
@@ -150,8 +154,9 @@ class ReorderState internal constructor(
         val scroll = scrollBy ?: return
         while (scope.isActive && draggedIndex >= 0) {
             val fingerInWindow = containerWindowY + fingerY
-            val top = edgeTop()
-            val bottom = edgeBottom()
+            val bounds = viewport?.invoke() ?: (containerWindowY to containerWindowY + containerHeight)
+            val top = bounds.first + edgeMargin
+            val bottom = bounds.second - bottomGuard - edgeMargin
             val delta = when {
                 fingerInWindow < top -> -min(36f, (top - fingerInWindow) * 0.18f)
                 fingerInWindow > bottom -> min(36f, (fingerInWindow - bottom) * 0.18f)
@@ -169,7 +174,10 @@ class ReorderState internal constructor(
 
 /** Marks the list as the place rows are dragged in. */
 fun Modifier.reorderContainer(state: ReorderState): Modifier =
-    this.onGloballyPositioned { state.containerWindowY = it.positionInWindow().y }
+    this.onGloballyPositioned {
+        state.containerWindowY = it.positionInWindow().y
+        state.containerHeight = it.size.height.toFloat()
+    }
 
 /** Put this on the grip of a row. [index] says which row it is now (it changes as rows swap). */
 fun Modifier.reorderHandle(state: ReorderState, index: () -> Int): Modifier =
@@ -222,12 +230,12 @@ fun DragHandle(handle: Modifier, modifier: Modifier = Modifier) {
 fun rememberLazyReorderState(
     listState: LazyListState,
     onMove: (from: Int, to: Int) -> Unit,
-    onDrop: () -> Unit = {}
+    onDrop: () -> Unit = {},
+    bottomGuard: Dp = 0.dp
 ): ReorderState {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val windowHeight = LocalWindowInfo.current.containerSize.height
     val latestMove by rememberUpdatedState(onMove)
     val latestDrop by rememberUpdatedState(onDrop)
     return remember(listState) {
@@ -242,8 +250,9 @@ fun rememberLazyReorderState(
             onDrop = { latestDrop() },
             scrollBy = { listState.scrollBy(it) },
             containerScrolls = false,
-            edgeTop = { with(density) { 150.dp.toPx() } },
-            edgeBottom = { windowHeight - with(density) { 190.dp.toPx() } },
+            viewport = null,
+            edgeMargin = with(density) { 72.dp.toPx() },
+            bottomGuard = with(density) { bottomGuard.toPx() },
             haptic = haptic
         )
     }
@@ -264,12 +273,16 @@ fun <T : Any> ReorderableColumn(
     modifier: Modifier = Modifier,
     spacing: Dp = 12.dp,
     scrollBy: (suspend (Float) -> Float)? = null,
+    /** The visible part of the scrolling list this column is in (top and bottom, window coordinates). */
+    viewport: (() -> Pair<Float, Float>)? = null,
+    /** Height at the bottom of the viewport that is covered, for example by the floating tab bar. */
+    bottomGuard: Dp = 0.dp,
     content: @Composable (item: T, handle: Modifier, dragging: Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val viewportNow by rememberUpdatedState(viewport)
     // a working copy, so the rows can swap at once while dragging (the saved order may arrive a moment later)
     val local = remember(items) { mutableStateListOf<T>().apply { addAll(items) } }
     val localNow by rememberUpdatedState(local)
@@ -293,8 +306,9 @@ fun <T : Any> ReorderableColumn(
             onDrop = { reorderNow(localNow.toList()) },
             scrollBy = scrollBy,
             containerScrolls = true,
-            edgeTop = { with(density) { 150.dp.toPx() } },
-            edgeBottom = { windowHeight - with(density) { 190.dp.toPx() } },
+            viewport = { viewportNow?.invoke() ?: (0f to Float.MAX_VALUE) },
+            edgeMargin = with(density) { 72.dp.toPx() },
+            bottomGuard = with(density) { bottomGuard.toPx() },
             haptic = haptic
         )
     }

@@ -1,6 +1,8 @@
 package com.astrix.gallerix.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,8 +10,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -119,7 +123,7 @@ fun ColorSelector(
 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 3.dp),
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -388,20 +392,34 @@ fun ColorPicker(
 }
 
 /** One round swatch. A transparent swatch shows the checkerboard with a red slash. */
+/** The frame all swatches share: a raised round button, sunken when chosen, with the color inside a thin ring. */
+@Composable
+private fun SwatchFrame(selected: Boolean, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val x = MaterialTheme.gallerix
+    val ring by animateColorAsState(if (selected) x.accent else x.border, tween(250), label = "swatchRing")
+    Box(
+        Modifier
+            .size(42.dp)
+            .then(if (selected) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
+            .clip(CircleShape)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .border(if (selected) 2.dp else 1.dp, ring, CircleShape),
+            content = content
+        )
+    }
+}
+
 @Composable
 private fun ColorDot(argb: Int, selected: Boolean, onClick: () -> Unit) {
     val transparent = ColorMath.alphaOf(argb) == 0
-    Box(
-        Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .border(
-                if (selected) 3.dp else 1.dp,
-                if (selected) MaterialTheme.gallerix.ocean else MaterialTheme.gallerix.border,
-                CircleShape
-            )
-            .clickable(onClick = onClick)
-    ) {
+    SwatchFrame(selected, onClick) {
         if (transparent) {
             Checkerboard(Modifier.fillMaxSize(), 6.dp)
             Canvas(Modifier.fillMaxSize()) {
@@ -422,22 +440,11 @@ private fun ColorDot(argb: Int, selected: Boolean, onClick: () -> Unit) {
 /** The rainbow swatch with a plus: opens or closes the full picker. */
 @Composable
 private fun CustomColorDot(selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .border(
-                if (selected) 3.dp else 1.dp,
-                if (selected) MaterialTheme.gallerix.ocean else MaterialTheme.gallerix.border,
-                CircleShape
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
+    SwatchFrame(selected, onClick) {
         Canvas(Modifier.fillMaxSize()) {
             drawCircle(Brush.sweepGradient(HueColors))
         }
-        Canvas(Modifier.size(14.dp)) {
+        Canvas(Modifier.size(14.dp).align(Alignment.Center)) {
             val s = 2.dp.toPx()
             drawLine(Color.White, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), s, StrokeCap.Round)
             drawLine(Color.White, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), s, StrokeCap.Round)

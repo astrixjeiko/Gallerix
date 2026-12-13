@@ -65,8 +65,11 @@ import com.astrix.gallerix.ui.collage.CollageScreen
 import com.astrix.gallerix.ui.components.FloatingTabBar
 import com.astrix.gallerix.ui.components.LocalMediaProblemReporter
 import com.astrix.gallerix.ui.components.LocalMediaReloadTick
+import com.astrix.gallerix.ui.components.LocalUndo
 import com.astrix.gallerix.ui.components.PermissionGate
 import com.astrix.gallerix.ui.components.TabSpec
+import com.astrix.gallerix.ui.components.UndoHost
+import com.astrix.gallerix.ui.components.rememberUndoController
 import com.astrix.gallerix.ui.compress.CompressScreen
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
@@ -167,6 +170,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vault.relock(); vm.onAppStopped() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onAppStarted() }
     val reloadTick by vm.reloadTick.collectAsStateWithLifecycle()
+    val undo = rememberUndoController(onRestored = { vm.refresh() })
+    LaunchedEffect(Unit) { settingsVm.undoEvents.collect { undo.show(it.text, it.undo) } }
 
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -219,7 +224,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
     ) {
         CompositionLocalProvider(
             LocalMediaProblemReporter provides { vm.reportUnreadable(it) },
-            LocalMediaReloadTick provides reloadTick
+            LocalMediaReloadTick provides reloadTick,
+            LocalUndo provides undo
         ) {
             Box(Modifier.fillMaxSize()) {
                 NavHost(
@@ -548,6 +554,11 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
                     )
                 }
+                UndoHost(
+                    controller = undo,
+                    bottomOffset = if (showBar && !barHidden) 96.dp else if (selecting) 112.dp else 24.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
         }
     }

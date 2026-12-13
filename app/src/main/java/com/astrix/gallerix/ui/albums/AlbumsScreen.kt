@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -36,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -58,6 +60,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,7 +74,9 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
+import com.astrix.gallerix.data.SlideshowSettings
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.AlbumThumbnail
 import com.astrix.gallerix.ui.components.DragHandle
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
@@ -127,6 +133,29 @@ fun AlbumsScreen(
         allItems.filter { it.id.toString() in settings.favoriteIds }
     }
 
+    // The album slideshow (Settings): which pictures each album cycles through. Worked out once per album, only when needed.
+    val slideshow = settings.slideshow
+    val poolCache = remember(allItems, slideshow.enabled, slideshow.count, slideshow.videos, slideshow.gifs, filter) {
+        HashMap<String, List<GalleryItem>>()
+    }
+    val poolFor: (Album) -> List<GalleryItem> = { album ->
+        if (!slideshow.enabled) emptyList()
+        else poolCache.getOrPut(album.path.lowercase()) {
+            val prefix = album.path.lowercase()
+            sampleEvenly(
+                allItems.filter {
+                    filter.accepts(it) && (slideshow.videos || !it.isVideo) && (slideshow.gifs || !it.isGif) &&
+                            it.folderPath.lowercase().startsWith(prefix)
+                },
+                slideshow.count
+            )
+        }
+    }
+    val favoritePool = remember(favorites, slideshow.enabled, slideshow.count, slideshow.videos, slideshow.gifs) {
+        if (!slideshow.enabled) emptyList()
+        else sampleEvenly(favorites.filter { (slideshow.videos || !it.isVideo) && (slideshow.gifs || !it.isGif) }, slideshow.count)
+    }
+
     // Pinned albums, ordered like the photos (Settings > Sorting)
     val pinned = remember(tree, settings.pinnedAlbums, settings.unpinnedAlbums, settings.pinnedOrder, settings.sortBy, settings.sortDescending, grouped) {
         PinnedAlbums.resolve(
@@ -166,7 +195,17 @@ fun AlbumsScreen(
                     onClick = onOpenSearch
                 )
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            // where the grid is on screen, so dragging a pinned album near its top or bottom edge scrolls it
+            var gridBounds by remember { mutableStateOf(0f to 0f) }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onGloballyPositioned {
+                        val top = it.positionInWindow().y
+                        gridBounds = top to (top + it.size.height)
+                    }
+            ) {
                 val gridState = rememberLazyGridState()
                 LazyVerticalGrid(
                     state = gridState,
@@ -181,7 +220,10 @@ fun AlbumsScreen(
                     modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
                 ) {
                     item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
-                        FavoritesCard(count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites)
+                        FavoritesCard(
+                            count = favorites.size, cover = favorites.firstOrNull(), onClick = onOpenFavorites,
+                            pool = favoritePool, slideshow = slideshow
+                        )
                     }
                     if (pinned.isNotEmpty()) {
                         item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
@@ -193,7 +235,11 @@ fun AlbumsScreen(
                                 onClick = open,
                                 onLongClick = startSelecting,
                                 onReorder = onReorderPinned,
-                                onScrollBy = { gridState.scrollBy(it) }
+                                onScrollBy = { gridState.scrollBy(it) },
+                                gridViewport = { gridBounds },
+                                slideshow = slideshow,
+                                poolFor = poolFor,
+                                onUnpin = { onSetPinned(listOf(it.path), false) }
                             )
                         }
                     }
@@ -210,6 +256,8 @@ fun AlbumsScreen(
                             selected = album.path.lowercase() in selection,
                             pinned = isPinned(album),
                             onLongClick = startSelecting,
+                            slideshow = slideshow,
+                            pool = poolFor(album),
                             subCovers = if (album.subfolders > 0)
                                 tree.children[album.path].orEmpty().take(4).map { it.cover }
                             else emptyList()
@@ -257,7 +305,13 @@ private fun SectionHeader(title: String, trailing: String) {
 
 /** The wide card at the top: the newest favorite, how many there are, and a chevron. */
 @Composable
-private fun FavoritesCard(count: Int, cover: GalleryItem?, onClick: () -> Unit) {
+private fun FavoritesCard(
+    count: Int,
+    cover: GalleryItem?,
+    onClick: () -> Unit,
+    pool: List<GalleryItem> = emptyList(),
+    slideshow: SlideshowSettings = SlideshowSettings()
+) {
     val x = MaterialTheme.gallerix
     val shape = RoundedCornerShape(26.dp)
     Row(
@@ -275,8 +329,9 @@ private fun FavoritesCard(count: Int, cover: GalleryItem?, onClick: () -> Unit) 
     ) {
         Box(Modifier.size(60.dp)) {
             if (cover != null) {
-                SafeThumbnail(
-                    item = cover, size = 200, contentDescription = "Favorites",
+                AlbumThumbnail(
+                    cover = cover, pool = pool, config = slideshow, seed = 7,
+                    size = 200, contentDescription = "Favorites",
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
                 )
             } else {
@@ -328,7 +383,11 @@ private fun PinnedSection(
     onClick: (Album) -> Unit,
     onLongClick: (Album) -> Unit,
     onReorder: (List<String>) -> Unit,
-    onScrollBy: (suspend (Float) -> Float)? = null
+    onScrollBy: (suspend (Float) -> Float)? = null,
+    gridViewport: (() -> Pair<Float, Float>)? = null,
+    slideshow: SlideshowSettings = SlideshowSettings(),
+    poolFor: (Album) -> List<GalleryItem> = { emptyList() },
+    onUnpin: (Album) -> Unit = {}
 ) {
     val background = MaterialTheme.colorScheme.background
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -357,9 +416,11 @@ private fun PinnedSection(
                 key = { it.path.lowercase() },
                 onReorder = { list -> onReorder(list.map { it.path.lowercase() }) },
                 spacing = 12.dp,
-                scrollBy = onScrollBy
+                scrollBy = onScrollBy,
+                viewport = gridViewport,
+                bottomGuard = 110.dp          // the floating tab bar covers the bottom of the list
             ) { album, handle, dragging ->
-                ArrangeRow(album = album, hint = hintFor(album), handle = handle, dragging = dragging)
+                ArrangeRow(album = album, hint = hintFor(album), handle = handle, dragging = dragging, onUnpin = { onUnpin(album) })
             }
         } else Box {
             Column(
@@ -375,7 +436,9 @@ private fun PinnedSection(
                                 modifier = Modifier.weight(1f),
                                 hint = hintFor(album),
                                 selectionMode = selecting,
-                                selected = album.path.lowercase() in selection
+                                selected = album.path.lowercase() in selection,
+                                slideshow = slideshow,
+                                pool = poolFor(album)
                             )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -417,8 +480,10 @@ private fun ArrangeRow(
     album: Album,
     hint: String?,
     handle: Modifier,
-    dragging: Boolean
+    dragging: Boolean,
+    onUnpin: () -> Unit
 ) {
+    val x = MaterialTheme.gallerix
     Row(
         Modifier
             .fillMaxWidth()
@@ -440,6 +505,22 @@ private fun ArrangeRow(
                 fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+        }
+        // take the pin off (it can be undone from the bar that appears at the bottom)
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .size(36.dp)
+                .neuRaised(999.dp, NeuDepth.Button)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onUnpin
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Filled.Close, "Unpin ${album.name}", tint = x.textTertiary, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -476,7 +557,9 @@ private fun PinnedTile(
     modifier: Modifier = Modifier,
     hint: String?,
     selectionMode: Boolean,
-    selected: Boolean
+    selected: Boolean,
+    slideshow: SlideshowSettings = SlideshowSettings(),
+    pool: List<GalleryItem> = emptyList()
 ) {
     val x = MaterialTheme.gallerix
     val haptic = LocalHapticFeedback.current
@@ -499,8 +582,9 @@ private fun PinnedTile(
             .padding(start = 10.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SafeThumbnail(
-            item = album.cover, size = 120, contentDescription = album.name,
+        AlbumThumbnail(
+            cover = album.cover, pool = pool, config = slideshow, seed = album.path.hashCode(),
+            size = 120, contentDescription = album.name,
             modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
         )
         Spacer(Modifier.width(10.dp))
@@ -545,7 +629,9 @@ internal fun AlbumCard(
     selected: Boolean = false,
     pinned: Boolean = false,
     onLongClick: ((Album) -> Unit)? = null,
-    subCovers: List<GalleryItem> = emptyList()
+    subCovers: List<GalleryItem> = emptyList(),
+    slideshow: SlideshowSettings = SlideshowSettings(),
+    pool: List<GalleryItem> = emptyList()
 ) {
     val x = MaterialTheme.gallerix
     val haptic = LocalHapticFeedback.current
@@ -630,10 +716,9 @@ internal fun AlbumCard(
                     }
                 }
             } else {
-                SafeThumbnail(
-                    item = album.cover,
-                    size = 400,
-                    contentDescription = album.name,
+                AlbumThumbnail(
+                    cover = album.cover, pool = pool, config = slideshow, seed = album.path.hashCode(),
+                    size = 400, contentDescription = album.name,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -691,3 +776,7 @@ internal fun AlbumCard(
         }
     }
 }
+
+/** [count] pictures spread evenly through the list (so an album's pictures are not all from the same day). */
+private fun sampleEvenly(list: List<GalleryItem>, count: Int): List<GalleryItem> =
+    if (list.size <= count) list else List(count) { list[(it * list.size.toLong() / count).toInt()] }
