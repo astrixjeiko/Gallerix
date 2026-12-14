@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -30,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,14 +40,18 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.AlbumChipRow
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.albumSections
+import com.astrix.gallerix.ui.components.groupIntoAlbums
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
+import com.astrix.gallerix.ui.theme.gallerix
 
 /**
  * The gallery picker that opens after you choose a tool.
@@ -84,6 +88,12 @@ fun MediaPickerScreen(
     LaunchedEffect(columns) { cols = columns }
     val noun = tool.noun
 
+    // The pictures sorted into albums: chips at the top, and under "All" a name above each album's pictures
+    val albums = remember(candidates) { groupIntoAlbums(candidates) }
+    var albumKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeKey = albumKey?.takeIf { k -> albums.any { it.key == k } }
+    val pickedSet = remember(picked) { picked.toSet() }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
@@ -111,8 +121,18 @@ fun MediaPickerScreen(
                 Text("No $noun found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
+            AlbumChipRow(
+                albums = albums,
+                selectedKey = activeKey,
+                total = candidates.size,
+                totalPicked = picked.size,
+                badge = { album -> album.items.count { it.id in pickedSet } },
+                onSelect = { albumKey = it }
+            )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val gridState = rememberLazyGridState()
+                // choosing another album starts at its top
+                LaunchedEffect(activeKey) { gridState.scrollToItem(0) }
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(cols),
@@ -126,7 +146,7 @@ fun MediaPickerScreen(
                             onColumnsChange(it)
                         }
                 ) {
-                    items(candidates, key = { it.id }) { item ->
+                    albumSections(albums, activeKey) { item ->
                         val index = picked.indexOf(item.id)
                         Box {
                             Thumb(
@@ -149,10 +169,10 @@ fun MediaPickerScreen(
                                         .align(Alignment.TopEnd)
                                         .padding(6.dp)
                                         .size(22.dp)
-                                        .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                        .background(MaterialTheme.gallerix.accent, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text("${index + 1}", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("${index + 1}", color = MaterialTheme.colorScheme.background, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -30,10 +29,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.ui.components.AlbumChipRow
 import com.astrix.gallerix.ui.components.DialogButton
 import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.FastScrollbar
@@ -54,8 +56,11 @@ import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.albumSections
+import com.astrix.gallerix.ui.components.groupIntoAlbums
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +81,10 @@ fun VaultHideScreen(
     val scope = rememberCoroutineScope()
     val all by vm.items.collectAsStateWithLifecycle()
     var picked by remember { mutableStateOf(setOf<Long>()) }
+    // The library sorted into albums: chips at the top, and under "All" a name above each album's pictures
+    val albums = remember(all) { groupIntoAlbums(all) }
+    var albumKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeKey = albumKey?.takeIf { k -> albums.any { it.key == k } }
     var batch by remember { mutableStateOf<List<GalleryItem>>(emptyList()) }
     var showConfirm by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Int?>(null) }
@@ -142,45 +151,54 @@ fun VaultHideScreen(
                 Text("Nothing to hide.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
+            AlbumChipRow(
+                albums = albums,
+                selectedKey = activeKey,
+                total = all.size,
+                totalPicked = picked.size,
+                badge = { album -> album.items.count { it.id in picked } },
+                onSelect = { albumKey = it }
+            )
             Box(Modifier.weight(1f).fillMaxWidth()) {
- val gridState = rememberLazyGridState()
-LazyVerticalGrid(
- state = gridState,
-                columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(all, key = { it.id }) { item ->
-                    val on = item.id in picked
-                    Box {
-                        Thumb(
-                            item = item,
-                            selectionMode = true,
-                            selected = on,
-                            onOpen = { picked = if (on) picked - item.id else picked + item.id }
-                        )
-                        if (on) {
-                            Box(
-                                Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(22.dp)
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "\u2713", color = MaterialTheme.colorScheme.onPrimary,
-                                    fontSize = 12.sp, fontWeight = FontWeight.Bold
-                                )
+                val gridState = rememberLazyGridState()
+                LaunchedEffect(activeKey) { gridState.scrollToItem(0) }
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Fixed(columns),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    albumSections(albums, activeKey) { item ->
+                        val on = item.id in picked
+                        Box {
+                            Thumb(
+                                item = item,
+                                selectionMode = true,
+                                selected = on,
+                                onOpen = { picked = if (on) picked - item.id else picked + item.id }
+                            )
+                            if (on) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                        .background(MaterialTheme.gallerix.accent, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "\u2713", color = MaterialTheme.colorScheme.background,
+                                        fontSize = 12.sp, fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
                 }
+                FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 16.dp))
             }
- FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, bottom = 16.dp))
-}
         }
 
         Row(
@@ -216,7 +234,7 @@ LazyVerticalGrid(
             text = {
                 Text(
                     "They will be encrypted and removed from your gallery and other apps. " +
-                        "Uninstalling Gallerix deletes them forever."
+                            "Uninstalling Gallerix deletes them forever."
                 )
             },
             confirmButton = { DialogButton(onClick = { showConfirm = false; startHide() }) { Text("Hide") } },

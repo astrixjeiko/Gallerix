@@ -507,13 +507,18 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     composable("favorites") {
                         FavoritesScreen(
                             vm = vm,
+                            vault = vault,
                             favoriteIds = settings.favoriteIds,
                             columns = settings.gridColumns,
                             onBack = { nav.popBackStack() },
                             onOpen = { list, index ->
                                 vm.openViewer(list, index)
                                 nav.navigate("viewer")
-                            }
+                            },
+                            onSetupLock = { nav.navigate(VAULT_ROUTE) },
+                            onCollage = { vm.openCollage(it); nav.navigate("collage") },
+                            onJoin = { vm.openJoin(it); nav.navigate("join") },
+                            onSetFavorite = { ids, fav -> settingsVm.setFavorite(ids, fav) }
                         )
                     }
                     composable("search") {

@@ -37,11 +37,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.NeuIconWell
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.itemsLabel
+import com.astrix.gallerix.ui.selection.SelectionOverlay
 
 /**
  * Albums > Favorites: every photo, video and GIF you tapped the heart on in the viewer.
@@ -51,64 +53,91 @@ import com.astrix.gallerix.ui.components.itemsLabel
 @Composable
 fun FavoritesScreen(
     vm: MediaViewModel,
+    vault: VaultViewModel,
     favoriteIds: Set<String>,
     columns: Int,
     onBack: () -> Unit,
-    onOpen: (List<GalleryItem>, Int) -> Unit
+    onOpen: (List<GalleryItem>, Int) -> Unit,
+    onSetupLock: () -> Unit = {},
+    onCollage: (List<GalleryItem>) -> Unit = {},
+    onJoin: (List<GalleryItem>) -> Unit = {},
+    onSetFavorite: (Collection<Long>, Boolean) -> Unit = { _, _ -> }
 ) {
     val all by vm.items.collectAsStateWithLifecycle()
+    // Press and hold a picture to start selecting, like in Recent and in albums
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    val selecting = selected.isNotEmpty()
     val favorites = remember(all, favoriteIds) { all.filter { it.id.toString() in favoriteIds } }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Favorites", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(
-                    itemsLabel(favorites.size), fontSize = 12.sp, lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        if (favorites.isEmpty()) {
-            Column(
-                Modifier.fillMaxSize().padding(40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                NeuIconWell(Icons.Outlined.FavoriteBorder, size = 72.dp)
-                Spacer(Modifier.height(18.dp))
-                Text("No favorites yet", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Open a photo or video and tap the heart in the top right corner. It will show up here.",
-                    fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-        } else {
-            Box(Modifier.fillMaxSize()) {
-                val gridState = rememberLazyGridState()
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(columns),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 24.dp + navBottom),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(favorites, key = { _, item -> item.id }) { index, item ->
-                        Thumb(item = item, onOpen = { onOpen(favorites, index) })
-                    }
+                RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Favorites", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(
+                        itemsLabel(favorites.size), fontSize = 12.sp, lineHeight = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, bottom = 24.dp + navBottom))
+            }
+            if (favorites.isEmpty()) {
+                Column(
+                    Modifier.fillMaxSize().padding(40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    NeuIconWell(Icons.Outlined.FavoriteBorder, size = 72.dp)
+                    Spacer(Modifier.height(18.dp))
+                    Text("No favorites yet", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Open a photo or video and tap the heart in the top right corner. It will show up here.",
+                        fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    val gridState = rememberLazyGridState()
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(columns),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 110.dp + navBottom),   // room for the selection bar
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(favorites, key = { _, item -> item.id }) { index, item ->
+                            Thumb(
+                                item = item,
+                                // While selecting, a tap adds or removes instead of opening
+                                onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(favorites, index) },
+                                selectionMode = selecting,
+                                selected = item.id in selected,
+                                onLongClick = { vm.toggleSelect(item.id) }
+                            )
+                        }
+                    }
+                    FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, bottom = 110.dp + navBottom))
+                }
             }
         }
+        SelectionOverlay(
+            vm = vm,
+            vault = vault,
+            scopeItems = { favorites },
+            onSetupLock = onSetupLock,
+            onCollage = onCollage,
+            onJoin = onJoin,
+            favoriteIds = favoriteIds,
+            onSetFavorite = onSetFavorite
+        )
     }
 }

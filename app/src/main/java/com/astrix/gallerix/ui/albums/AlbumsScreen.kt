@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.albums
 
+import android.annotation.SuppressLint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -483,7 +484,7 @@ private fun PinnedSection(
 private fun ArrangeRow(
     album: Album,
     hint: String?,
-    handle: Modifier,
+    @SuppressLint("ModifierParameter") handle: Modifier,
     dragging: Boolean,
     onUnpin: () -> Unit
 ) {
