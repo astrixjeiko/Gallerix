@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.components
 
+import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,7 @@ import coil3.compose.AsyncImage
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import coil3.video.videoFrameMillis
+import coil3.video.videoFrameOption
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.VideoThumbnails
 import kotlinx.coroutines.delay
@@ -104,7 +106,14 @@ fun SafeThumbnail(
             .size(size)
             .memoryCacheKey(version)
             .apply { if (item.isGif) decoderFactory(BitmapFactoryDecoder.Factory()) }
-            .apply { if (frame != null) videoFrameMillis(frame) }
+            .apply {
+                if (frame != null) {
+                    videoFrameMillis(frame)
+                    // Without this Android hands back the nearest key frame, which for many videos is the very
+                    // first picture, so the chosen frame would look unchanged. This asks for the exact frame.
+                    videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST)
+                }
+            }
             .build()
     }
 

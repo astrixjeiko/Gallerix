@@ -556,7 +556,12 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                 }
                 UndoHost(
                     controller = undo,
-                    bottomOffset = if (showBar && !barHidden) 96.dp else if (selecting) 112.dp else 24.dp,
+                    bottomOffset = when {
+                        showBar && !barHidden -> 96.dp
+                        currentRoute == "viewer" -> 200.dp
+                        selecting -> 112.dp
+                        else -> 24.dp
+                    },
                     modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }

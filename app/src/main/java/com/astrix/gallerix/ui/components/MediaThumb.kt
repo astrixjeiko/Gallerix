@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.components
 
+import android.media.MediaMetadataRetriever
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -35,7 +36,10 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
+import coil3.video.videoFrameMillis
+import coil3.video.videoFrameOption
 import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.data.VideoThumbnails
 
 /**
  * One square photo or video in a grid.
@@ -55,11 +59,21 @@ fun Thumb(
     val haptic = LocalHapticFeedback.current
     // Small 256 px version only. GIFs are decoded as a still frame here,
     // so dozens of animated GIFs do not slow the grid down.
-    val request = remember(item.uri) {
+    // A video can show a frame you picked ("Set as thumbnail" in the viewer) instead of its first one
+    val frame = if (item.isVideo) VideoThumbnails.frameFor(context, item.id) else null
+    val request = remember(item.uri, frame) {
         ImageRequest.Builder(context)
             .data(item.uri)
             .size(256)
             .apply { if (item.isGif) decoderFactory(BitmapFactoryDecoder.Factory()) }
+            .apply {
+                if (frame != null) {
+                    videoFrameMillis(frame)
+                    // the exact frame, not the nearest key frame (which is often the very first picture)
+                    videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST)
+                    memoryCacheKey("${item.uri}|f$frame|256")
+                }
+            }
             .build()
     }
     // A selected photo shrinks a little, like in most gallery apps
@@ -130,4 +144,3 @@ fun Thumb(
         }
     }
 }
-
