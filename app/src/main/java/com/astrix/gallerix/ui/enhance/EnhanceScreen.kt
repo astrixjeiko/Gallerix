@@ -36,12 +36,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Details
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,7 +68,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.core.graphics.createBitmap
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorToolBar
@@ -80,11 +81,14 @@ import com.astrix.gallerix.ui.overlay.NoRipple
 import com.astrix.gallerix.ui.overlay.loadPicture
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import androidx.core.graphics.createBitmap
 
 /** Every slider is -1..1 (fade, vignette and feather are 0..1). */
 private class Edits {
@@ -100,13 +104,20 @@ private class Edits {
     var feather by mutableFloatStateOf(0.6f)
     var filter by mutableIntStateOf(0)
     var intensity by mutableFloatStateOf(0.75f)
+    var sharpen by mutableFloatStateOf(0f)
+    var clarity by mutableFloatStateOf(0f)
+    var noise by mutableFloatStateOf(0f)
+    var blur by mutableFloatStateOf(0f)
+    var grain by mutableFloatStateOf(0f)
 
     val changed get() = exposure != 0f || brightness != 0f || contrast != 0f || saturation != 0f || vibrance != 0f ||
-        warmth != 0f || tint != 0f || fade != 0f || vignette != 0f || filter != 0
+            warmth != 0f || tint != 0f || fade != 0f || vignette != 0f || filter != 0 ||
+            sharpen != 0f || clarity != 0f || noise != 0f || blur != 0f || grain != 0f
 
     fun reset() {
         exposure = 0f; brightness = 0f; contrast = 0f; saturation = 0f; vibrance = 0f
         warmth = 0f; tint = 0f; fade = 0f; vignette = 0f; feather = 0.6f; filter = 0; intensity = 0.75f
+        sharpen = 0f; clarity = 0f; noise = 0f; blur = 0f; grain = 0f
     }
 }
 
@@ -151,8 +162,55 @@ private fun matrixOf(e: Edits): FloatArray {
     return m.array.copyOf()
 }
 
+/** Sharpen, clarity, noise reduction, blur and grain. Sizes follow the picture's width, so the preview and the saved file match. */
+private fun detail(src: Bitmap, e: Edits): Bitmap {
+    if (e.sharpen == 0f && e.clarity == 0f && e.noise == 0f && e.blur == 0f && e.grain == 0f) return src
+    val w = src.width
+    val h = src.height
+    val extra = kotlin.math.log2(w / 1600f).roundToInt().coerceAtLeast(0)
+    fun blurred(steps: Int): IntArray {
+        var b = src
+        repeat(steps + extra) {
+            val next = Bitmap.createScaledBitmap(b, maxOf(1, b.width / 2), maxOf(1, b.height / 2), true)
+            if (b !== src) b.recycle()
+            b = next
+        }
+        val back = Bitmap.createScaledBitmap(b, w, h, true)
+        val out = IntArray(w * h)
+        back.getPixels(out, 0, w, 0, 0, w, h)
+        if (b !== src) b.recycle()
+        if (back !== b) back.recycle()
+        return out
+    }
+    val o = IntArray(w * h)
+    src.getPixels(o, 0, w, 0, 0, w, h)
+    val noiseMap = if (e.noise > 0f) blurred(1) else null
+    val sharpMap = if (e.sharpen > 0f) blurred(2) else null
+    val clearMap = if (e.clarity > 0f) blurred(4) else null
+    val blurMap = if (e.blur > 0f) blurred(4) else null
+    val random = java.util.Random(7)
+    val out = IntArray(w * h)
+    for (i in o.indices) {
+        val grainNow = if (e.grain > 0f) (random.nextFloat() - 0.5f) * 90f * e.grain else 0f
+        var packed = 0xFF shl 24
+        for (shift in intArrayOf(16, 8, 0)) {
+            val v = ((o[i] shr shift) and 255).toFloat()
+            var x = v
+            noiseMap?.let { x += (((it[i] shr shift) and 255) - x) * e.noise }
+            sharpMap?.let { x += e.sharpen * 1.5f * (v - ((it[i] shr shift) and 255)) }
+            clearMap?.let { x += e.clarity * (v - ((it[i] shr shift) and 255)) }
+            blurMap?.let { x += (((it[i] shr shift) and 255) - x) * e.blur }
+            x += grainNow
+            packed = packed or (x.coerceIn(0f, 255f).toInt() shl shift)
+        }
+        out[i] = packed
+    }
+    return createBitmap(w, h).also { it.setPixels(out, 0, w, 0, 0, w, h) }
+}
+
 private fun render(context: Context, uri: Uri, e: Edits): Boolean {
-    val src = loadPicture(context, uri, 4096) ?: return false
+    val original = loadPicture(context, uri, 4096) ?: return false
+    val src = detail(original, e)
     val out = createBitmap(src.width, src.height)
     val canvas = Canvas(out)
     canvas.drawBitmap(src, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(matrixOf(e))) })
@@ -192,6 +250,13 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var held by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    // the slow edits are redone a moment after the slider stops, off the main thread
+    var processed by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(photo, e.sharpen, e.clarity, e.noise, e.blur, e.grain) {
+        val bmp = photo ?: return@LaunchedEffect
+        delay(150.milliseconds)
+        processed = withContext(Dispatchers.Default) { detail(bmp, e) }
+    }
     val filter = ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(matrixOf(e)))
 
     CompositionLocalProvider(LocalIndication provides NoRipple) {
@@ -227,7 +292,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                     ) {
                         Image(
-                            bmp.asImageBitmap(), null, Modifier.fillMaxSize(),
+                            (if (held) bmp else processed ?: bmp).asImageBitmap(), null, Modifier.fillMaxSize(),
                             contentScale = ContentScale.FillBounds, colorFilter = if (held) null else filter
                         )
                     }
@@ -289,7 +354,26 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             SoftSlider(e.intensity, { e.intensity = it })
                         }
                     }
+                    3 -> {
+                        Card {
+                            Text("Sharpen", fontWeight = FontWeight.SemiBold)
+                            Row2("Amount", e.sharpen * 2 - 1, true) { e.sharpen = (it + 1) / 2 }
+                            Row2("Clarity", e.clarity * 2 - 1, true) { e.clarity = (it + 1) / 2 }
+                        }
+                        Card {
+                            Text("Noise reduction", fontWeight = FontWeight.SemiBold)
+                            Row2("Amount", e.noise * 2 - 1, true) { e.noise = (it + 1) / 2 }
+                        }
+                    }
                     else -> {
+                        Card {
+                            Text("Blur", fontWeight = FontWeight.SemiBold)
+                            Row2("Strength", e.blur * 2 - 1, true) { e.blur = (it + 1) / 2 }
+                        }
+                        Card {
+                            Text("Grain", fontWeight = FontWeight.SemiBold)
+                            Row2("Amount", e.grain * 2 - 1, true) { e.grain = (it + 1) / 2 }
+                        }
                         Card {
                             Text("Vignette", fontWeight = FontWeight.SemiBold)
                             Row2("Amount", e.vignette * 2 - 1, true) { e.vignette = (it + 1) / 2 }
@@ -303,7 +387,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                 }
             }
             EditorToolBar(
-                listOf(TabSpec("Adjust", Icons.Outlined.Tune), TabSpec("Filters", Icons.Outlined.Palette), TabSpec("Effects", Icons.Outlined.BlurOn)),
+                listOf(TabSpec("Adjust", Icons.Outlined.Tune), TabSpec("Filters", Icons.Outlined.Palette), TabSpec("Effects", Icons.Outlined.BlurOn), TabSpec("Detail", Icons.Outlined.Details)),
                 tab
             ) { tab = it }
         }
