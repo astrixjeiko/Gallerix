@@ -1,6 +1,5 @@
 package com.astrix.gallerix.ui.overlay
 
-import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -9,7 +8,35 @@ import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.annotation.SuppressLint
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import com.astrix.gallerix.ui.gif.GifFiles as GifLoader
+import kotlinx.coroutines.delay
 import android.media.MediaMetadataRetriever
+import android.view.LayoutInflater
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.astrix.gallerix.R
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.ui.node.DelegatableNode
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
+import com.astrix.gallerix.data.GalleryItem
+import com.astrix.gallerix.ui.gif.GifEdits
+import com.astrix.gallerix.ui.gif.GifEncodeOptions
+import com.astrix.gallerix.ui.gif.GifFiles
+import com.astrix.gallerix.ui.gif.LoadedGif
+import com.astrix.gallerix.ui.gif.GifOps
+import com.astrix.gallerix.ui.video.NormRect
+import com.astrix.gallerix.ui.video.VideoEdits
+import com.astrix.gallerix.ui.video.exportVideo
 import android.net.Uri
 import android.provider.MediaStore
 import android.text.Layout
@@ -18,142 +45,53 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.StrikethroughSpan
-import android.view.LayoutInflater
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.IndicationNodeFactory
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
-import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FlipToFront
-import androidx.compose.material.icons.outlined.FontDownload
-import androidx.compose.material.icons.outlined.FormatAlignCenter
-import androidx.compose.material.icons.outlined.FormatAlignJustify
-import androidx.compose.material.icons.outlined.FormatBold
-import androidx.compose.material.icons.outlined.FormatItalic
-import androidx.compose.material.icons.outlined.FormatStrikethrough
-import androidx.compose.material.icons.outlined.FormatUnderlined
-import androidx.compose.material.icons.outlined.GridOn
-import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material.icons.outlined.TextFormat
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.effect.BitmapOverlay
-import androidx.media3.effect.OverlayEffect
-import androidx.media3.effect.TextureOverlay
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
-import com.astrix.gallerix.R
-import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
-import com.astrix.gallerix.ui.components.ColorSelector
-import com.astrix.gallerix.ui.components.EditorFrame
-import com.astrix.gallerix.ui.components.EditorToolBar
-import com.astrix.gallerix.ui.components.EditorTopBar
-import com.astrix.gallerix.ui.components.NeuDepth
-import com.astrix.gallerix.ui.components.NeuTextField
-import com.astrix.gallerix.ui.components.RoundIconButton
-import com.astrix.gallerix.ui.components.SoftButton
-import com.astrix.gallerix.ui.components.SoftSlider
-import com.astrix.gallerix.ui.components.TabSpec
-import com.astrix.gallerix.ui.components.formatDuration
-import com.astrix.gallerix.ui.components.neuInset
-import com.astrix.gallerix.ui.components.neuRaised
-import com.astrix.gallerix.ui.gif.GifEdits
-import com.astrix.gallerix.ui.gif.GifEncodeOptions
-import com.astrix.gallerix.ui.gif.GifFiles
-import com.astrix.gallerix.ui.gif.GifOps
+import com.astrix.gallerix.ui.components.*
 import com.astrix.gallerix.ui.theme.gallerix
-import com.astrix.gallerix.ui.video.NormRect
-import com.astrix.gallerix.ui.video.VideoEdits
-import com.astrix.gallerix.ui.video.exportVideo
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -161,9 +99,8 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
-import com.astrix.gallerix.ui.gif.GifFiles as GifLoader
 import androidx.core.graphics.createBitmap
+import kotlin.time.Duration.Companion.milliseconds
 
 private data class TextLook(
     val text: String = "Your text",
@@ -223,7 +160,16 @@ private fun face(context: Context, i: Int): Typeface = synchronized(faces) {
 }
 
 /** x and y are the overlay's centre and w its width, all as fractions of the photo. */
-private class Layer(val id: Long, val picture: Bitmap?, look: TextLook, x0: Float, y0: Float, w0: Float) {
+private class Layer(
+    val id: Long, val picture: Bitmap?, look: TextLook, x0: Float, y0: Float, w0: Float,
+    /** Set for a moving (GIF) overlay; [picture] is then its first frame. */
+    val gif: LoadedGif? = null
+) {
+    private val starts = gif?.let { GifOps.starts(it.delays) }
+    val total: Long = starts?.last() ?: 0L
+    fun frameIndex(ms: Long): Int = if (starts == null || total <= 0L) 0 else GifOps.frameAt(starts, ms % total)
+    fun frameAt(ms: Long): Bitmap? = gif?.frames?.get(frameIndex(ms)) ?: picture
+
     var look by mutableStateOf(look)
     var x by mutableFloatStateOf(x0)
     var y by mutableFloatStateOf(y0)
@@ -283,10 +229,10 @@ internal fun loadPicture(context: Context, uri: Uri, maxSide: Int): Bitmap? = tr
     null
 }
 
-private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers: List<Layer>) {
+private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers: List<Layer>, timeMs: Long = 0L) {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     layers.forEach {
-        val picture = it.picture ?: drawText(context, it.look)
+        val picture = it.frameAt(timeMs) ?: drawText(context, it.look)
         val pw = it.w * w
         val ph = pw * picture.height / picture.width
         val left = it.x * w - pw / 2
@@ -301,6 +247,32 @@ private fun loadFrame(context: Context, uri: Uri): Bitmap? {
         r.setDataSource(context, uri)
         r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
     } catch (_: Exception) {
+        null
+    } finally {
+        r.release()
+    }
+}
+
+/** A video clip becomes a moving overlay: up to 80 small pictures, 8 a second (the first 10 seconds), no sound. */
+private fun loadClip(context: Context, uri: Uri): LoadedGif? {
+    val r = MediaMetadataRetriever()
+    return try {
+        r.setDataSource(context, uri)
+        val first = r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+        val scale = minOf(1f, 320f / maxOf(first.width, first.height))
+        val tw = maxOf(1, (first.width * scale).roundToInt())
+        val th = maxOf(1, (first.height * scale).roundToInt())
+        first.recycle()
+        val length = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
+        val frames = ArrayList<Bitmap>()
+        for (n in 0 until (length / 125).toInt().coerceIn(1, 80)) {
+            val frame = r.getScaledFrameAtTime(n * 125_000L, MediaMetadataRetriever.OPTION_CLOSEST, tw, th) ?: frames.lastOrNull() ?: continue
+            frames.add(frame)
+        }
+        if (frames.isEmpty()) null else LoadedGif(frames, IntArray(frames.size) { 125 }, tw, th, tw, th, 1, 0, 0L)
+    } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
         null
     } finally {
         r.release()
@@ -328,14 +300,37 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
         drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers)
         val length = lengthMs(context, item.uri)
         if (length <= 0) return false
-        val effect = OverlayEffect(listOf<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(overlay)))
+        val still = if (layers.any { it.gif != null }) null else BitmapOverlay.createStaticBitmapOverlay(overlay)
+        // a moving overlay gets a new picture only when one of its frames changes
+        val live = object : BitmapOverlay() {
+            var key = ""
+            var shown: Bitmap? = null
+            override fun getBitmap(presentationTimeUs: Long): Bitmap {
+                val ms = presentationTimeUs / 1000
+                val now = layers.joinToString(",") { it.frameIndex(ms).toString() }
+                shown?.let { if (now == key) return it }
+                val next = createBitmap(overlay.width, overlay.height)
+                drawLayers(context, Canvas(next), next.width, next.height, layers, ms)
+                key = now
+                shown = next
+                return next
+            }
+        }
+        val effect = OverlayEffect(listOf<TextureOverlay>(still ?: live))
         return exportVideo(context, item.uri, VideoEdits(0, length, length, 0, NormRect.Full, false, 1f), effect) != null
     }
     if (item.isGif) {
         val gif = GifFiles.load(context, item.uri) ?: return false
         val overlay = createBitmap(gif.width, gif.height)
         drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers)
-        gif.frames.forEach { Canvas(it).drawBitmap(overlay, 0f, 0f, null) }
+        val starts = GifOps.starts(gif.delays)
+        gif.frames.forEachIndexed { n, frame ->
+            if (layers.any { it.gif != null }) {
+                overlay.eraseColor(0)
+                drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers, starts[n])
+            }
+            Canvas(frame).drawBitmap(overlay, 0f, 0f, null)
+        }
         val edits = GifEdits(
             start = 0, end = gif.frames.size - 1, speed = 1.0, direction = GifOps.Direction.FORWARD,
             playOnce = gif.loopCount == -1, rotation = 0, flipHorizontal = false, flipVertical = false,
@@ -344,6 +339,24 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
         val saved = GifFiles.export(context, gif, edits, GifEncodeOptions()) { }
         gif.recycle()
         return saved != null
+    }
+    if (layers.any { it.gif != null }) {
+        // a photo with a moving overlay becomes a GIF: small, and at most 6 seconds
+        val small = loadPicture(context, item.uri, 480) ?: return false
+        val count = maxOf(1, (minOf(layers.maxOf { it.total }, 6000L) / 100).toInt())
+        val frames = ArrayList<Bitmap>()
+        for (n in 0 until count) {
+            val frame = small.copy(Bitmap.Config.ARGB_8888, true)
+            drawLayers(context, Canvas(frame), frame.width, frame.height, layers, n * 100L)
+            frames.add(frame)
+        }
+        val made = LoadedGif(frames, IntArray(count) { 100 }, small.width, small.height, small.width, small.height, 1, 0, 0L)
+        val edits = GifEdits(
+            start = 0, end = count - 1, speed = 1.0, direction = GifOps.Direction.FORWARD,
+            playOnce = false, rotation = 0, flipHorizontal = false, flipVertical = false,
+            crop = NormRect.Full, scale = 1.0
+        )
+        return GifFiles.export(context, made, edits, GifEncodeOptions()) { } != null
     }
     val base = loadPicture(context, item.uri, 4096) ?: return false
     drawLayers(context, Canvas(base), base.width, base.height, layers)
@@ -415,13 +428,14 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var playing by remember { mutableStateOf(false) }
     var posMs by remember { mutableLongStateOf(0L) }
-    val gif by produceState<com.astrix.gallerix.ui.gif.LoadedGif?>(null, item) {
+    val gif by produceState<LoadedGif?>(null, item) {
         value = if (item.isGif) withContext(Dispatchers.IO) { GifLoader.load(context, item.uri) } else null
     }
     DisposableEffect(gif) { onDispose { gif?.recycle() } }
     val starts = remember(gif) { gif?.let { GifOps.starts(it.delays) } }
     val videoLength by produceState(0L, item) { value = if (item.isVideo) withContext(Dispatchers.IO) { lengthMs(context, item.uri) } else 0L }
-    val durMs = if (item.isVideo) videoLength else (starts?.last() ?: 0L)
+    val movingLength = layers.maxOfOrNull { it.total } ?: 0L
+    val durMs = if (item.isVideo) videoLength else if (item.isGif) (starts?.last() ?: 0L) else minOf(movingLength, 6000L)
     val player = remember(item) {
         if (!item.isVideo) null else ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(item.uri))
@@ -437,8 +451,8 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
             delay(100.milliseconds)
         }
     }
-    LaunchedEffect(playing, gif) {
-        if (playing && gif != null && durMs > 0) {
+    LaunchedEffect(playing, gif, durMs) {
+        if (playing && player == null && durMs > 0) {
             var last = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
@@ -451,16 +465,27 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var group by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(0L) }
 
-    fun add(picture: Bitmap?, look: TextLook, x: Float, y: Float, w: Float) {
-        val layer = Layer(nextId++, picture, look, x, y, w)
+    fun add(picture: Bitmap?, look: TextLook, x: Float, y: Float, w: Float, gif: LoadedGif? = null) {
+        val layer = Layer(nextId++, picture, look, x, y, w, gif)
         layers.add(layer)
         selected = layer
     }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
-            val picture = withContext(Dispatchers.IO) { loadPicture(context, uri, 1600) }
-            if (picture != null) add(picture, TextLook(), 0.5f, 0.5f, 0.4f)
+            val type = context.contentResolver.getType(uri).orEmpty()
+            if (type.startsWith("video/")) {
+                Toast.makeText(context, "Preparing the clip\u2026", Toast.LENGTH_SHORT).show()
+                val clip = withContext(Dispatchers.IO) { loadClip(context, uri) }
+                if (clip != null) add(clip.frames[0], TextLook(), 0.5f, 0.5f, 0.4f, clip)
+                else Toast.makeText(context, "Could not open that video", Toast.LENGTH_SHORT).show()
+            } else if (type == "image/gif") {
+                val moving = GifLoader.load(context, uri)
+                if (moving != null) add(moving.frames[0], TextLook(), 0.5f, 0.5f, 0.4f, moving)
+            } else {
+                val picture = withContext(Dispatchers.IO) { loadPicture(context, uri, 1600) }
+                if (picture != null) add(picture, TextLook(), 0.5f, 0.5f, 0.4f)
+            }
         }
     }
 
@@ -511,7 +536,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                         layers.forEach { layer ->
                             key(layer.id) {
-                                val picture = layer.picture ?: remember(layer.look) { drawText(context, layer.look) }
+                                val picture = layer.frameAt(posMs) ?: remember(layer.look) { drawText(context, layer.look) }
                                 val w = layer.w * boxW
                                 val h = w * picture.height / picture.width
                                 val chosen = selected == layer
@@ -591,19 +616,18 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(if (layer.picture == null) "Text" else "Image", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                                 SoftButton("Duplicate", {
-                                    add(layer.picture, layer.look, min(layer.x + 0.05f, 1f), min(layer.y + 0.05f, 1f), layer.w)
+                                    add(layer.picture, layer.look, min(layer.x + 0.05f, 1f), min(layer.y + 0.05f, 1f), layer.w, layer.gif)
                                 })
                                 IconKey(Icons.Outlined.Delete, false) { layers.remove(layer); selected = null }
                                 IconKey(Icons.Outlined.FlipToFront, false) { layers.remove(layer); layers.add(layer) }
                             }
                         }
-                        if (item.isVideo || item.isGif) Text("Use the player under the picture to preview. Your overlays appear on every frame.", fontSize = 11.sp)
                         Card {
                             Text("Add Overlay", fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 BigKey("+ Text", "Rich formatting", Modifier.weight(1f)) { add(null, TextLook(), 0.5f, 0.5f, 0.5f) }
-                                BigKey("+ Image", "PNG, JPG, cutout", Modifier.weight(1f)) {
-                                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                BigKey("+ Media", "Image, GIF, video", Modifier.weight(1f)) {
+                                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                 }
                             }
                         }

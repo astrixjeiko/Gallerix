@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,9 +39,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Details
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,12 +126,24 @@ private class Edits {
     var c1 by mutableFloatStateOf(0.25f)
     var c2 by mutableFloatStateOf(0.5f)
     var c3 by mutableFloatStateOf(0.75f)
+    var glow by mutableFloatStateOf(0f)
+    /** Focus blur: 0 off, 1 radial, 2 linear; the clear spot is (fx, fy) */
+    var focus by mutableIntStateOf(0)
+    var focusAmount by mutableFloatStateOf(0.7f)
+    var focusSize by mutableFloatStateOf(0.35f)
+    var focusFeather by mutableFloatStateOf(0.5f)
+    var focusAngle by mutableFloatStateOf(0f)
+    var fx by mutableFloatStateOf(0.5f)
+    var fy by mutableFloatStateOf(0.5f)
+    /** Colour mix: for each of 8 colours, hue, saturation and brightness, -1..1 */
+    val mix = mutableStateListOf<Float>().apply { repeat(24) { add(0f) } }
     val strokes = mutableStateListOf<Stroke>()
 
     val changed get() = exposure != 0f || brightness != 0f || contrast != 0f || saturation != 0f || vibrance != 0f ||
             warmth != 0f || tint != 0f || fade != 0f || vignette != 0f || filter != 0 ||
             sharpen != 0f || clarity != 0f || noise != 0f || blur != 0f || grain != 0f || strokes.isNotEmpty() ||
-            highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f || curved
+            highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f || curved || glow != 0f || focus != 0 ||
+            mix.any { it != 0f }
 
     val curved get() = c1 != 0.25f || c2 != 0.5f || c3 != 0.75f
 
@@ -137,6 +152,8 @@ private class Edits {
         warmth = 0f; tint = 0f; fade = 0f; vignette = 0f; feather = 0.6f; filter = 0; intensity = 0.75f
         sharpen = 0f; clarity = 0f; noise = 0f; blur = 0f; grain = 0f; strokes.clear()
         highlights = 0f; shadows = 0f; whites = 0f; blacks = 0f; c1 = 0.25f; c2 = 0.5f; c3 = 0.75f
+        glow = 0f; focus = 0; focusAmount = 0.7f; focusSize = 0.35f; focusFeather = 0.5f; focusAngle = 0f; fx = 0.5f; fy = 0.5f
+        for (n in mix.indices) mix[n] = 0f
     }
 }
 
@@ -192,6 +209,37 @@ private fun curveAt(e: Edits, x: Float): Float {
     return y.coerceIn(0f, 1f)
 }
 
+private val BandCenters = floatArrayOf(0f, 30f, 60f, 120f, 180f, 240f, 280f, 320f)
+private val BandNames = listOf("Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta")
+private val BandColors = listOf(0xFFFF4D4D, 0xFFFF9A3D, 0xFFF5D84A, 0xFF4CC15A, 0xFF3CC8C8, 0xFF4D7DFF, 0xFF9A5CFF, 0xFFE04DB5)
+
+/** Shifts the hue, saturation and brightness of one pixel, by how close its colour is to each of the 8 colours. */
+private fun colorMix(pixel: Int, m: List<Float>, hsv: FloatArray): Int {
+    android.graphics.Color.colorToHSV(pixel, hsv)
+    if (hsv[1] < 0.06f) return pixel
+    var dh = 0f; var ds = 0f; var dl = 0f
+    for (b in 0 until 8) {
+        val w = 1f - kotlin.math.abs(((hsv[0] - BandCenters[b] + 540f) % 360f) - 180f) / 40f
+        if (w > 0f) { dh += w * m[b * 3] * 30f; ds += w * m[b * 3 + 1]; dl += w * m[b * 3 + 2] * 0.25f }
+    }
+    hsv[0] = (hsv[0] + dh + 360f) % 360f
+    hsv[1] = (hsv[1] * (1f + ds)).coerceIn(0f, 1f)
+    hsv[2] = (hsv[2] + dl).coerceIn(0f, 1f)
+    return android.graphics.Color.HSVToColor(hsv)
+}
+
+/** How blurred a pixel is for focus blur: 0 inside the clear area, 1 well outside it. */
+private fun focusWeight(e: Edits, px: Int, py: Int, w: Int, h: Int): Float {
+    val dx = px - e.fx * w
+    val dy = py - e.fy * h
+    val d = if (e.focus == 1) hypot(dx, dy) / w else {
+        val a = Math.toRadians(e.focusAngle * 180.0).toFloat()
+        kotlin.math.abs(-dx * kotlin.math.sin(a) + dy * kotlin.math.cos(a)) / w
+    }
+    val t = ((d - (0.05f + 0.45f * e.focusSize)) / (0.02f + 0.3f * e.focusFeather)).coerceIn(0f, 1f)
+    return t * t * (3 - 2 * t)
+}
+
 private fun blurPixels(src: Bitmap, steps: Int): IntArray {
     val w = src.width
     val h = src.height
@@ -208,6 +256,8 @@ private fun blurPixels(src: Bitmap, steps: Int): IntArray {
     if (back !== b) back.recycle()
     return out
 }
+
+private class HistoryItem(val label: String, val value: String, val clear: () -> Unit)
 
 private val Tools = listOf("Heal", "Smooth", "Blur", "Sharpen", "Dodge", "Burn", "Restore")
 
@@ -265,10 +315,10 @@ private fun retouch(src: Bitmap, strokes: List<Stroke>): Bitmap {
 
 /** Sharpen, clarity, noise reduction, blur and grain. Sizes follow the picture's width, so the preview and the saved file match. */
 private fun detail(src: Bitmap, e: Edits): Bitmap {
-    val toned = e.highlights != 0f || e.shadows != 0f || e.whites != 0f || e.blacks != 0f || e.curved
-    if (e.sharpen == 0f && e.clarity == 0f && e.noise == 0f && e.blur == 0f && e.grain == 0f && !toned) return src
+    val toned = e.highlights != 0f || e.shadows != 0f || e.whites != 0f || e.blacks != 0f || e.curved || e.mix.any { it != 0f }
+    if (e.sharpen == 0f && e.clarity == 0f && e.noise == 0f && e.blur == 0f && e.grain == 0f && e.glow == 0f && !(e.focus != 0 && e.focusAmount > 0f) && !toned) return src
     // tone curve: each of the four sliders moves its own part of the brightness range
-    val lut = if (!toned) null else IntArray(256) { v ->
+    val lut = if (!(e.highlights != 0f || e.shadows != 0f || e.whites != 0f || e.blacks != 0f || e.curved)) null else IntArray(256) { v ->
         val t = curveAt(e, v / 255f)
         (t * 255f + e.shadows * 80f * (1 - t) * (1 - t) + e.highlights * 80f * t * t +
                 e.whites * 50f * t.pow(4) + e.blacks * 50f * (1 - t).pow(4)).coerceIn(0f, 255f).toInt()
@@ -283,9 +333,15 @@ private fun detail(src: Bitmap, e: Edits): Bitmap {
     val clearMap = if (e.clarity > 0f) blurred(4) else null
     val blurMap = if (e.blur > 0f) blurred(4) else null
     val random = java.util.Random(7)
+    val mixed = e.mix.toList()
+    val mixOn = mixed.any { it != 0f }
+    val hsv = FloatArray(3)
+    val glowMap = if (e.glow > 0f) blurred(4) else null
+    val focusMap = if (e.focus != 0 && e.focusAmount > 0f) blurred(4) else null
     val out = IntArray(w * h)
     for (i in o.indices) {
         val grainNow = if (e.grain > 0f) (random.nextFloat() - 0.5f) * 90f * e.grain else 0f
+        val focusNow = if (focusMap != null) focusWeight(e, i % w, i / w, w, h) * e.focusAmount else 0f
         var packed = 0xFF shl 24
         for (shift in intArrayOf(16, 8, 0)) {
             val v = ((o[i] shr shift) and 255).toFloat()
@@ -294,10 +350,16 @@ private fun detail(src: Bitmap, e: Edits): Bitmap {
             sharpMap?.let { x += e.sharpen * 1.5f * (v - ((it[i] shr shift) and 255)) }
             clearMap?.let { x += e.clarity * (v - ((it[i] shr shift) and 255)) }
             blurMap?.let { x += (((it[i] shr shift) and 255) - x) * e.blur }
+            focusMap?.let { x += (((it[i] shr shift) and 255) - x) * focusNow }
+            glowMap?.let {
+                val q = ((it[i] shr shift) and 255).toFloat()
+                x += e.glow * ((255f - (255f - v) * (255f - q) / 255f) - x)
+            }
             x += grainNow
             lut?.let { x = it[x.coerceIn(0f, 255f).toInt()].toFloat() }
             packed = packed or (x.coerceIn(0f, 255f).toInt() shl shift)
         }
+        if (mixOn) packed = colorMix(packed, mixed, hsv)
         out[i] = packed
     }
     return createBitmap(w, h).also { it.setPixels(out, 0, w, 0, 0, w, h) }
@@ -364,7 +426,8 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     // the slow edits are redone a moment after the slider stops, off the main thread
     var processed by remember { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(photo, e.sharpen, e.clarity, e.noise, e.blur, e.grain, e.strokes.size, e.highlights, e.shadows, e.whites, e.blacks, e.c1, e.c2, e.c3) {
+    LaunchedEffect(photo, e.sharpen, e.clarity, e.noise, e.blur, e.grain, e.strokes.size, e.highlights, e.shadows, e.whites, e.blacks, e.c1, e.c2, e.c3, e.glow, e.mix.toList(),
+        e.focus, e.focusAmount, e.focusSize, e.focusFeather, e.focusAngle, e.fx, e.fy) {
         val bmp = photo ?: return@LaunchedEffect
         delay(150.milliseconds)
         processed = withContext(Dispatchers.Default) { detail(retouch(bmp, e.strokes.toList()), e) }
@@ -374,6 +437,39 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var showExport by remember { mutableStateOf(false) }
     var format by remember { mutableIntStateOf(0) }
     var quality by remember { mutableIntStateOf(92) }
+    var showHistory by remember { mutableStateOf(false) }
+    // everything that is not at its starting value, each with a way to undo just that one
+    val history = buildList {
+        fun slider(name: String, v: Float, clear: () -> Unit) {
+            if (v != 0f) add(HistoryItem(name, (if (v > 0) "+" else "") + (v * 100).roundToInt(), clear))
+        }
+        if (e.filter != 0) add(HistoryItem("Filter \u00B7 ${Filters[e.filter].first}", "${(e.intensity * 100).roundToInt()}") { e.filter = 0 })
+        slider("Exposure", e.exposure) { e.exposure = 0f }
+        slider("Brightness", e.brightness) { e.brightness = 0f }
+        slider("Contrast", e.contrast) { e.contrast = 0f }
+        slider("Highlights", e.highlights) { e.highlights = 0f }
+        slider("Shadows", e.shadows) { e.shadows = 0f }
+        slider("Whites", e.whites) { e.whites = 0f }
+        slider("Blacks", e.blacks) { e.blacks = 0f }
+        slider("Saturation", e.saturation) { e.saturation = 0f }
+        slider("Vibrance", e.vibrance) { e.vibrance = 0f }
+        slider("Warmth", e.warmth) { e.warmth = 0f }
+        slider("Tint", e.tint) { e.tint = 0f }
+        if (e.curved) add(HistoryItem("Curves", "") { e.c1 = 0.25f; e.c2 = 0.5f; e.c3 = 0.75f })
+        for (b in 0 until 8) if ((0..2).any { e.mix[b * 3 + it] != 0f }) {
+            add(HistoryItem("Color mix \u00B7 ${BandNames[b]}", "") { for (k in 0..2) e.mix[b * 3 + k] = 0f })
+        }
+        slider("Sharpen", e.sharpen) { e.sharpen = 0f }
+        slider("Clarity", e.clarity) { e.clarity = 0f }
+        slider("Noise reduction", e.noise) { e.noise = 0f }
+        slider("Vignette", e.vignette) { e.vignette = 0f }
+        slider("Fade", e.fade) { e.fade = 0f }
+        slider("Glow", e.glow) { e.glow = 0f }
+        if (e.focus != 0) add(HistoryItem("Focus blur \u00B7 ${if (e.focus == 1) "Radial" else "Linear"}", "${(e.focusAmount * 100).roundToInt()}") { e.focus = 0 })
+        slider("Blur", e.blur) { e.blur = 0f }
+        slider("Grain", e.grain) { e.grain = 0f }
+        e.strokes.forEachIndexed { n, st -> add(HistoryItem("Retouch \u00B7 ${Tools[st.tool]}", "") { e.strokes.removeAt(n) }) }
+    }
     fun doSave() {
         saving = true
         scope.launch {
@@ -414,6 +510,15 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                         }
                                 )
                                 .then(
+                                    if (tab != 2 || e.focus == 0 || split) Modifier else Modifier.pointerInput(Unit) {
+                                        detectDragGestures(onDragStart = { e.fx = (it.x / size.width).coerceIn(0f, 1f); e.fy = (it.y / size.height).coerceIn(0f, 1f) }) { change, _ ->
+                                            change.consume()
+                                            e.fx = (change.position.x / size.width).coerceIn(0f, 1f)
+                                            e.fy = (change.position.y / size.height).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                )
+                                .then(
                                     if (!split || tab == 4) Modifier else Modifier.pointerInput(Unit) {
                                         detectDragGestures { change, _ -> change.consume(); splitAt = (change.position.x / size.width).coerceIn(0f, 1f) }
                                     }
@@ -424,6 +529,20 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     if (split) {
                                         drawLine(Color.White, Offset(cut, 0f), Offset(cut, size.height), 3f)
                                         drawCircle(Color.White, 16f, Offset(cut, size.height / 2))
+                                    }
+                                    if (tab == 2 && e.focus != 0) {
+                                        val centre = Offset(e.fx * size.width, e.fy * size.height)
+                                        val reach = (0.05f + 0.45f * e.focusSize) * size.width
+                                        val dash = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 3f, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(16f, 10f))
+                                        )
+                                        if (e.focus == 1) drawCircle(Color.White, reach, centre, style = dash) else {
+                                            val a = Math.toRadians(e.focusAngle * 180.0).toFloat()
+                                            val along = Offset(kotlin.math.cos(a), kotlin.math.sin(a)) * (size.width + size.height)
+                                            val across = Offset(-kotlin.math.sin(a), kotlin.math.cos(a)) * reach
+                                            for (side in listOf(-1f, 1f)) drawLine(Color.White, centre + across * side - along, centre + across * side + along, 3f)
+                                        }
+                                        drawCircle(Color.White, 10f, centre)
                                     }
                                     if (live.size > 1) drawPath(
                                         androidx.compose.ui.graphics.Path().apply {
@@ -459,6 +578,14 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             )
                         }
                     }
+                    Text(
+                        "Edits \u00B7 ${history.size}",
+                        Modifier.align(Alignment.TopStart).zIndex(1f).padding(6.dp)
+                            .background(Color(0xCC111317), RoundedCornerShape(999.dp))
+                            .clickable { showHistory = true }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold
+                    )
                     Text(
                         if (split) "Split on" else "Split",
                         Modifier.align(Alignment.TopEnd).zIndex(1f).padding(6.dp)
@@ -511,6 +638,10 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     SoftButton("Reset curve", { e.c1 = 0.25f; e.c2 = 0.5f; e.c3 = 0.75f })
                                 }
                                 CurveBox(e)
+                            }
+                            Card {
+                                Text("Color mix", fontWeight = FontWeight.SemiBold)
+                                ColorMix(e)
                             }
                             Card {
                                 Text("Color", fontWeight = FontWeight.SemiBold)
@@ -567,6 +698,23 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                         else -> {
                             Card {
+                                Text("Focus blur", fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    listOf("Off", "Radial", "Linear").forEachIndexed { n, name -> Key(name, e.focus == n) { e.focus = n } }
+                                }
+                                if (e.focus != 0) {
+                                    Row2("Strength", e.focusAmount * 2 - 1, true) { e.focusAmount = (it + 1) / 2 }
+                                    Row2("Clear area", e.focusSize * 2 - 1, true) { e.focusSize = (it + 1) / 2 }
+                                    Row2("Softness", e.focusFeather * 2 - 1, true) { e.focusFeather = (it + 1) / 2 }
+                                    if (e.focus == 2) Row2("Angle", e.focusAngle * 2 - 1, true) { e.focusAngle = (it + 1) / 2 }
+                                    Text("Drag on the picture to move the sharp area.", fontSize = 11.sp)
+                                }
+                            }
+                            Card {
+                                Text("Glow", fontWeight = FontWeight.SemiBold)
+                                Row2("Amount", e.glow * 2 - 1, true) { e.glow = (it + 1) / 2 }
+                            }
+                            Card {
                                 Text("Blur", fontWeight = FontWeight.SemiBold)
                                 Row2("Strength", e.blur * 2 - 1, true) { e.blur = (it + 1) / 2 }
                             }
@@ -614,8 +762,50 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                     GradientButton("Save a copy", { showExport = false; doSave() }, Modifier.fillMaxWidth())
                 }
             }
+            if (showHistory) Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { showHistory = false }) {
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                        .clickable(enabled = false) { }
+                        .navigationBarsPadding().padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Edits", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    if (history.isEmpty()) Text("Nothing changed yet.", fontSize = 13.sp)
+                    Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        history.forEach { item ->
+                            Row(Modifier.fillMaxWidth().neuInset(16.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.label, Modifier.weight(1f), fontSize = 13.sp)
+                                Text(item.value, fontSize = 12.sp)
+                                Box(Modifier.size(44.dp).clickable { item.clear() }, contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Delete, "Remove", Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
+                    if (history.isNotEmpty()) SoftButton("Reset all", { e.reset(); showHistory = false })
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun ColorMix(e: Edits) {
+    var band by remember { mutableIntStateOf(0) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        BandColors.forEachIndexed { n, c ->
+            Box(
+                Modifier.size(30.dp).background(Color(c), androidx.compose.foundation.shape.CircleShape)
+                    .then(if (band == n) Modifier.border(3.dp, Color.White, androidx.compose.foundation.shape.CircleShape) else Modifier)
+                    .clickable { band = n }
+            )
+        }
+    }
+    Text(BandNames[band], fontSize = 12.sp)
+    Row2("Hue", e.mix[band * 3]) { e.mix[band * 3] = it }
+    Row2("Saturation", e.mix[band * 3 + 1]) { e.mix[band * 3 + 1] = it }
+    Row2("Brightness", e.mix[band * 3 + 2]) { e.mix[band * 3 + 2] = it }
 }
 
 @Composable
