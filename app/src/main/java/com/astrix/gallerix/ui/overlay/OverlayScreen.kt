@@ -24,6 +24,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
@@ -52,6 +54,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -118,10 +121,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.core.graphics.createBitmap
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.TextureOverlay
@@ -162,6 +163,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import com.astrix.gallerix.ui.gif.GifFiles as GifLoader
+import androidx.core.graphics.createBitmap
 
 private data class TextLook(
     val text: String = "Your text",
@@ -317,7 +319,7 @@ private fun lengthMs(context: Context, uri: Uri): Long {
     }
 }
 
-@OptIn(UnstableApi::class)
+@OptIn(androidx.media3.common.util.UnstableApi::class)
 private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer>): Boolean {
     if (item.isVideo) {
         val frame = loadFrame(context, item.uri) ?: return false
@@ -628,19 +630,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 IconKey(Icons.AutoMirrored.Outlined.FormatListBulleted, look.list == 1) { words.look = look.copy(list = if (look.list == 1) 0 else 1) }
                                 IconKey(Icons.Outlined.CheckBox, look.list == 2) { words.look = look.copy(list = if (look.list == 2) 0 else 2) }
                             }
-                            Row(Modifier.fillMaxWidth().neuInset(18.dp).padding(4.dp)) {
-                                listOf(
-                                    Icons.AutoMirrored.Outlined.FormatAlignLeft, Icons.Outlined.FormatAlignCenter,
-                                    Icons.AutoMirrored.Outlined.FormatAlignRight, Icons.Outlined.FormatAlignJustify
-                                ).forEachIndexed { n, icon ->
-                                    Box(
-                                        Modifier.weight(1f).height(40.dp)
-                                            .then(if (look.align == n) Modifier.neuRaised(14.dp, NeuDepth.Button) else Modifier)
-                                            .clickable { words.look = look.copy(align = n) },
-                                        contentAlignment = Alignment.Center
-                                    ) { Icon(icon, null, Modifier.size(20.dp)) }
-                                }
-                            }
+                            AlignSwitch(look.align) { n -> words.look = look.copy(align = n) }
                             if (look.list == 2) Chips {
                                 look.text.split("\n").indices.forEach { n ->
                                     IconKey(if (n in look.ticked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, n in look.ticked) {
@@ -686,15 +676,22 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         if (layer != null && picture != null && photo != null) {
                             val halfW = layer.w / 2
                             val halfH = layer.w * photo.width * picture.height / picture.width / photo.height / 2
-                            listOf("Top", "Middle", "Bottom").forEachIndexed { r, row ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    listOf("left", "centre", "right").forEachIndexed { c, column ->
-                                        Box(Modifier.weight(1f).neuInset(12.dp).clickable {
-                                            layer.x = listOf(0.04f + halfW, 0.5f, 0.96f - halfW)[c]
-                                            layer.y = listOf(0.04f + halfH, 0.5f, 0.96f - halfH)[r]
-                                        }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                                            Text("$row $column", fontSize = 11.sp)
-                                        }
+                            val arrows = listOf("\u2196", "\u2191", "\u2197", "\u2190", "\u25CF", "\u2192", "\u2199", "\u2193", "\u2198")
+                            for (r in 0..2) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                for (c in 0..2) {
+                                    val tx = listOf(0.04f + halfW, 0.5f, 0.96f - halfW)[c]
+                                    val ty = listOf(0.04f + halfH, 0.5f, 0.96f - halfH)[r]
+                                    val here = abs(layer.x - tx) < 0.006f && abs(layer.y - ty) < 0.006f
+                                    Box(
+                                        Modifier.weight(1f).height(52.dp)
+                                            .then(if (here) Modifier.neuInset(16.dp) else Modifier.neuRaised(16.dp, NeuDepth.Button))
+                                            .clickable { layer.x = tx; layer.y = ty },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            arrows[r * 3 + c], fontSize = 22.sp,
+                                            color = if (here) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface
+                                        )
                                     }
                                 }
                             }
@@ -709,6 +706,28 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                 ),
                 tab
             ) { tab = it }
+        }
+    }
+}
+
+/** The four alignment keys: a raised capsule slides to the chosen one. */
+@SuppressLint("UseOfNonLambdaOffsetOverload")
+@Composable
+private fun AlignSwitch(selected: Int, onSelect: (Int) -> Unit) {
+    val icons = listOf(
+        Icons.AutoMirrored.Outlined.FormatAlignLeft, Icons.Outlined.FormatAlignCenter,
+        Icons.AutoMirrored.Outlined.FormatAlignRight, Icons.Outlined.FormatAlignJustify
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth().neuInset(18.dp).padding(4.dp)) {
+        val slot = maxWidth / 4
+        val x by animateDpAsState(slot * selected, spring(dampingRatio = 0.85f, stiffness = 340f), label = "alignSlide")
+        Box(Modifier.offset(x = x).width(slot).height(40.dp).neuRaised(14.dp, NeuDepth.Button))
+        Row {
+            icons.forEachIndexed { n, icon ->
+                Box(Modifier.weight(1f).height(40.dp).clickable { onSelect(n) }, contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(20.dp), tint = if (n == selected) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface)
+                }
+            }
         }
     }
 }

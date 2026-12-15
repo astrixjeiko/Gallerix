@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -652,7 +653,11 @@ fun GradientButton(
 ) {
     Box(
         modifier
-            .alpha(if (enabled) 1f else 0.45f)
+            .graphicsLayer {
+                alpha = if (enabled) 1f else 0.45f
+                // fades each shadow on its own, so the bevel is not cut at the button's edge
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            }
             .neuRaised(999.dp, NeuDepth.Button)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick)

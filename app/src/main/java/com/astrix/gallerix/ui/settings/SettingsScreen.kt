@@ -180,8 +180,9 @@ fun SettingsScreen(
                             SettingLabel("Pictures per album", Modifier.weight(1f))
                             Box(Modifier.offset(y = (-4).dp)) {
                                 ChoiceRow(
-                                    listOf("3" to "3", "5" to "5", "8" to "8", "12" to "12"),
-                                    selected = show.count.toString(),
+                                    listOf("3" to "3", "6" to "6", "9" to "9", "12" to "12"),
+                                    // older saved values (5, 8) show as the nearest choice
+                                    selected = listOf(3, 6, 9, 12).minBy { kotlin.math.abs(it - show.count) }.toString(),
                                     onSelect = { settingsVm.setSlideshow(show.copy(count = it.toInt())) }
                                 )
                             }
