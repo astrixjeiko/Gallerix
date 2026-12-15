@@ -73,6 +73,7 @@ import com.astrix.gallerix.ui.components.rememberUndoController
 import com.astrix.gallerix.ui.compress.CompressScreen
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
+import com.astrix.gallerix.ui.enhance.EnhanceScreen
 import com.astrix.gallerix.ui.gif.GifEditorScreen
 import com.astrix.gallerix.ui.overlay.OverlayScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
@@ -360,6 +361,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                             ToolKind.BACKGROUND -> { vm.openEditor(chosen.first()); "background" }
                                             ToolKind.RESIZE -> { vm.openEditor(chosen.first()); "resize" }
                                             ToolKind.OVERLAY -> { vm.openEditor(chosen.first()); "overlay" }
+                                            ToolKind.ENHANCE -> { vm.openEditor(chosen.first()); "enhance" }
                                         }
                                         // Back from the tool returns to the Tools tab, not to the picker
                                         nav.navigate(destination) {
@@ -379,6 +381,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onClose = { nav.popBackStack() },
                             keepExif = settings.preserveExif
                         )
+                    }
+                    composable("enhance") {
+                        EnhanceScreen(vm, onClose = { nav.popBackStack() })
                     }
                     composable("overlay") {
                         OverlayScreen(vm, onClose = { nav.popBackStack() })

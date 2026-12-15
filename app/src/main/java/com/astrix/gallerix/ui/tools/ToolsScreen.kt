@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.material.icons.outlined.GridView
@@ -82,6 +83,10 @@ enum class ToolKind(
     val pickTitle: String,
     val actionLabel: String
 ) {
+    ENHANCE(
+        "Enhance", "Light, colour, filters and effects",
+        Icons.Outlined.AutoFixHigh, PillOcean, setOf(FileKind.PHOTO), 1, 1, "Choose a photo", ""
+    ),
     OVERLAY(
         "Add Overlay", "Put text and pictures on photos, videos and GIFs",
         Icons.Outlined.TextFields, PillOcean, setOf(FileKind.PHOTO, FileKind.VIDEO, FileKind.GIF), 1, 1, "Choose a photo, video or GIF", ""

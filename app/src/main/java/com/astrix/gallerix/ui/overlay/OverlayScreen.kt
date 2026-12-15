@@ -268,7 +268,7 @@ private fun drawText(context: Context, look: TextLook): Bitmap {
     return bitmap
 }
 
-private fun loadPicture(context: Context, uri: Uri, maxSide: Int): Bitmap? = try {
+internal fun loadPicture(context: Context, uri: Uri, maxSide: Int): Bitmap? = try {
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         decoder.isMutableRequired = true
@@ -391,7 +391,7 @@ private fun VideoBase(player: ExoPlayer) {
     )
 }
 
-private object NoRipple : IndicationNodeFactory {
+internal object NoRipple : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node() {}
     override fun hashCode(): Int = -1
     override fun equals(other: Any?): Boolean = other === this
@@ -597,6 +597,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 IconKey(Icons.Outlined.FlipToFront, false) { layers.remove(layer); layers.add(layer) }
                             }
                         }
+                        if (item.isVideo || item.isGif) Text("Use the player under the picture to preview. Your overlays appear on every frame.", fontSize = 11.sp)
                         Card {
                             Text("Add Overlay", fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -733,7 +734,7 @@ private fun AlignSwitch(selected: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-private fun Card(content: @Composable ColumnScope.() -> Unit) {
+internal fun Card(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().neuRaised(24.dp, NeuDepth.Card).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp), content = content
@@ -751,7 +752,7 @@ private fun IconKey(icon: ImageVector, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Key(name: String, on: Boolean, onClick: () -> Unit) {
+internal fun Key(name: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.then(if (on) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier.neuInset(999.dp))
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp)
@@ -767,7 +768,7 @@ private fun BigKey(title: String, hint: String, modifier: Modifier, onClick: () 
 }
 
 @Composable
-private fun Pill(text: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun Pill(text: String, modifier: Modifier, onClick: () -> Unit) {
     Text(
         text,
         modifier.padding(6.dp).background(Color(0xCC111317), CircleShape).clickable(onClick = onClick)
