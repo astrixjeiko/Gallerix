@@ -74,6 +74,7 @@ import com.astrix.gallerix.ui.compress.CompressScreen
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.gif.GifEditorScreen
+import com.astrix.gallerix.ui.overlay.OverlayScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.resize.ResizeScreen
 import com.astrix.gallerix.ui.search.SearchScreen
@@ -358,6 +359,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                             ToolKind.JOIN -> { vm.openJoin(chosen); "join" }
                                             ToolKind.BACKGROUND -> { vm.openEditor(chosen.first()); "background" }
                                             ToolKind.RESIZE -> { vm.openEditor(chosen.first()); "resize" }
+                                            ToolKind.OVERLAY -> { vm.openEditor(chosen.first()); "overlay" }
                                         }
                                         // Back from the tool returns to the Tools tab, not to the picker
                                         nav.navigate(destination) {
@@ -377,6 +379,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onClose = { nav.popBackStack() },
                             keepExif = settings.preserveExif
                         )
+                    }
+                    composable("overlay") {
+                        OverlayScreen(vm, onClose = { nav.popBackStack() })
                     }
                     composable("resize") {
                         ResizeScreen(

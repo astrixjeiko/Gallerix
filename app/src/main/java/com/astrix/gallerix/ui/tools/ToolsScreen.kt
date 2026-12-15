@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wallpaper
@@ -81,6 +82,10 @@ enum class ToolKind(
     val pickTitle: String,
     val actionLabel: String
 ) {
+    OVERLAY(
+        "Add Overlay", "Put text and pictures on photos, videos and GIFs",
+        Icons.Outlined.TextFields, PillOcean, setOf(FileKind.PHOTO, FileKind.VIDEO, FileKind.GIF), 1, 1, "Choose a photo, video or GIF", ""
+    ),
     COLLAGE(
         "Collage", "Arrange multi-photo frames & layouts",
         Icons.Outlined.GridView, PillViolet, setOf(FileKind.PHOTO), 2, 9, "Choose photos", "Create collage"
