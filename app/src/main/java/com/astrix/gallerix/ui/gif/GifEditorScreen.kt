@@ -78,6 +78,8 @@ import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.OptionButton
 import com.astrix.gallerix.ui.components.OptionGrid
 import com.astrix.gallerix.ui.components.PanelTitle
+import com.astrix.gallerix.ui.components.SaveMode
+import com.astrix.gallerix.ui.components.SaveModeSheet
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SoftButton
@@ -85,6 +87,7 @@ import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.components.ValueTag
 import com.astrix.gallerix.ui.components.formatDuration
+import com.astrix.gallerix.ui.components.rememberOriginalReplacer
 import com.astrix.gallerix.ui.theme.gallerix
 import com.astrix.gallerix.ui.video.CropOverlay
 import com.astrix.gallerix.ui.video.NormRect
@@ -214,7 +217,9 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
             direction != GifOps.Direction.FORWARD || playOnce != originalPlayOnce || rotation != 0 ||
             flipH || flipV || !crop.isFull || scale != 1.0
 
-    fun save() {
+    val replacer = rememberOriginalReplacer()
+    val original = vm.editorItem?.uri
+    fun save(mode: SaveMode) {
         playing = false
         askSave = false
         progress = 0f
@@ -225,7 +230,9 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
             )
             try {
                 val uri = GifFiles.export(context, gif, edits, quality.options) { progress = it }
-                if (uri != null) {
+                if (uri != null && mode == SaveMode.REPLACE && original != null) {
+                    replacer(original, uri) { if (it) { vm.refresh(); onClose() } }
+                } else if (uri != null) {
                     Toast.makeText(context, "Saved to Pictures/Gallerix", Toast.LENGTH_SHORT).show()
                     vm.refresh()
                     onClose()
@@ -471,28 +478,19 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
         )
     }
 
-    if (askSave) {
-        NeuAlertDialog(
-            onDismissRequest = { askSave = false },
-            title = { Text("Save as new GIF") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Your original GIF is never changed.")
-                    SettingLabel("Quality")
-                    ChoiceRow(
-                        GifQuality.entries.map { it.name to it.label },
-                        selected = quality.name,
-                        onSelect = { quality = GifQuality.valueOf(it) }
-                    )
-                    SettingHint(
-                        "A GIF can show only 256 colours. Fewer colours make a smaller file but can look rougher."
-                    )
-                }
-            },
-            confirmButton = { DialogTextButton(onClick = { save() }) { Text("Save") } },
-            dismissButton = { DialogTextButton(onClick = { askSave = false }) { Text("Cancel") } }
-        )
-    }
+    SaveModeSheet(
+        askSave, { askSave = false },
+        if (original != null && context.contentResolver.getType(original) == "image/gif") null else "it only works on GIF files.",
+        extra = {
+            SettingLabel("Quality")
+            ChoiceRow(
+                GifQuality.entries.map { it.name to it.label },
+                selected = quality.name,
+                onSelect = { quality = GifQuality.valueOf(it) }
+            )
+            SettingHint("A GIF can show only 256 colours. Fewer colours make a smaller file but can look rougher.")
+        }
+    ) { mode -> save(mode) }
 
     progress?.let { p ->
         NeuAlertDialog(

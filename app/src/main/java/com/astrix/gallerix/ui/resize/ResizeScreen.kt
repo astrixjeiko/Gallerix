@@ -58,12 +58,16 @@ import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuCard
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SaveImageDialog
+import com.astrix.gallerix.ui.components.SaveMode
+import com.astrix.gallerix.ui.components.SaveModeSheet
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.formatDuration
 import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.originalImageFormat
+import com.astrix.gallerix.ui.components.rememberOriginalReplacer
 import com.astrix.gallerix.ui.editor.BitmapOps
 import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.gif.GifEdits
@@ -150,7 +154,8 @@ private fun PhotoResizePane(
     val target = photo?.let { ResizeMath.scaled(it.width, it.height, factor) }
     val capped = photo != null && photo.width.toDouble() * factor * photo.height * factor > ResizeMath.MAX_PIXELS
 
-    fun start(format: ImageFormat, quality: Int) {
+    val replacer = rememberOriginalReplacer()
+    fun start(format: ImageFormat, quality: Int, mode: SaveMode) {
         val src = photo ?: return
         val size = target ?: return
         val sharp = ResizeMath.sharpness[sharpIndex].amount
@@ -160,7 +165,9 @@ private fun PhotoResizePane(
                 val result = ImageResize.resize(src, size.width, size.height, sharp) { progress = it }
                 val uri = withContext(Dispatchers.IO) { BitmapOps.save(context, result, format, quality) }
                 result.recycle()
-                if (uri != null) {
+                if (uri != null && mode == SaveMode.REPLACE) {
+                    replacer(item.uri, uri) { if (it) { vm.refresh(); onClose() } }
+                } else if (uri != null) {
                     Toast.makeText(context, "Saved to Pictures/Gallerix", Toast.LENGTH_SHORT).show()
                     vm.refresh()
                     onClose()
@@ -272,10 +279,11 @@ private fun PhotoResizePane(
             defaultFormat = defaultFormat,
             defaultQuality = defaultQuality,
             hasTransparency = photo.hasAlpha(),
+            replaceFormat = originalImageFormat(context, item.uri),
             onDismiss = { showSave = false },
-            onSave = { format, quality ->
+            onSave = { format, quality, mode ->
                 showSave = false
-                start(format, quality)
+                start(format, quality, mode)
             }
         )
     }
@@ -316,7 +324,9 @@ private fun VideoResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -
     val bytes = if (video != null && bitrate != null) ResizeMath.estimatedVideoBytes(bitrate, video.durationMs) else 0L
     val upscale = video != null && ResizeMath.isVideoUpscale(video.width, video.height, resolution.shortSide)
 
-    fun start() {
+    val replacer = rememberOriginalReplacer()
+    var showSave by remember { mutableStateOf(false) }
+    fun start(mode: SaveMode) {
         if (video == null) return
         val size = target ?: return
         val rate = bitrate ?: return
@@ -326,7 +336,9 @@ private fun VideoResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -
                 // The height of the new video as it is watched: the longer side when it is upright
                 val height = if (resolution.shortSide <= 0) 0 else size.height
                 val uri = exportResized(context, item.uri, height, rate) { progress = it }
-                if (uri != null) {
+                if (uri != null && mode == SaveMode.REPLACE) {
+                    replacer(item.uri, uri) { if (it) { vm.refresh(); onClose() } }
+                } else if (uri != null) {
                     Toast.makeText(context, "Saved to Movies/Gallerix", Toast.LENGTH_SHORT).show()
                     vm.refresh()
                     onClose()
@@ -345,13 +357,17 @@ private fun VideoResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -
             }
         }
     }
+    SaveModeSheet(
+        showSave, { showSave = false },
+        if (context.contentResolver.getType(item.uri) == "video/mp4") null else "it only works on MP4 files."
+    ) { mode -> showSave = false; start(mode) }
 
     ResizeFrame(
         title = "Upscale and Resize",
         saveLabel = "Export",
         saveEnabled = video != null && progress == null,
         onClose = onClose,
-        onSave = { start() },
+        onSave = { showSave = true },
         preview = {
             AsyncImage(
                 model = item.uri,
@@ -470,7 +486,9 @@ private fun GifResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -> 
         GifOps.estimateBytes(it.fileBytes, it.originalWidth, it.originalHeight, it.delays.size, outW, outH, it.delays.size)
     } ?: 0L
 
-    fun start() {
+    val replacer = rememberOriginalReplacer()
+    var showSave by remember { mutableStateOf(false) }
+    fun start(mode: SaveMode) {
         val g = gif ?: return
         progress = 0f
         job = scope.launch {
@@ -483,7 +501,9 @@ private fun GifResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -> 
                     scale = appliedFactor * g.shrink
                 )
                 val uri = GifFiles.export(context, g, edits, quality.options) { progress = it }
-                if (uri != null) {
+                if (uri != null && mode == SaveMode.REPLACE) {
+                    replacer(item.uri, uri) { if (it) { vm.refresh(); onClose() } }
+                } else if (uri != null) {
                     Toast.makeText(context, "Saved to Pictures/Gallerix", Toast.LENGTH_SHORT).show()
                     vm.refresh()
                     onClose()
@@ -498,13 +518,17 @@ private fun GifResizePane(vm: MediaViewModel, item: GalleryItem, onClose: () -> 
             }
         }
     }
+    SaveModeSheet(
+        showSave, { showSave = false },
+        if (context.contentResolver.getType(item.uri) == "image/gif") null else "it only works on GIF files."
+    ) { mode -> showSave = false; start(mode) }
 
     ResizeFrame(
         title = "Upscale and Resize",
         saveLabel = "Export",
         saveEnabled = gif != null && progress == null && abs(appliedFactor - 1.0) > 0.001,
         onClose = onClose,
-        onSave = { start() },
+        onSave = { showSave = true },
         preview = {
             AsyncImage(
                 model = item.uri,

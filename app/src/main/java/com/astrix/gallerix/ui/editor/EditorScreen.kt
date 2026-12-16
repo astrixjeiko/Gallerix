@@ -69,11 +69,14 @@ import com.astrix.gallerix.ui.components.OptionButton
 import com.astrix.gallerix.ui.components.OptionGrid
 import com.astrix.gallerix.ui.components.PanelTitle
 import com.astrix.gallerix.ui.components.SaveImageDialog
+import com.astrix.gallerix.ui.components.SaveMode
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.components.ValueTag
 import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.originalImageFormat
+import com.astrix.gallerix.ui.components.rememberOriginalReplacer
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -371,18 +374,22 @@ fun EditorScreen(
         )
     }
 
+    val replacer = rememberOriginalReplacer()
     if (showSave && current != null) {
         SaveImageDialog(
             defaultFormat,
             defaultQuality,
             onDismiss = { showSave = false },
-            onSave = { format, quality ->
+            replaceFormat = originalImageFormat(context, item.uri),
+            onSave = { format, quality, mode ->
                 showSave = false
                 scope.launch {
                     busy = true
                     val uri = BitmapOps.save(context, current, format, quality, if (preserveExif) item.uri else null)
                     busy = false
-                    if (uri != null) {
+                    if (uri != null && mode == SaveMode.REPLACE) {
+                        replacer(item.uri, uri) { if (it) { vm.refresh(); onClose() } }
+                    } else if (uri != null) {
                         Toast.makeText(context, "Saved to Pictures/Gallerix", Toast.LENGTH_SHORT).show()
                         vm.refresh()
                         onClose()

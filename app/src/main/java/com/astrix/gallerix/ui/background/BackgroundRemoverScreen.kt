@@ -75,12 +75,15 @@ import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.OptionButton
 import com.astrix.gallerix.ui.components.OptionGrid
 import com.astrix.gallerix.ui.components.SaveImageDialog
+import com.astrix.gallerix.ui.components.SaveMode
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.TRANSPARENT_ARGB
 import com.astrix.gallerix.ui.components.ValueTag
 import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.originalImageFormat
+import com.astrix.gallerix.ui.components.rememberOriginalReplacer
 import com.astrix.gallerix.ui.editor.BitmapOps
 import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.theme.PillCyan
@@ -411,13 +414,15 @@ fun BackgroundRemoverScreen(
     }
 
     val subject = cutout
+    val replacer = rememberOriginalReplacer()
     if (showSave && subject != null) {
         SaveImageDialog(
             defaultFormat = defaultFormat,
             defaultQuality = defaultQuality,
             hasTransparency = ColorMath.alphaOf(bgColor) == 0,
+            replaceFormat = originalImageFormat(context, item.uri),
             onDismiss = { showSave = false },
-            onSave = { format, quality ->
+            onSave = { format, quality, mode ->
                 showSave = false
                 val color = bgColor
                 val r = ratio
@@ -436,7 +441,9 @@ fun BackgroundRemoverScreen(
                         null
                     }
                     saving = false
-                    if (uri != null) {
+                    if (uri != null && mode == SaveMode.REPLACE) {
+                        replacer(item.uri, uri) { if (it) { vm.refresh(); onClose() } }
+                    } else if (uri != null) {
                         Toast.makeText(context, "Saved to Pictures/Gallerix", Toast.LENGTH_SHORT).show()
                         vm.refresh()
                         onClose()

@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.overlay
 
+import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -8,35 +9,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.annotation.SuppressLint
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import com.astrix.gallerix.ui.gif.GifFiles as GifLoader
-import kotlinx.coroutines.delay
 import android.media.MediaMetadataRetriever
-import android.view.LayoutInflater
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
-import com.astrix.gallerix.R
-import androidx.compose.foundation.IndicationNodeFactory
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.ui.node.DelegatableNode
-import androidx.media3.effect.BitmapOverlay
-import androidx.media3.effect.OverlayEffect
-import androidx.media3.effect.TextureOverlay
-import com.astrix.gallerix.data.GalleryItem
-import com.astrix.gallerix.ui.gif.GifEdits
-import com.astrix.gallerix.ui.gif.GifEncodeOptions
-import com.astrix.gallerix.ui.gif.GifFiles
-import com.astrix.gallerix.ui.gif.LoadedGif
-import com.astrix.gallerix.ui.gif.GifOps
-import com.astrix.gallerix.ui.video.NormRect
-import com.astrix.gallerix.ui.video.VideoEdits
-import com.astrix.gallerix.ui.video.exportVideo
 import android.net.Uri
 import android.provider.MediaStore
 import android.text.Layout
@@ -45,53 +18,147 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.StrikethroughSpan
+import android.view.LayoutInflater
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.border
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FlipToFront
+import androidx.compose.material.icons.outlined.FontDownload
+import androidx.compose.material.icons.outlined.FormatAlignCenter
+import androidx.compose.material.icons.outlined.FormatAlignJustify
+import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatItalic
+import androidx.compose.material.icons.outlined.FormatStrikethrough
+import androidx.compose.material.icons.outlined.FormatUnderlined
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.TextFormat
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.core.graphics.createBitmap
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.TextureOverlay
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import com.astrix.gallerix.R
+import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
-import com.astrix.gallerix.ui.components.*
+import com.astrix.gallerix.ui.components.ColorSelector
+import com.astrix.gallerix.ui.components.EditorFrame
+import com.astrix.gallerix.ui.components.EditorToolBar
+import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.NeuTextField
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.SaveMode
+import com.astrix.gallerix.ui.components.SaveModeSheet
+import com.astrix.gallerix.ui.components.SoftButton
+import com.astrix.gallerix.ui.components.SoftSlider
+import com.astrix.gallerix.ui.components.TabSpec
+import com.astrix.gallerix.ui.components.formatDuration
+import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.components.rememberOriginalReplacer
+import com.astrix.gallerix.ui.gif.GifEdits
+import com.astrix.gallerix.ui.gif.GifEncodeOptions
+import com.astrix.gallerix.ui.gif.GifFiles
+import com.astrix.gallerix.ui.gif.GifOps
+import com.astrix.gallerix.ui.gif.LoadedGif
 import com.astrix.gallerix.ui.theme.gallerix
+import com.astrix.gallerix.ui.video.NormRect
+import com.astrix.gallerix.ui.video.VideoEdits
+import com.astrix.gallerix.ui.video.exportVideo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -99,8 +166,8 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import androidx.core.graphics.createBitmap
 import kotlin.time.Duration.Companion.milliseconds
+import com.astrix.gallerix.ui.gif.GifFiles as GifLoader
 
 private data class TextLook(
     val text: String = "Your text",
@@ -241,7 +308,7 @@ private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers:
     }
 }
 
-private fun loadFrame(context: Context, uri: Uri): Bitmap? {
+fun loadFrame(context: Context, uri: Uri): Bitmap? {
     val r = MediaMetadataRetriever()
     return try {
         r.setDataSource(context, uri)
@@ -279,7 +346,7 @@ private fun loadClip(context: Context, uri: Uri): LoadedGif? {
     }
 }
 
-private fun lengthMs(context: Context, uri: Uri): Long {
+fun lengthMs(context: Context, uri: Uri): Long {
     val r = MediaMetadataRetriever()
     return try {
         r.setDataSource(context, uri)
@@ -292,14 +359,14 @@ private fun lengthMs(context: Context, uri: Uri): Long {
 }
 
 @OptIn(androidx.media3.common.util.UnstableApi::class)
-private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer>): Boolean {
+private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer>): Uri? {
     if (item.isVideo) {
-        val frame = loadFrame(context, item.uri) ?: return false
+        val frame = loadFrame(context, item.uri) ?: return null
         val overlay = createBitmap(frame.width, frame.height)
         frame.recycle()
         drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers)
         val length = lengthMs(context, item.uri)
-        if (length <= 0) return false
+        if (length <= 0) return null
         val still = if (layers.any { it.gif != null }) null else BitmapOverlay.createStaticBitmapOverlay(overlay)
         // a moving overlay gets a new picture only when one of its frames changes
         val live = object : BitmapOverlay() {
@@ -317,17 +384,22 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
             }
         }
         val effect = OverlayEffect(listOf<TextureOverlay>(still ?: live))
-        return exportVideo(context, item.uri, VideoEdits(0, length, length, 0, NormRect.Full, false, 1f), effect) != null
+        return exportVideo(
+            context,
+            item.uri,
+            VideoEdits(0, length, length, 0, NormRect.Full, false, 1f), effect)
     }
     if (item.isGif) {
-        val gif = GifFiles.load(context, item.uri) ?: return false
+        val gif = GifFiles.load(context, item.uri) ?: return null
         val overlay = createBitmap(gif.width, gif.height)
         drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers)
         val starts = GifOps.starts(gif.delays)
         gif.frames.forEachIndexed { n, frame ->
             if (layers.any { it.gif != null }) {
                 overlay.eraseColor(0)
-                drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers, starts[n])
+                drawLayers(
+                    context,
+                    Canvas(overlay), overlay.width, overlay.height, layers, starts[n])
             }
             Canvas(frame).drawBitmap(overlay, 0f, 0f, null)
         }
@@ -338,11 +410,11 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
         )
         val saved = GifFiles.export(context, gif, edits, GifEncodeOptions()) { }
         gif.recycle()
-        return saved != null
+        return saved
     }
     if (layers.any { it.gif != null }) {
         // a photo with a moving overlay becomes a GIF: small, and at most 6 seconds
-        val small = loadPicture(context, item.uri, 480) ?: return false
+        val small = loadPicture(context, item.uri, 480) ?: return null
         val count = maxOf(1, (minOf(layers.maxOf { it.total }, 6000L) / 100).toInt())
         val frames = ArrayList<Bitmap>()
         for (n in 0 until count) {
@@ -356,9 +428,9 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
             playOnce = false, rotation = 0, flipHorizontal = false, flipVertical = false,
             crop = NormRect.Full, scale = 1.0
         )
-        return GifFiles.export(context, made, edits, GifEncodeOptions()) { } != null
+        return GifFiles.export(context, made, edits, GifEncodeOptions()) { }
     }
-    val base = loadPicture(context, item.uri, 4096) ?: return false
+    val base = loadPicture(context, item.uri, 4096) ?: return null
     drawLayers(context, Canvas(base), base.width, base.height, layers)
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, "Gallerix_${System.currentTimeMillis()}.jpg")
@@ -366,14 +438,14 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
         put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Gallerix")
     }
     val resolver = context.contentResolver
-    val target = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+    val target = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
     return try {
         val ok = resolver.openOutputStream(target)?.use { base.compress(Bitmap.CompressFormat.JPEG, 95, it) } == true
         if (!ok) resolver.delete(target, null, null)
-        ok
+        if (ok) target else null
     } catch (_: Exception) {
         resolver.delete(target, null, null)
-        false
+        null
     }
 }
 
@@ -462,6 +534,27 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
         }
     }
     var tab by remember { mutableIntStateOf(0) }
+    var showSave by remember { mutableStateOf(false) }
+    val replacer = rememberOriginalReplacer()
+    val originalType = remember(item) { context.contentResolver.getType(item.uri) }
+    // what Export will make; Replace is only possible when that is the same kind of file as the original
+    val resultType = when {
+        item.isVideo -> "video/mp4"
+        item.isGif || layers.any { it.gif != null } -> "image/gif"
+        else -> "image/jpeg"
+    }
+    fun doSave(mode: SaveMode) {
+        saving = true
+        scope.launch {
+            val copy = withContext(Dispatchers.IO) { save(context, item, layers.toList()) }
+            saving = false
+            when {
+                copy == null -> Toast.makeText(context, "Could not save", Toast.LENGTH_SHORT).show()
+                mode == SaveMode.COPY -> { Toast.makeText(context, "Saved a copy", Toast.LENGTH_SHORT).show(); onClose() }
+                else -> replacer(item.uri, copy) { if (it) onClose() }
+            }
+        }
+    }
     var group by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(0L) }
 
@@ -490,232 +583,96 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
     }
 
     CompositionLocalProvider(LocalIndication provides NoRipple) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            EditorTopBar(
-                "Add Overlay", "Export",
-                onSave = {
-                    saving = true
-                    scope.launch {
-                        val ok = withContext(Dispatchers.IO) { save(context, item, layers.toList()) }
-                        saving = false
-                        Toast.makeText(context, if (ok) "Saved a copy" else "Could not save", Toast.LENGTH_SHORT).show()
-                        if (ok) onClose()
-                    }
-                },
-                onClose = onClose,
-                saveEnabled = !saving && base != null && layers.isNotEmpty()
-            )
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                EditorTopBar(
+                    "Add Overlay", "Export",
+                    onSave = { showSave = true },
+                    onClose = onClose,
+                    saveEnabled = !saving && base != null && layers.isNotEmpty()
+                )
 
-            EditorFrame(Modifier.weight(1f)) {
-                Pill(if (snap) "\u25CF Snap ON" else "\u25CB Snap OFF", Modifier.align(Alignment.TopEnd).zIndex(1f)) { snap = !snap }
-                if (guideX != null || guideY != null) Pill("Snapped", Modifier.align(Alignment.BottomCenter).zIndex(1f)) {}
-                base?.let { photo ->
-                    BoxWithConstraints(
-                        Modifier
-                            .aspectRatio(photo.width.toFloat() / photo.height)
-                            .pointerInput(Unit) { detectTapGestures { selected = null } }
-                            .drawWithContent {
-                                drawContent()
-                                guideX?.let { drawLine(Color.White, Offset(it * size.width, 0f), Offset(it * size.width, size.height), 2f) }
-                                guideY?.let { drawLine(Color.White, Offset(0f, it * size.height), Offset(size.width, it * size.height), 2f) }
+                EditorFrame(Modifier.weight(1f)) {
+                    Pill(if (snap) "\u25CF Snap ON" else "\u25CB Snap OFF", Modifier.align(Alignment.TopEnd).zIndex(1f)) { snap = !snap }
+                    if (guideX != null || guideY != null) Pill("Snapped", Modifier.align(Alignment.BottomCenter).zIndex(1f)) {}
+                    base?.let { photo ->
+                        BoxWithConstraints(
+                            Modifier
+                                .aspectRatio(photo.width.toFloat() / photo.height)
+                                .pointerInput(Unit) { detectTapGestures { selected = null } }
+                                .drawWithContent {
+                                    drawContent()
+                                    guideX?.let { drawLine(Color.White, Offset(it * size.width, 0f), Offset(it * size.width, size.height), 2f) }
+                                    guideY?.let { drawLine(Color.White, Offset(0f, it * size.height), Offset(size.width, it * size.height), 2f) }
+                                }
+                        ) {
+                            val boxW = constraints.maxWidth.toFloat()
+                            val boxH = constraints.maxHeight.toFloat()
+                            val density = LocalDensity.current
+                            val frames = gif
+                            if (player != null) {
+                                VideoBase(player)
+                            } else if (frames != null && starts != null) {
+                                Image(
+                                    frames.frames[GifOps.frameAt(starts, posMs)].asImageBitmap(), null,
+                                    Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds
+                                )
+                            } else {
+                                Image(photo.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                             }
-                    ) {
-                        val boxW = constraints.maxWidth.toFloat()
-                        val boxH = constraints.maxHeight.toFloat()
-                        val density = LocalDensity.current
-                        val frames = gif
-                        if (player != null) {
-                            VideoBase(player)
-                        } else if (frames != null && starts != null) {
-                            Image(
-                                frames.frames[GifOps.frameAt(starts, posMs)].asImageBitmap(), null,
-                                Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds
-                            )
-                        } else {
-                            Image(photo.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                        }
-                        layers.forEach { layer ->
-                            key(layer.id) {
-                                val picture = layer.frameAt(posMs) ?: remember(layer.look) { drawText(context, layer.look) }
-                                val w = layer.w * boxW
-                                val h = w * picture.height / picture.width
-                                val chosen = selected == layer
-                                Box(
-                                    Modifier
-                                        .wrapContentSize(Alignment.TopStart, unbounded = true)
-                                        .offset { IntOffset((layer.x * boxW - w / 2).roundToInt(), (layer.y * boxH - h / 2).roundToInt()) }
-                                        .size(with(density) { w.toDp() }, with(density) { h.toDp() })
-                                        .then(if (chosen) Modifier.border(1.5.dp, Color.White) else Modifier)
-                                        .pointerInput(layer.id) { detectTapGestures { selected = layer } }
-                                        .pointerInput(layer.id, boxW, boxH, snap) {
-                                            detectDragGestures(
-                                                onDragStart = { selected = layer; layer.rawX = layer.x; layer.rawY = layer.y },
-                                                onDragEnd = { guideX = null; guideY = null },
-                                                onDragCancel = { guideX = null; guideY = null }
-                                            ) { change, drag ->
-                                                change.consume()
-                                                layer.rawX = (layer.rawX + drag.x / boxW).coerceIn(0f, 1f)
-                                                layer.rawY = (layer.rawY + drag.y / boxH).coerceIn(0f, 1f)
-                                                val pw = layer.picture ?: drawText(context, layer.look)
-                                                val halfW = layer.w / 2
-                                                val halfH = layer.w * boxW * pw.height / pw.width / boxH / 2
-                                                // (where the centre would sit, which line to show): centre, flush with the edge, or a small margin in
-                                                fun near(raw: Float, half: Float) = listOf(
-                                                    0.5f to 0.5f, half to 0f, 1f - half to 1f,
-                                                    0.04f + half to 0.04f, 0.96f - half to 0.96f
-                                                ).filter { snap && abs(raw - it.first) < 0.025f }.minByOrNull { abs(raw - it.first) }
-                                                val sx = near(layer.rawX, halfW)
-                                                val sy = near(layer.rawY, halfH)
-                                                layer.x = sx?.first ?: layer.rawX
-                                                layer.y = sy?.first ?: layer.rawY
-                                                guideX = sx?.second
-                                                guideY = sy?.second
-                                            }
-                                        }
-                                ) {
-                                    Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                                    if (chosen) Box(
+                            layers.forEach { layer ->
+                                key(layer.id) {
+                                    val picture = layer.frameAt(posMs) ?: remember(layer.look) { drawText(context, layer.look) }
+                                    val w = layer.w * boxW
+                                    val h = w * picture.height / picture.width
+                                    val chosen = selected == layer
+                                    Box(
                                         Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .size(24.dp)
-                                            .background(Color.White, CircleShape)
-                                            .border(2.dp, Color.Black, CircleShape)
-                                            .pointerInput(layer.id, boxW) {
-                                                detectDragGestures { change, drag ->
+                                            .wrapContentSize(Alignment.TopStart, unbounded = true)
+                                            .offset { IntOffset((layer.x * boxW - w / 2).roundToInt(), (layer.y * boxH - h / 2).roundToInt()) }
+                                            .size(with(density) { w.toDp() }, with(density) { h.toDp() })
+                                            .then(if (chosen) Modifier.border(1.5.dp, Color.White) else Modifier)
+                                            .pointerInput(layer.id) { detectTapGestures { selected = layer } }
+                                            .pointerInput(layer.id, boxW, boxH, snap) {
+                                                detectDragGestures(
+                                                    onDragStart = { selected = layer; layer.rawX = layer.x; layer.rawY = layer.y },
+                                                    onDragEnd = { guideX = null; guideY = null },
+                                                    onDragCancel = { guideX = null; guideY = null }
+                                                ) { change, drag ->
                                                     change.consume()
-                                                    // the centre stays put, so the width grows by twice the finger's movement
-                                                    layer.w = (layer.w + 2 * drag.x / boxW).coerceIn(0.08f, 1.5f)
+                                                    layer.rawX = (layer.rawX + drag.x / boxW).coerceIn(0f, 1f)
+                                                    layer.rawY = (layer.rawY + drag.y / boxH).coerceIn(0f, 1f)
+                                                    val pw = layer.picture ?: drawText(context, layer.look)
+                                                    val halfW = layer.w / 2
+                                                    val halfH = layer.w * boxW * pw.height / pw.width / boxH / 2
+                                                    // (where the centre would sit, which line to show): centre, flush with the edge, or a small margin in
+                                                    fun near(raw: Float, half: Float) = listOf(
+                                                        0.5f to 0.5f, half to 0f, 1f - half to 1f,
+                                                        0.04f + half to 0.04f, 0.96f - half to 0.96f
+                                                    ).filter { snap && abs(raw - it.first) < 0.025f }.minByOrNull { abs(raw - it.first) }
+                                                    val sx = near(layer.rawX, halfW)
+                                                    val sy = near(layer.rawY, halfH)
+                                                    layer.x = sx?.first ?: layer.rawX
+                                                    layer.y = sy?.first ?: layer.rawY
+                                                    guideX = sx?.second
+                                                    guideY = sy?.second
                                                 }
                                             }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (durMs > 0) PlayBar(playing, { playing = !playing }, posMs, durMs) { fraction ->
-                posMs = (fraction * durMs).toLong()
-                player?.seekTo(posMs)
-            }
-            val layer = selected
-            Column(
-                Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                val words = layer?.takeIf { it.picture == null }
-                if ((tab == 1 || tab == 2) && words == null) {
-                    Card { Text("Add or tap a text to style it.") }
-                    SoftButton("+ Text", { add(null, TextLook(), 0.5f, 0.5f, 0.5f) })
-                }
-                when (tab) {
-                    0 -> {
-                        if (layer != null) Card {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(if (layer.picture == null) "Text" else "Image", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                SoftButton("Duplicate", {
-                                    add(layer.picture, layer.look, min(layer.x + 0.05f, 1f), min(layer.y + 0.05f, 1f), layer.w, layer.gif)
-                                })
-                                IconKey(Icons.Outlined.Delete, false) { layers.remove(layer); selected = null }
-                                IconKey(Icons.Outlined.FlipToFront, false) { layers.remove(layer); layers.add(layer) }
-                            }
-                        }
-                        Card {
-                            Text("Add Overlay", fontWeight = FontWeight.SemiBold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                BigKey("+ Text", "Rich formatting", Modifier.weight(1f)) { add(null, TextLook(), 0.5f, 0.5f, 0.5f) }
-                                BigKey("+ Media", "Image, GIF, video", Modifier.weight(1f)) {
-                                    pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                                }
-                            }
-                        }
-                    }
-                    1 -> if (words != null) {
-                        val look = words.look
-                        Card {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                SoftButton(Fonts[look.font].first, { tab = 2 }, Modifier.weight(1f))
-                                IconKey(Icons.Outlined.Remove, false) { words.w = (words.w / 1.1f).coerceAtLeast(0.08f) }
-                                Text("${(words.w * 100).roundToInt()}%")
-                                IconKey(Icons.Outlined.Add, false) { words.w = (words.w * 1.1f).coerceAtMost(1.5f) }
-                                IconKey(Icons.Outlined.ContentCopy, false) {
-                                    add(null, look, min(words.x + 0.05f, 1f), min(words.y + 0.05f, 1f), words.w)
-                                }
-                            }
-                        }
-                        NeuTextField(look.text, { words.look = look.copy(text = it, ticked = emptySet()) }, singleLine = false)
-                        Card {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                IconKey(Icons.Outlined.FormatBold, look.bold) { words.look = look.copy(bold = !look.bold) }
-                                IconKey(Icons.Outlined.FormatItalic, look.italic) { words.look = look.copy(italic = !look.italic) }
-                                IconKey(Icons.Outlined.FormatUnderlined, look.underline) { words.look = look.copy(underline = !look.underline) }
-                                IconKey(Icons.Outlined.FormatStrikethrough, look.strike) { words.look = look.copy(strike = !look.strike) }
-                                IconKey(Icons.AutoMirrored.Outlined.FormatListBulleted, look.list == 1) { words.look = look.copy(list = if (look.list == 1) 0 else 1) }
-                                IconKey(Icons.Outlined.CheckBox, look.list == 2) { words.look = look.copy(list = if (look.list == 2) 0 else 2) }
-                            }
-                            AlignSwitch(look.align) { n -> words.look = look.copy(align = n) }
-                            if (look.list == 2) Chips {
-                                look.text.split("\n").indices.forEach { n ->
-                                    IconKey(if (n in look.ticked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, n in look.ticked) {
-                                        words.look = look.copy(ticked = if (n in look.ticked) look.ticked - n else look.ticked + n)
-                                    }
-                                }
-                            }
-                        }
-                        Card {
-                            Text("Color Picker", fontWeight = FontWeight.SemiBold)
-                            ColorSelector(look.color, { words.look = words.look.copy(color = it) })
-                        }
-                    }
-                    2 -> if (words != null) {
-                        Chips { Groups.forEachIndexed { n, name -> Key(name, group == n) { group = n } } }
-                        Card {
-                            Row(Modifier.fillMaxWidth()) {
-                                Text("Select Font", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                Text("${Fonts.size} fonts", fontSize = 11.sp)
-                            }
-                            Fonts.indices.filter { group == 0 || Fonts[it].second == Groups[group] }.chunked(2).forEach { pair ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    pair.forEach { n ->
-                                        val family = remember(n) { FontFamily(face(context, n)) }
-                                        Box(
-                                            Modifier.weight(1f).height(54.dp)
-                                                .then(if (words.look.font == n) Modifier.neuRaised(14.dp, NeuDepth.Button) else Modifier.neuInset(14.dp))
-                                                .clickable { words.look = words.look.copy(font = n) }
-                                                .padding(horizontal = 12.dp),
-                                            contentAlignment = Alignment.CenterStart
-                                        ) { Text("Ag  ${Fonts[n].first}", fontFamily = family, maxLines = 1, fontSize = 14.sp) }
-                                    }
-                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-                    else -> Card {
-                        Key(if (snap) "Snapping is on" else "Snapping is off", snap) { snap = !snap }
-                        Text(if (layer == null) "Tap an overlay, then pick a place." else "Place the selected overlay")
-                        val picture = layer?.let { it.picture ?: remember(it.look) { drawText(context, it.look) } }
-                        val photo = base
-                        if (layer != null && picture != null && photo != null) {
-                            val halfW = layer.w / 2
-                            val halfH = layer.w * photo.width * picture.height / picture.width / photo.height / 2
-                            val arrows = listOf("\u2196", "\u2191", "\u2197", "\u2190", "\u25CF", "\u2192", "\u2199", "\u2193", "\u2198")
-                            for (r in 0..2) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                for (c in 0..2) {
-                                    val tx = listOf(0.04f + halfW, 0.5f, 0.96f - halfW)[c]
-                                    val ty = listOf(0.04f + halfH, 0.5f, 0.96f - halfH)[r]
-                                    val here = abs(layer.x - tx) < 0.006f && abs(layer.y - ty) < 0.006f
-                                    Box(
-                                        Modifier.weight(1f).height(52.dp)
-                                            .then(if (here) Modifier.neuInset(16.dp) else Modifier.neuRaised(16.dp, NeuDepth.Button))
-                                            .clickable { layer.x = tx; layer.y = ty },
-                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            arrows[r * 3 + c], fontSize = 22.sp,
-                                            color = if (here) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface
+                                        Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                                        if (chosen) Box(
+                                            Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(24.dp)
+                                                .background(Color.White, CircleShape)
+                                                .border(2.dp, Color.Black, CircleShape)
+                                                .pointerInput(layer.id, boxW) {
+                                                    detectDragGestures { change, drag ->
+                                                        change.consume()
+                                                        // the centre stays put, so the width grows by twice the finger's movement
+                                                        layer.w = (layer.w + 2 * drag.x / boxW).coerceIn(0.08f, 1.5f)
+                                                    }
+                                                }
                                         )
                                     }
                                 }
@@ -723,14 +680,149 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                     }
                 }
+
+                if (durMs > 0) PlayBar(playing, { playing = !playing }, posMs, durMs) { fraction ->
+                    posMs = (fraction * durMs).toLong()
+                    player?.seekTo(posMs)
+                }
+                val layer = selected
+                Column(
+                    Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    val words = layer?.takeIf { it.picture == null }
+                    if ((tab == 1 || tab == 2) && words == null) {
+                        Card { Text("Add or tap a text to style it.") }
+                        SoftButton("+ Text", { add(null, TextLook(), 0.5f, 0.5f, 0.5f) })
+                    }
+                    when (tab) {
+                        0 -> {
+                            if (layer != null) Card {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(if (layer.picture == null) "Text" else "Image", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    SoftButton("Duplicate", {
+                                        add(layer.picture, layer.look, min(layer.x + 0.05f, 1f), min(layer.y + 0.05f, 1f), layer.w, layer.gif)
+                                    })
+                                    IconKey(Icons.Outlined.Delete, false) { layers.remove(layer); selected = null }
+                                    IconKey(Icons.Outlined.FlipToFront, false) { layers.remove(layer); layers.add(layer) }
+                                }
+                            }
+                            if (item.isVideo || item.isGif) Text("Use the player under the picture to preview. Your overlays appear on every frame.", fontSize = 11.sp)
+                            Card {
+                                Text("Add Overlay", fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    BigKey("+ Text", "Rich formatting", Modifier.weight(1f)) { add(null, TextLook(), 0.5f, 0.5f, 0.5f) }
+                                    BigKey("+ Media", "Image, GIF, video", Modifier.weight(1f)) {
+                                        pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    }
+                                }
+                            }
+                        }
+                        1 -> if (words != null) {
+                            val look = words.look
+                            Card {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SoftButton(Fonts[look.font].first, { tab = 2 }, Modifier.weight(1f))
+                                    IconKey(Icons.Outlined.Remove, false) { words.w = (words.w / 1.1f).coerceAtLeast(0.08f) }
+                                    Text("${(words.w * 100).roundToInt()}%")
+                                    IconKey(Icons.Outlined.Add, false) { words.w = (words.w * 1.1f).coerceAtMost(1.5f) }
+                                    IconKey(Icons.Outlined.ContentCopy, false) {
+                                        add(null, look, min(words.x + 0.05f, 1f), min(words.y + 0.05f, 1f), words.w)
+                                    }
+                                }
+                            }
+                            NeuTextField(look.text, { words.look = look.copy(text = it, ticked = emptySet()) }, singleLine = false)
+                            Card {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    IconKey(Icons.Outlined.FormatBold, look.bold) { words.look = look.copy(bold = !look.bold) }
+                                    IconKey(Icons.Outlined.FormatItalic, look.italic) { words.look = look.copy(italic = !look.italic) }
+                                    IconKey(Icons.Outlined.FormatUnderlined, look.underline) { words.look = look.copy(underline = !look.underline) }
+                                    IconKey(Icons.Outlined.FormatStrikethrough, look.strike) { words.look = look.copy(strike = !look.strike) }
+                                    IconKey(Icons.AutoMirrored.Outlined.FormatListBulleted, look.list == 1) { words.look = look.copy(list = if (look.list == 1) 0 else 1) }
+                                    IconKey(Icons.Outlined.CheckBox, look.list == 2) { words.look = look.copy(list = if (look.list == 2) 0 else 2) }
+                                }
+                                AlignSwitch(look.align) { n -> words.look = look.copy(align = n) }
+                                if (look.list == 2) Chips {
+                                    look.text.split("\n").indices.forEach { n ->
+                                        IconKey(if (n in look.ticked) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, n in look.ticked) {
+                                            words.look = look.copy(ticked = if (n in look.ticked) look.ticked - n else look.ticked + n)
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                Text("Color Picker", fontWeight = FontWeight.SemiBold)
+                                ColorSelector(look.color, { words.look = words.look.copy(color = it) })
+                            }
+                        }
+                        2 -> if (words != null) {
+                            Chips { Groups.forEachIndexed { n, name -> Key(name, group == n) { group = n } } }
+                            Card {
+                                Row(Modifier.fillMaxWidth()) {
+                                    Text("Select Font", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Text("${Fonts.size} fonts", fontSize = 11.sp)
+                                }
+                                Fonts.indices.filter { group == 0 || Fonts[it].second == Groups[group] }.chunked(2).forEach { pair ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        pair.forEach { n ->
+                                            val family = remember(n) { FontFamily(face(context, n)) }
+                                            Box(
+                                                Modifier.weight(1f).height(54.dp)
+                                                    .then(if (words.look.font == n) Modifier.neuRaised(14.dp, NeuDepth.Button) else Modifier.neuInset(14.dp))
+                                                    .clickable { words.look = words.look.copy(font = n) }
+                                                    .padding(horizontal = 12.dp),
+                                                contentAlignment = Alignment.CenterStart
+                                            ) { Text("Ag  ${Fonts[n].first}", fontFamily = family, maxLines = 1, fontSize = 14.sp) }
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                        else -> Card {
+                            Key(if (snap) "Snapping is on" else "Snapping is off", snap) { snap = !snap }
+                            Text(if (layer == null) "Tap an overlay, then pick a place." else "Place the selected overlay")
+                            val picture = layer?.let { it.picture ?: remember(it.look) { drawText(context, it.look) } }
+                            val photo = base
+                            if (layer != null && picture != null && photo != null) {
+                                val halfW = layer.w / 2
+                                val halfH = layer.w * photo.width * picture.height / picture.width / photo.height / 2
+                                val arrows = listOf("\u2196", "\u2191", "\u2197", "\u2190", "\u25CF", "\u2192", "\u2199", "\u2193", "\u2198")
+                                for (r in 0..2) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    for (c in 0..2) {
+                                        val tx = listOf(0.04f + halfW, 0.5f, 0.96f - halfW)[c]
+                                        val ty = listOf(0.04f + halfH, 0.5f, 0.96f - halfH)[r]
+                                        val here = abs(layer.x - tx) < 0.006f && abs(layer.y - ty) < 0.006f
+                                        Box(
+                                            Modifier.weight(1f).height(52.dp)
+                                                .then(if (here) Modifier.neuInset(16.dp) else Modifier.neuRaised(16.dp, NeuDepth.Button))
+                                                .clickable { layer.x = tx; layer.y = ty },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                arrows[r * 3 + c], fontSize = 22.sp,
+                                                color = if (here) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                EditorToolBar(
+                    listOf(
+                        TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
+                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn)
+                    ),
+                    tab
+                ) { tab = it }
             }
-            EditorToolBar(
-                listOf(
-                    TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
-                    TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn)
-                ),
-                tab
-            ) { tab = it }
+            SaveModeSheet(
+                showSave, { showSave = false },
+                if (originalType == resultType) null else "the result is a different kind of file from the original."
+            ) { mode -> showSave = false; doSave(mode) }
         }
     }
 }

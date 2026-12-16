@@ -12,6 +12,7 @@ import android.graphics.Shader
 import android.net.Uri
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -75,21 +76,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.content.edit
 import androidx.core.graphics.createBitmap
+import androidx.media3.common.Effect
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.TextureOverlay
+import coil3.compose.AsyncImage
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorToolBar
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuAlertDialog
+import com.astrix.gallerix.ui.components.NeuTextField
+import com.astrix.gallerix.ui.components.SaveMode
+import com.astrix.gallerix.ui.components.SaveModeSheet
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.rememberBatchReplacer
+import com.astrix.gallerix.ui.components.rememberOriginalReplacer
+import com.astrix.gallerix.ui.components.sameFileType
+import com.astrix.gallerix.ui.gif.GifEdits
+import com.astrix.gallerix.ui.gif.GifEncodeOptions
+import com.astrix.gallerix.ui.gif.GifFiles
+import com.astrix.gallerix.ui.gif.GifOps
 import com.astrix.gallerix.ui.overlay.Card
 import com.astrix.gallerix.ui.overlay.Key
 import com.astrix.gallerix.ui.overlay.NoRipple
+import com.astrix.gallerix.ui.overlay.lengthMs
+import com.astrix.gallerix.ui.overlay.loadFrame
 import com.astrix.gallerix.ui.overlay.loadPicture
 import com.astrix.gallerix.ui.theme.gallerix
+import com.astrix.gallerix.ui.video.NormRect
+import com.astrix.gallerix.ui.video.VideoEdits
+import com.astrix.gallerix.ui.video.exportVideo
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.FaceContour
 import com.google.mlkit.vision.face.FaceDetection
@@ -146,15 +172,18 @@ private class Edits {
     var fy by mutableFloatStateOf(0.5f)
     /** Colour mix: for each of 8 colours, hue, saturation and brightness, -1..1 */
     val mix = mutableStateListOf<Float>().apply { repeat(24) { add(0f) } }
+    /** Curves for red, green and blue: three points each */
+    val chan = mutableStateListOf<Float>().apply { repeat(3) { add(0.25f); add(0.5f); add(0.75f) } }
     val strokes = mutableStateListOf<Stroke>()
 
     val changed get() = exposure != 0f || brightness != 0f || contrast != 0f || saturation != 0f || vibrance != 0f ||
             warmth != 0f || tint != 0f || fade != 0f || vignette != 0f || filter != 0 ||
             sharpen != 0f || clarity != 0f || noise != 0f || blur != 0f || grain != 0f || strokes.isNotEmpty() ||
-            highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f || curved || glow != 0f || focus != 0 || teeth != 0f || eyes != 0f || redEye ||
+            highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f || curved || chanCurved || glow != 0f || focus != 0 || teeth != 0f || eyes != 0f || redEye ||
             mix.any { it != 0f }
 
     val curved get() = c1 != 0.25f || c2 != 0.5f || c3 != 0.75f
+    val chanCurved get() = chan.indices.any { chan[it] != listOf(0.25f, 0.5f, 0.75f)[it % 3] }
 
     fun reset() {
         exposure = 0f; brightness = 0f; contrast = 0f; saturation = 0f; vibrance = 0f
@@ -163,6 +192,7 @@ private class Edits {
         highlights = 0f; shadows = 0f; whites = 0f; blacks = 0f; c1 = 0.25f; c2 = 0.5f; c3 = 0.75f
         glow = 0f; teeth = 0f; eyes = 0f; redEye = false; focus = 0; focusAmount = 0.7f; focusSize = 0.35f; focusFeather = 0.5f; focusAngle = 0f; fx = 0.5f; fy = 0.5f
         for (n in mix.indices) mix[n] = 0f
+        for (n in chan.indices) chan[n] = listOf(0.25f, 0.5f, 0.75f)[n % 3]
     }
 }
 
@@ -209,8 +239,12 @@ private fun matrixOf(e: Edits): FloatArray {
 
 /** A soft copy of the picture: halved `steps` times, then stretched back. Bigger pictures get more steps. */
 /** The tone curve: a smooth line through (0,0), three movable points at 1/4, 1/2 and 3/4, and (1,1). */
-private fun curveAt(e: Edits, x: Float): Float {
-    val pts = floatArrayOf(0f, e.c1, e.c2, e.c3, 1f)
+private fun curveAt(e: Edits, x: Float) = curveAt(e.c1, e.c2, e.c3, x)
+
+private fun curveChan(e: Edits, ch: Int, x: Float) = curveAt(e.chan[ch * 3], e.chan[ch * 3 + 1], e.chan[ch * 3 + 2], x)
+
+private fun curveAt(c1: Float, c2: Float, c3: Float, x: Float): Float {
+    val pts = floatArrayOf(0f, c1, c2, c3, 1f)
     val seg = minOf(3, (x * 4).toInt())
     val u = x * 4 - seg
     val p0 = pts[maxOf(seg - 1, 0)]; val p1 = pts[seg]; val p2 = pts[seg + 1]; val p3 = pts[minOf(seg + 2, 4)]
@@ -362,6 +396,57 @@ private fun faceFix(src: Bitmap, e: Edits, faces: List<FaceShapes>): Bitmap {
     return createBitmap(w, h).also { it.setPixels(px, 0, w, 0, 0, w, h) }
 }
 
+/** Every look setting with its starting value. Brush strokes and faces belong to one photo, so a look leaves them out. */
+private fun Edits.fields(): List<Triple<String, kotlin.reflect.KMutableProperty0<Float>, Float>> = listOf(
+    Triple("exposure", this::exposure, 0f), Triple("brightness", this::brightness, 0f), Triple("contrast", this::contrast, 0f),
+    Triple("saturation", this::saturation, 0f), Triple("vibrance", this::vibrance, 0f), Triple("warmth", this::warmth, 0f),
+    Triple("tint", this::tint, 0f), Triple("fade", this::fade, 0f), Triple("vignette", this::vignette, 0f),
+    Triple("feather", this::feather, 0.6f), Triple("intensity", this::intensity, 0.75f), Triple("sharpen", this::sharpen, 0f),
+    Triple("clarity", this::clarity, 0f), Triple("noise", this::noise, 0f), Triple("blur", this::blur, 0f),
+    Triple("grain", this::grain, 0f), Triple("glow", this::glow, 0f), Triple("highlights", this::highlights, 0f),
+    Triple("shadows", this::shadows, 0f), Triple("whites", this::whites, 0f), Triple("blacks", this::blacks, 0f),
+    Triple("c1", this::c1, 0.25f), Triple("c2", this::c2, 0.5f), Triple("c3", this::c3, 0.75f),
+    Triple("focusAmount", this::focusAmount, 0.7f), Triple("focusSize", this::focusSize, 0.35f),
+    Triple("focusFeather", this::focusFeather, 0.5f), Triple("focusAngle", this::focusAngle, 0f),
+    Triple("fx", this::fx, 0.5f), Triple("fy", this::fy, 0.5f)
+)
+
+private fun Edits.toJson(): String = org.json.JSONObject().apply {
+    fields().forEach { (name, prop, _) -> put(name, prop.get().toDouble()) }
+    put("filter", filter)
+    put("focus", focus)
+    put("chan", org.json.JSONArray(chan.map { it.toDouble() }))
+    put("mix", org.json.JSONArray(mix.map { it.toDouble() }))
+}.toString()
+
+/** Applies a saved look. Anything it does not mention goes back to its starting value. */
+private fun Edits.load(json: String) {
+    val o = org.json.JSONObject(json)
+    fields().forEach { (name, prop, start) -> prop.set(o.optDouble(name, start.toDouble()).toFloat()) }
+    filter = o.optInt("filter", 0).coerceIn(0, Filters.lastIndex)
+    focus = o.optInt("focus", 0)
+    o.optJSONArray("chan")?.let { a -> for (n in chan.indices) chan[n] = a.optDouble(n, listOf(0.25, 0.5, 0.75)[n % 3]).toFloat() }
+    o.optJSONArray("mix")?.let { a -> for (n in mix.indices) mix[n] = a.optDouble(n, 0.0).toFloat() }
+}
+
+/** Saved looks live on the phone: name to settings. */
+private object LookStore {
+    private fun prefs(c: Context) = c.getSharedPreferences("enhance_looks", Context.MODE_PRIVATE)
+    private fun read(c: Context) = try { org.json.JSONObject(prefs(c).getString("looks", "{}") ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
+    fun all(c: Context): List<Pair<String, String>> {
+        val o = read(c)
+        return o.keys().asSequence().map { it to o.getString(it) }.sortedBy { it.first.lowercase() }.toList()
+    }
+    fun put(c: Context, name: String, json: String) { prefs(c).edit {putString("looks",
+        read(c).put(name, json).toString()
+    )
+    }
+    }
+
+    fun remove(c: Context, name: String) {
+        prefs(c).edit { putString("looks", read(c).apply { remove(name) }.toString())} }
+}
+
 private class HistoryItem(val label: String, val value: String, val clear: () -> Unit)
 
 private val Tools = listOf("Heal", "Smooth", "Blur", "Sharpen", "Dodge", "Burn", "Restore")
@@ -420,13 +505,17 @@ private fun retouch(src: Bitmap, strokes: List<Stroke>): Bitmap {
 
 /** Sharpen, clarity, noise reduction, blur and grain. Sizes follow the picture's width, so the preview and the saved file match. */
 private fun detail(src: Bitmap, e: Edits): Bitmap {
-    val toned = e.highlights != 0f || e.shadows != 0f || e.whites != 0f || e.blacks != 0f || e.curved || e.mix.any { it != 0f }
+    val toned = e.highlights != 0f || e.shadows != 0f || e.whites != 0f || e.blacks != 0f || e.curved || e.chanCurved || e.mix.any { it != 0f }
     if (e.sharpen == 0f && e.clarity == 0f && e.noise == 0f && e.blur == 0f && e.grain == 0f && e.glow == 0f && !(e.focus != 0 && e.focusAmount > 0f) && !toned) return src
     // tone curve: each of the four sliders moves its own part of the brightness range
-    val lut = if (!(e.highlights != 0f || e.shadows != 0f || e.whites != 0f || e.blacks != 0f || e.curved)) null else IntArray(256) { v ->
-        val t = curveAt(e, v / 255f)
-        (t * 255f + e.shadows * 80f * (1 - t) * (1 - t) + e.highlights * 80f * t * t +
-                e.whites * 50f * t.pow(4) + e.blacks * 50f * (1 - t).pow(4)).coerceIn(0f, 255f).toInt()
+    // one 256-step table per colour: the main curve, then the tone sliders, then that colour's own curve
+    val luts = if (!(e.highlights != 0f || e.shadows != 0f || e.whites != 0f || e.blacks != 0f || e.curved || e.chanCurved)) null else Array(3) { ch ->
+        IntArray(256) { v ->
+            val t = curveAt(e, v / 255f)
+            val level = (t * 255f + e.shadows * 80f * (1 - t) * (1 - t) + e.highlights * 80f * t * t +
+                    e.whites * 50f * t.pow(4) + e.blacks * 50f * (1 - t).pow(4)).coerceIn(0f, 255f)
+            (curveChan(e, ch, level / 255f) * 255f).toInt().coerceIn(0, 255)
+        }
     }
     val w = src.width
     val h = src.height
@@ -461,7 +550,7 @@ private fun detail(src: Bitmap, e: Edits): Bitmap {
                 x += e.glow * ((255f - (255f - v) * (255f - q) / 255f) - x)
             }
             x += grainNow
-            lut?.let { x = it[x.coerceIn(0f, 255f).toInt()].toFloat() }
+            luts?.let { x = it[if (shift == 16) 0 else if (shift == 8) 1 else 2][x.coerceIn(0f, 255f).toInt()].toFloat() }
             packed = packed or (x.coerceIn(0f, 255f).toInt() shl shift)
         }
         if (mixOn) packed = colorMix(packed, mixed, hsv)
@@ -470,8 +559,75 @@ private fun detail(src: Bitmap, e: Edits): Bitmap {
     return createBitmap(w, h).also { it.setPixels(out, 0, w, 0, 0, w, h) }
 }
 
-private fun render(context: Context, uri: Uri, e: Edits, format: Int, quality: Int): Boolean {
-    val original = loadPicture(context, uri, 4096) ?: return false
+/** The soft dark edge as a paint, or null when the vignette is off. */
+private fun vignettePaint(w: Int, h: Int, e: Edits): Paint? {
+    if (e.vignette <= 0f) return null
+    val shader = RadialGradient(
+        w / 2f, h / 2f, hypot(w / 2f, h / 2f),
+        intArrayOf(0, 0, android.graphics.Color.argb((e.vignette * 255).toInt(), 0, 0, 0)),
+        floatArrayOf(0f, 0.8f * (1f - e.feather), 1f), Shader.TileMode.CLAMP
+    )
+    return Paint().apply { this.shader = shader }
+}
+
+/** A GIF: the colour edits, fade and vignette on every frame. Detail, curves and retouch are for photos only. */
+private suspend fun renderGif(context: Context, uri: Uri, e: Edits): Uri? {
+    val gif = GifFiles.load(context, uri) ?: return null
+    val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(matrixOf(e))) }
+    val vignette = vignettePaint(gif.width, gif.height, e)
+    gif.frames.forEach { frame ->
+        val source = frame.copy(Bitmap.Config.ARGB_8888, false)
+        val canvas = Canvas(frame)
+        canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
+        canvas.drawBitmap(source, 0f, 0f, paint)
+        vignette?.let { canvas.drawPaint(it) }
+        source.recycle()
+    }
+    val edits = GifEdits(
+        start = 0, end = gif.frames.size - 1, speed = 1.0, direction = GifOps.Direction.FORWARD,
+        playOnce = gif.loopCount == -1, rotation = 0, flipHorizontal = false, flipVertical = false,
+        crop = NormRect.Full, scale = 1.0
+    )
+    val saved = GifFiles.export(context, gif, edits, GifEncodeOptions()) { }
+    gif.recycle()
+    return saved
+}
+
+/** A video: the colour edits as one colour matrix on the GPU, and the vignette as a picture laid over each frame. */
+@OptIn(UnstableApi::class)
+private suspend fun renderVideo(context: Context, uri: Uri, e: Edits): Uri? {
+    val frame = loadFrame(context, uri) ?: return null
+    val length = lengthMs(context, uri)
+    if (length <= 0) return null
+    // Android's 4x5 colour matrix as a 4x4 one (column by column). Video frames are opaque, so the offset rides on alpha.
+    val a = matrixOf(e)
+    val rgb = FloatArray(16)
+    for (row in 0..3) for (col in 0..3) {
+        rgb[col * 4 + row] = when {
+            row == 3 -> if (col == 3) 1f else 0f
+            col == 3 -> a[row * 5 + 3] + a[row * 5 + 4] / 255f
+            else -> a[row * 5 + col]
+        }
+    }
+    val effects = ArrayList<Effect>()
+    effects.add(object : RgbMatrix {
+        override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray = rgb
+    })
+    val bw = 512
+    val bh = maxOf(1, frame.height * bw / frame.width)
+    vignettePaint(bw, bh, e)?.let { paint ->
+        val bmp = createBitmap(bw, bh)
+        Canvas(bmp).drawPaint(paint)
+        effects.add(OverlayEffect(listOf<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bmp))))
+    }
+    frame.recycle()
+    return exportVideo(context, uri, VideoEdits(0, length, length, 0, NormRect.Full, false, 1f),
+        effects as Effect?
+    )
+}
+
+private fun render(context: Context, uri: Uri, e: Edits, format: Int, quality: Int): Uri? {
+    val original = loadPicture(context, uri, 4096) ?: return null
     val src = detail(faceFix(retouch(original, e.strokes), e, e.faces), e)
     val out = createBitmap(src.width, src.height)
     val canvas = Canvas(out)
@@ -491,7 +647,7 @@ private fun render(context: Context, uri: Uri, e: Edits, format: Int, quality: I
         put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Gallerix")
     }
     val resolver = context.contentResolver
-    val target = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+    val target = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
     return try {
         val ok = resolver.openOutputStream(target)?.use { out.compress(
             when (format) {
@@ -501,10 +657,10 @@ private fun render(context: Context, uri: Uri, e: Edits, format: Int, quality: I
             }, quality, it
         ) } == true
         if (!ok) resolver.delete(target, null, null)
-        ok
+        if (ok) target else null
     } catch (_: Exception) {
         resolver.delete(target, null, null)
-        false
+        null
     }
 }
 
@@ -513,14 +669,27 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val item = vm.editorItem ?: return
-    val photo by produceState<Bitmap?>(null, item) { value = withContext(Dispatchers.IO) { loadPicture(context, item.uri, 1600) } }
+    val photo by produceState<Bitmap?>(null, item) { value = withContext(Dispatchers.IO) {
+        if (item.isVideo) {
+            loadFrame(context, item.uri)?.let { b ->
+                val side = maxOf(b.width, b.height)
+                if (side > 1600) Bitmap.createScaledBitmap(b, b.width * 1600 / side, b.height * 1600 / side, true) else b
+            }
+        } else loadPicture(context, item.uri, 1600)
+    } }
     val e = remember { Edits() }
+    val colourOnly = item.isVideo || item.isGif
     var tab by remember { mutableIntStateOf(0) }
     var held by remember { mutableStateOf(false) }
     var split by remember { mutableStateOf(false) }
     var splitAt by remember { mutableFloatStateOf(0.5f) }
     var tool by remember { mutableIntStateOf(0) }
     var detected by remember { mutableStateOf(false) }
+    var channel by remember { mutableIntStateOf(0) }
+    var loupe by remember { mutableStateOf<Offset?>(null) }
+    var looks by remember { mutableStateOf(LookStore.all(context)) }
+    var naming by remember { mutableStateOf(false) }
+    var lookName by remember { mutableStateOf("") }
     // faces are looked for once, the first time the Retouch tab is opened
     LaunchedEffect(photo, tab) {
         val bmp = photo
@@ -542,7 +711,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var processed by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(photo, e.sharpen, e.clarity, e.noise, e.blur, e.grain, e.strokes.size, e.highlights, e.shadows, e.whites, e.blacks, e.c1, e.c2, e.c3, e.glow, e.mix.toList(),
         e.focus, e.focusAmount, e.focusSize, e.focusFeather, e.focusAngle, e.fx, e.fy,
-        e.teeth, e.eyes, e.redEye, e.faces) {
+        e.teeth, e.eyes, e.redEye, e.faces, e.chan.toList()) {
         val bmp = photo ?: return@LaunchedEffect
         delay(150.milliseconds)
         processed = withContext(Dispatchers.Default) { detail(faceFix(retouch(bmp, e.strokes.toList()), e, e.faces), e) }
@@ -571,6 +740,9 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
         slider("Warmth", e.warmth) { e.warmth = 0f }
         slider("Tint", e.tint) { e.tint = 0f }
         if (e.curved) add(HistoryItem("Curves", "") { e.c1 = 0.25f; e.c2 = 0.5f; e.c3 = 0.75f })
+        for (c in 0..2) if ((0..2).any { e.chan[c * 3 + it] != listOf(0.25f, 0.5f, 0.75f)[it] }) {
+            add(HistoryItem("Curves \u00B7 ${listOf("Red", "Green", "Blue")[c]}", "") { for (k in 0..2) e.chan[c * 3 + k] = listOf(0.25f, 0.5f, 0.75f)[k] })
+        }
         for (b in 0 until 8) if ((0..2).any { e.mix[b * 3 + it] != 0f }) {
             add(HistoryItem("Color mix \u00B7 ${BandNames[b]}", "") { for (k in 0..2) e.mix[b * 3 + k] = 0f })
         }
@@ -588,15 +760,51 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
         slider("Grain", e.grain) { e.grain = 0f }
         e.strokes.forEachIndexed { n, st -> add(HistoryItem("Retouch \u00B7 ${Tools[st.tool]}", "") { e.strokes.removeAt(n) }) }
     }
-    fun doSave() {
+    val replacer = rememberOriginalReplacer()
+    val originalType = remember(item) { context.contentResolver.getType(item.uri) }
+    // Replace keeps the original's own format, so it works for JPG, PNG and WebP photos
+    val originalFormat = listOf("image/jpeg", "image/png", "image/webp").indexOf(originalType).takeIf { it >= 0 }
+    fun doSave(mode: SaveMode) {
         saving = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { render(context, item.uri, e, format, quality) }
+            val kind = if (mode == SaveMode.REPLACE) originalFormat ?: format else format
+            val copy = withContext(Dispatchers.IO) {
+                when {
+                    item.isVideo -> renderVideo(context, item.uri, e)
+                    item.isGif -> renderGif(context, item.uri, e)
+                    else -> render(context, item.uri, e, kind, quality)
+                }
+            }
             saving = false
-            Toast.makeText(context, if (ok) "Saved a copy" else "Could not save", Toast.LENGTH_SHORT).show()
-            if (ok) onClose()
+            when {
+                copy == null -> Toast.makeText(context, "Could not save", Toast.LENGTH_SHORT).show()
+                mode == SaveMode.COPY -> { Toast.makeText(context, "Saved a copy", Toast.LENGTH_SHORT).show(); onClose() }
+                else -> replacer(item.uri, copy) { if (it) onClose() }
+            }
         }
     }
+
+    if (naming) NeuAlertDialog(
+        onDismissRequest = { naming = false },
+        title = { Text("Save this look") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Saves your sliders, filter, curves and effects. Brush strokes and faces stay with this photo.", fontSize = 12.sp)
+                NeuTextField(lookName, { lookName = it }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            DialogTextButton(onClick = {
+                if (lookName.isNotBlank()) {
+                    LookStore.put(context, lookName.trim(), e.toJson())
+                    looks = LookStore.all(context)
+                    lookName = ""
+                    naming = false
+                }
+            }) { Text("Save") }
+        },
+        dismissButton = { DialogTextButton(onClick = { naming = false }) { Text("Cancel") } }
+    )
 
     CompositionLocalProvider(LocalIndication provides NoRipple) {
         Box(Modifier.fillMaxSize()) {
@@ -624,6 +832,23 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                             ) { change, _ ->
                                                 change.consume()
                                                 live = live + Offset(change.position.x / size.width, change.position.y / size.height)
+                                            }
+                                        }
+                                )
+                                .then(
+                                    // Detail tab: touch and hold to magnify the spot under the finger
+                                    if (tab != 3 || split) Modifier else Modifier
+                                        .pointerInput(Unit) {
+                                            detectTapGestures(onPress = {
+                                                loupe = Offset(it.x / size.width, it.y / size.height)
+                                                tryAwaitRelease()
+                                                loupe = null
+                                            })
+                                        }
+                                        .pointerInput(Unit) {
+                                            detectDragGestures(onDragEnd = { loupe = null }, onDragCancel = { loupe = null }) { change, _ ->
+                                                change.consume()
+                                                loupe = Offset(change.position.x / size.width, change.position.y / size.height)
                                             }
                                         }
                                 )
@@ -696,6 +921,30 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             )
                         }
                     }
+                    val spot = loupe
+                    val sharp = processed ?: photo
+                    if (spot != null && sharp != null && tab == 3) {
+                        val image = remember(sharp) { sharp.asImageBitmap() }
+                        androidx.compose.foundation.Canvas(
+                            Modifier.align(if (spot.y < 0.35f) Alignment.BottomCenter else Alignment.TopCenter).zIndex(2f).padding(8.dp)
+                                .size(130.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color.Black)
+                                .border(2.dp, Color.White, androidx.compose.foundation.shape.CircleShape)
+                        ) {
+                            // a 160-pixel square of the picture at its real size, so sharpening and noise can be judged
+                            val side = minOf(160, image.width, image.height)
+                            val left = (spot.x * image.width - side / 2).toInt().coerceIn(0, image.width - side)
+                            val top = (spot.y * image.height - side / 2).toInt().coerceIn(0, image.height - side)
+                            drawImage(
+                                image,
+                                srcOffset = androidx.compose.ui.unit.IntOffset(left, top),
+                                srcSize = androidx.compose.ui.unit.IntSize(side, side),
+                                dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+                                colorFilter = filter
+                            )
+                        }
+                    }
                     Text(
                         "Edits \u00B7 ${history.size}",
                         Modifier.align(Alignment.TopStart).zIndex(1f).padding(6.dp)
@@ -731,6 +980,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                 ) {
                     when (tab) {
                         0 -> {
+                            if (colourOnly) Text("Videos and GIFs get colour edits, filters, fade and vignette. The picture shows the first frame.", fontSize = 11.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 GradientButton("Auto Enhance", {
                                     e.exposure = 0.1f; e.contrast = 0.2f; e.saturation = 0.15f; e.vibrance = 0.2f; e.fade = 0f
@@ -743,23 +993,31 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 Row2("Brightness", e.brightness) { e.brightness = it }
                                 Row2("Contrast", e.contrast) { e.contrast = it }
                             }
-                            Card {
-                                Text("Tone", fontWeight = FontWeight.SemiBold)
-                                Row2("Highlights", e.highlights) { e.highlights = it }
-                                Row2("Shadows", e.shadows) { e.shadows = it }
-                                Row2("Whites", e.whites) { e.whites = it }
-                                Row2("Blacks", e.blacks) { e.blacks = it }
-                            }
-                            Card {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Curves", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                    SoftButton("Reset curve", { e.c1 = 0.25f; e.c2 = 0.5f; e.c3 = 0.75f })
+                            if (!colourOnly) {
+                                Card {
+                                    Text("Tone", fontWeight = FontWeight.SemiBold)
+                                    Row2("Highlights", e.highlights) { e.highlights = it }
+                                    Row2("Shadows", e.shadows) { e.shadows = it }
+                                    Row2("Whites", e.whites) { e.whites = it }
+                                    Row2("Blacks", e.blacks) { e.blacks = it }
                                 }
-                                CurveBox(e)
-                            }
-                            Card {
-                                Text("Color mix", fontWeight = FontWeight.SemiBold)
-                                ColorMix(e)
+                                Card {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Curves", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                        SoftButton("Reset curve", {
+                                            if (channel == 0) { e.c1 = 0.25f; e.c2 = 0.5f; e.c3 = 0.75f }
+                                            else for (k in 0..2) e.chan[(channel - 1) * 3 + k] = listOf(0.25f, 0.5f, 0.75f)[k]
+                                        })
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        listOf("RGB", "Red", "Green", "Blue").forEachIndexed { n, name -> Key(name, channel == n) { channel = n } }
+                                    }
+                                    CurveBox(e, channel)
+                                }
+                                Card {
+                                    Text("Color mix", fontWeight = FontWeight.SemiBold)
+                                    ColorMix(e)
+                                }
                             }
                             Card {
                                 Text("Color", fontWeight = FontWeight.SemiBold)
@@ -789,6 +1047,22 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     Text("${(e.intensity * 100).roundToInt()}", fontSize = 12.sp)
                                 }
                                 SoftSlider(e.intensity, { e.intensity = it })
+                            }
+                            Card {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("My looks", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    SoftButton("Save current look", { naming = true })
+                                }
+                                if (looks.isEmpty()) Text("Nothing saved yet. Set up an edit you like, then save it to reuse on any photo.", fontSize = 12.sp)
+                                looks.forEach { (name, json) ->
+                                    Row(Modifier.fillMaxWidth().neuInset(16.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(name, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1)
+                                        SoftButton("Apply", { try { e.load(json) } catch (_: Exception) { } })
+                                        Box(Modifier.size(44.dp).clickable { LookStore.remove(context, name); looks = LookStore.all(context) }, contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.Delete, "Delete look", Modifier.size(20.dp))
+                                        }
+                                    }
+                                }
                             }
                         }
                         4 -> {
@@ -820,6 +1094,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             }
                         }
                         3 -> {
+                            Text("Touch and hold the picture to magnify the spot under your finger.", fontSize = 11.sp)
                             Card {
                                 Text("Sharpen", fontWeight = FontWeight.SemiBold)
                                 Row2("Amount", e.sharpen * 2 - 1, true) { e.sharpen = (it + 1) / 2 }
@@ -831,30 +1106,32 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             }
                         }
                         else -> {
-                            Card {
-                                Text("Focus blur", fontWeight = FontWeight.SemiBold)
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    listOf("Off", "Radial", "Linear").forEachIndexed { n, name -> Key(name, e.focus == n) { e.focus = n } }
+                            if (!colourOnly) {
+                                Card {
+                                    Text("Focus blur", fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        listOf("Off", "Radial", "Linear").forEachIndexed { n, name -> Key(name, e.focus == n) { e.focus = n } }
+                                    }
+                                    if (e.focus != 0) {
+                                        Row2("Strength", e.focusAmount * 2 - 1, true) { e.focusAmount = (it + 1) / 2 }
+                                        Row2("Clear area", e.focusSize * 2 - 1, true) { e.focusSize = (it + 1) / 2 }
+                                        Row2("Softness", e.focusFeather * 2 - 1, true) { e.focusFeather = (it + 1) / 2 }
+                                        if (e.focus == 2) Row2("Angle", e.focusAngle * 2 - 1, true) { e.focusAngle = (it + 1) / 2 }
+                                        Text("Drag on the picture to move the sharp area.", fontSize = 11.sp)
+                                    }
                                 }
-                                if (e.focus != 0) {
-                                    Row2("Strength", e.focusAmount * 2 - 1, true) { e.focusAmount = (it + 1) / 2 }
-                                    Row2("Clear area", e.focusSize * 2 - 1, true) { e.focusSize = (it + 1) / 2 }
-                                    Row2("Softness", e.focusFeather * 2 - 1, true) { e.focusFeather = (it + 1) / 2 }
-                                    if (e.focus == 2) Row2("Angle", e.focusAngle * 2 - 1, true) { e.focusAngle = (it + 1) / 2 }
-                                    Text("Drag on the picture to move the sharp area.", fontSize = 11.sp)
+                                Card {
+                                    Text("Glow", fontWeight = FontWeight.SemiBold)
+                                    Row2("Amount", e.glow * 2 - 1, true) { e.glow = (it + 1) / 2 }
                                 }
-                            }
-                            Card {
-                                Text("Glow", fontWeight = FontWeight.SemiBold)
-                                Row2("Amount", e.glow * 2 - 1, true) { e.glow = (it + 1) / 2 }
-                            }
-                            Card {
-                                Text("Blur", fontWeight = FontWeight.SemiBold)
-                                Row2("Strength", e.blur * 2 - 1, true) { e.blur = (it + 1) / 2 }
-                            }
-                            Card {
-                                Text("Grain", fontWeight = FontWeight.SemiBold)
-                                Row2("Amount", e.grain * 2 - 1, true) { e.grain = (it + 1) / 2 }
+                                Card {
+                                    Text("Blur", fontWeight = FontWeight.SemiBold)
+                                    Row2("Strength", e.blur * 2 - 1, true) { e.blur = (it + 1) / 2 }
+                                }
+                                Card {
+                                    Text("Grain", fontWeight = FontWeight.SemiBold)
+                                    Row2("Amount", e.grain * 2 - 1, true) { e.grain = (it + 1) / 2 }
+                                }
                             }
                             Card {
                                 Text("Vignette", fontWeight = FontWeight.SemiBold)
@@ -869,33 +1146,34 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                     }
                 }
                 EditorToolBar(
-                    listOf(TabSpec("Adjust", Icons.Outlined.Tune), TabSpec("Filters", Icons.Outlined.Palette), TabSpec("Effects", Icons.Outlined.BlurOn), TabSpec("Detail", Icons.Outlined.Details), TabSpec("Retouch", Icons.Outlined.Brush)),
+                    listOf(TabSpec("Adjust", Icons.Outlined.Tune), TabSpec("Filters", Icons.Outlined.Palette), TabSpec("Effects", Icons.Outlined.BlurOn), TabSpec("Detail", Icons.Outlined.Details), TabSpec("Retouch", Icons.Outlined.Brush)).let { if (colourOnly) it.take(3) else it },
                     tab
                 ) { tab = it }
             }
-            if (showExport) Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { showExport = false }) {
-                Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                        .clickable(enabled = false) { }
-                        .navigationBarsPadding().padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Text("Export", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("JPG", "PNG", "WebP").forEachIndexed { n, name -> Key(name, format == n) { format = n } }
-                    }
-                    if (format != 1) Card {
-                        Row(Modifier.fillMaxWidth()) {
-                            Text("Quality", Modifier.weight(1f), fontSize = 13.sp)
-                            Text("$quality", fontSize = 12.sp)
+            SaveModeSheet(
+                showExport, { showExport = false },
+                when {
+                    item.isVideo -> if (originalType == "video/mp4") null else "it only works on MP4 videos."
+                    item.isGif -> if (originalType == "image/gif") null else "it only works on GIF files."
+                    originalFormat == null -> "it only works on JPG, PNG and WebP photos."
+                    else -> null
+                },
+                extra = { mode ->
+                    if (colourOnly) Text("Saved as the same kind of file as the original.", fontSize = 12.sp) else {
+                        val kind = if (mode == SaveMode.REPLACE) originalFormat ?: format else format
+                        if (mode == SaveMode.COPY) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            listOf("JPG", "PNG", "WebP").forEachIndexed { n, name -> Key(name, format == n) { format = n } }
+                        } else Text("Saved in the original's format: ${listOf("JPG", "PNG", "WebP")[kind]}.", fontSize = 12.sp)
+                        if (kind != 1) Card {
+                            Row(Modifier.fillMaxWidth()) {
+                                Text("Quality", Modifier.weight(1f), fontSize = 13.sp)
+                                Text("$quality", fontSize = 12.sp)
+                            }
+                            SoftSlider((quality - 50) / 50f, { quality = (50 + it * 50).roundToInt() })
                         }
-                        SoftSlider((quality - 50) / 50f, { quality = (50 + it * 50).roundToInt() })
                     }
-                    Text("Saved as a new copy. Your original is not changed.", fontSize = 11.sp)
-                    GradientButton("Save a copy", { showExport = false; doSave() }, Modifier.fillMaxWidth())
                 }
-            }
+            ) { mode -> showExport = false; doSave(mode) }
             if (showHistory) Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable { showHistory = false }) {
                 Column(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -943,16 +1221,20 @@ private fun ColorMix(e: Edits) {
 }
 
 @Composable
-private fun CurveBox(e: Edits) {
+private fun CurveBox(e: Edits, ch: Int) {
     var picked by remember { mutableIntStateOf(1) }
-    val accent = MaterialTheme.gallerix.accent
+    // channel 0 is the main curve; 1 to 3 are red, green and blue
+    fun get(n: Int): Float = if (ch == 0) listOf(e.c1, e.c2, e.c3)[n] else e.chan[(ch - 1) * 3 + n]
+    fun put(n: Int, y: Float) {
+        if (ch == 0) when (n) { 0 -> e.c1 = y; 1 -> e.c2 = y; else -> e.c3 = y } else e.chan[(ch - 1) * 3 + n] = y
+    }
+    val line = listOf(MaterialTheme.gallerix.accent, Color(0xFFFF5A5A), Color(0xFF5AD05A), Color(0xFF5A8CFF))[ch]
     androidx.compose.foundation.Canvas(
         Modifier.fillMaxWidth().height(170.dp).neuInset(16.dp)
-            .pointerInput(Unit) {
+            .pointerInput(ch) {
                 detectDragGestures(onDragStart = { picked = ((it.x / size.width * 4).roundToInt() - 1).coerceIn(0, 2) }) { change, _ ->
                     change.consume()
-                    val y = 1f - (change.position.y / size.height).coerceIn(0f, 1f)
-                    when (picked) { 0 -> e.c1 = y; 1 -> e.c2 = y; else -> e.c3 = y }
+                    put(picked, 1f - (change.position.y / size.height).coerceIn(0f, 1f))
                 }
             }
     ) {
@@ -960,11 +1242,11 @@ private fun CurveBox(e: Edits) {
         val path = androidx.compose.ui.graphics.Path()
         for (i in 0..40) {
             val x = i / 40f
-            val y = (1f - curveAt(e, x)) * size.height
+            val y = (1f - (if (ch == 0) curveAt(e, x) else curveChan(e, ch - 1, x))) * size.height
             if (i == 0) path.moveTo(0f, y) else path.lineTo(x * size.width, y)
         }
-        drawPath(path, accent, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f))
-        listOf(e.c1, e.c2, e.c3).forEachIndexed { n, y -> drawCircle(accent, 11f, Offset((n + 1) / 4f * size.width, (1f - y) * size.height)) }
+        drawPath(path, line, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 4f))
+        for (n in 0..2) drawCircle(line, 11f, Offset((n + 1) / 4f * size.width, (1f - get(n)) * size.height))
     }
 }
 
@@ -977,4 +1259,104 @@ private fun Row2(label: String, value: Float, oneWay: Boolean = false, onChange:
         Text(if (!oneWay && shown > 0) "+$shown" else "$shown", fontSize = 12.sp)
     }
     SoftSlider((value + 1) / 2, { onChange(it * 2 - 1) })
+}
+
+/**
+ * Apply one saved Enhance look to many photos. The photos come in through the Compress hand-off ([MediaViewModel.compressItems]),
+ * since both tools work on a chosen list. Each photo keeps its own format (JPG, PNG or WebP; anything else becomes a JPG copy).
+ */
+@Composable
+fun BatchLooksScreen(vm: MediaViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val items = remember { vm.compressItems }
+    if (items.isEmpty()) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    val looks = remember { LookStore.all(context) }
+    var picked by remember { mutableStateOf<String?>(null) }
+    var showSave by remember { mutableStateOf(false) }
+    var done by remember { mutableIntStateOf(-1) }
+    val batchReplacer = rememberBatchReplacer()
+    val json = looks.firstOrNull { it.first == picked }?.second
+    val preview = remember(json) { json?.let { j -> Edits().apply { try { load(j) } catch (_: Exception) { } } } }
+
+    fun run(mode: SaveMode) {
+        val look = json ?: return
+        scope.launch {
+            val saved = ArrayList<Pair<Uri, Uri>>()
+            var failed = 0
+            items.forEachIndexed { i, item ->
+                done = i
+                val e = Edits().apply { load(look) }
+                val type = context.contentResolver.getType(item.uri)
+                val format = listOf("image/jpeg", "image/png", "image/webp").indexOf(type).takeIf { it >= 0 } ?: 0
+                val copy = withContext(Dispatchers.IO) { render(context, item.uri, e, format, 92) }
+                if (copy == null) failed++ else saved.add(item.uri to copy)
+            }
+            done = -1
+            if (mode == SaveMode.REPLACE) {
+                // only a copy of the same type can safely overwrite its original
+                val pairs = saved.filter { sameFileType(context, it.first, it.second) }
+                if (pairs.isNotEmpty()) {
+                    batchReplacer(pairs) { replaced ->
+                        vm.refresh()
+                        if (replaced != null) onClose()
+                    }
+                    return@launch
+                }
+            }
+            vm.refresh()
+            Toast.makeText(
+                context,
+                if (failed == 0) "Saved ${saved.size} copies" else "Saved ${saved.size}, $failed could not be saved",
+                Toast.LENGTH_LONG
+            ).show()
+            onClose()
+        }
+    }
+
+    SaveModeSheet(
+        showSave, { showSave = false }, null,
+        extra = { Text("Photos that are not JPG, PNG or WebP are saved as JPG copies.", fontSize = 12.sp) }
+    ) { mode -> showSave = false; run(mode) }
+
+    CompositionLocalProvider(LocalIndication provides NoRipple) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            EditorTopBar(
+                "Apply Look", "Apply",
+                onSave = { showSave = true },
+                onClose = { if (done < 0) onClose() },
+                saveEnabled = json != null && done < 0
+            )
+            EditorFrame(Modifier.weight(1f)) {
+                AsyncImage(
+                    model = items.first().uri, contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                    colorFilter = preview?.let { ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(matrixOf(it))) }
+                )
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("${items.size} photo${if (items.size == 1) "" else "s"}", fontWeight = FontWeight.SemiBold)
+                when {
+                    done >= 0 -> Text("Applying ${done + 1} of ${items.size}\u2026", fontSize = 13.sp)
+                    looks.isEmpty() -> Text(
+                        "No saved looks yet. Open Enhance, set up an edit you like, and tap Save current look in the Filters tab.",
+                        fontSize = 13.sp
+                    )
+                    else -> {
+                        Text("Choose a look", fontSize = 13.sp)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            looks.forEach { (name, _) -> Key(name, picked == name) { picked = name } }
+                        }
+                        Text("The preview shows colour only. Vignette, blur and other effects are applied when you save.", fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
 }

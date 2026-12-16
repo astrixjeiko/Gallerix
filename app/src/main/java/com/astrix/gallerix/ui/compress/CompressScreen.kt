@@ -59,11 +59,15 @@ import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuCard
 import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.SaveMode
+import com.astrix.gallerix.ui.components.SaveModeSheet
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SettingToggleRow
 import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.rememberBatchReplacer
+import com.astrix.gallerix.ui.components.sameFileType
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -106,7 +110,10 @@ fun CompressScreen(
     val gifs = files.count { it.isGif }
     val totalBytes = files.sumOf { it.size }
 
-    fun start() {
+    var showSave by remember { mutableStateOf(false) }
+    val batchReplacer = rememberBatchReplacer()
+
+    fun start(mode: SaveMode) {
         val settings = CompressSettings(level, keepResolution, tier, photoFormat, keepExif)
         progress = 0f
         cancelled = false
@@ -137,14 +144,38 @@ fun CompressScreen(
                 progress = null
                 job = null
             }
+            if (mode == SaveMode.REPLACE && !cancelled) {
+                // only files whose compressed copy is the same type can safely overwrite the original
+                val pairs = results.mapIndexedNotNull { i, r ->
+                    val out = r.outUri
+                    if (r.status == CompressStatus.DONE && out != null && sameFileType(context, files[i].uri, out)) files[i].uri to out else null
+                }
+                if (pairs.isNotEmpty()) {
+                    batchReplacer(pairs) { replaced ->
+                        vm.refresh()
+                        if (replaced != null) summary = results
+                    }
+                    return@launch
+                }
+            }
             vm.refresh()
             summary = results
         }
     }
 
+    SaveModeSheet(
+        showSave, { showSave = false }, null,
+        extra = {
+            Text(
+                "Replace overwrites each original with its compressed version. A file whose compressed version is a different type stays as a separate copy.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+    ) { mode -> showSave = false; start(mode) }
+
     CompressFrame(
         onClose = onClose,
-        onCompress = { start() },
+        onCompress = { showSave = true },
         compressEnabled = progress == null,
         preview = {
             if (files.size == 1) {

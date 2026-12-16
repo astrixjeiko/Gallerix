@@ -83,6 +83,8 @@ import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.OptionButton
 import com.astrix.gallerix.ui.components.OptionGrid
 import com.astrix.gallerix.ui.components.PanelTitle
+import com.astrix.gallerix.ui.components.SaveMode
+import com.astrix.gallerix.ui.components.SaveModeSheet
 import com.astrix.gallerix.ui.components.SettingHint
 import com.astrix.gallerix.ui.components.SettingToggleRow
 import com.astrix.gallerix.ui.components.SoftButton
@@ -90,6 +92,7 @@ import com.astrix.gallerix.ui.components.SoftSlider
 import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.components.ValueTag
 import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.components.rememberOriginalReplacer
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -216,7 +219,9 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
     val changed = trim.start > 0f || trim.endInclusive < duration - 50f || rotation != 0 ||
             !crop.isFull || muted || abs(volume - 1f) > 0.01f
 
-    fun save() {
+    var showSave by remember { mutableStateOf(false) }
+    val replacer = rememberOriginalReplacer()
+    fun save(mode: SaveMode) {
         player.pause()
         playing = false
         saving = true
@@ -235,7 +240,9 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
             } finally {
                 saving = false
             }
-            if (uri != null) {
+            if (uri != null && mode == SaveMode.REPLACE) {
+                replacer(item.uri, uri) { if (it) { vm.refresh(); onClose() } }
+            } else if (uri != null) {
                 Toast.makeText(context, "Saved to Movies/Gallerix", Toast.LENGTH_SHORT).show()
                 vm.refresh()
                 onClose()
@@ -256,6 +263,10 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
         }
     }
 
+    SaveModeSheet(
+        showSave, { showSave = false },
+        if (context.contentResolver.getType(item.uri) == "video/mp4") null else "it only works on MP4 videos."
+    ) { mode -> showSave = false; save(mode) }
     BackHandler { if (!saving) onClose() }
 
     // Moves the handle you touched last by a little, for exact trims
@@ -288,7 +299,7 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
             title = "Edit Video",
             saveLabel = "Export",
             saveEnabled = changed && !saving,
-            onSave = { save() },
+            onSave = { showSave = true },
             onClose = { if (!saving) onClose() },
             modifier = Modifier.statusBarsPadding()
         )

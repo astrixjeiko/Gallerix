@@ -66,7 +66,7 @@ enum class PhotoFormat(val label: String) { AUTO("Auto"), JPG("JPG"), WEBP("WEBP
 enum class CompressStatus { DONE, ALREADY_SMALL, FAILED }
 
 /** What happened to one file. [outBytes] is the size of the new file (0 when none was made). */
-class CompressResult(val status: CompressStatus, val originalBytes: Long, val outBytes: Long = 0L)
+class CompressResult(val status: CompressStatus, val originalBytes: Long, val outBytes: Long = 0L, val outUri: Uri? = null)
 
 /** The choices made on the screen. */
 class CompressSettings(
@@ -128,7 +128,7 @@ object CompressOps {
                     exifFrom = if (!webp && s.keepExif) item.uri else null)
             } ?: return failed
             onProgress(1f)
-            return CompressResult(CompressStatus.DONE, item.size, bytes.size.toLong())
+            return CompressResult(CompressStatus.DONE, item.size, bytes.size.toLong(), uri)
         } finally {
             // Only free the resized copy we made. The loaded picture belongs to the image cache, which the
             // preview on this screen also draws from, so recycling it would crash the app.
@@ -227,7 +227,7 @@ object CompressOps {
             withContext(Dispatchers.IO) { context.contentResolver.delete(uri, null, null) }
             return CompressResult(CompressStatus.ALREADY_SMALL, item.size)
         }
-        return CompressResult(CompressStatus.DONE, item.size, out)
+        return CompressResult(CompressStatus.DONE, item.size, out, uri)
     }
 
     // ------------------------------------------------------------------ GIFs
@@ -255,7 +255,7 @@ object CompressOps {
                 withContext(Dispatchers.IO) { context.contentResolver.delete(uri, null, null) }
                 return CompressResult(CompressStatus.ALREADY_SMALL, item.size)
             }
-            return CompressResult(CompressStatus.DONE, item.size, out)
+            return CompressResult(CompressStatus.DONE, item.size, out, uri)
         } finally {
             g.recycle()
         }

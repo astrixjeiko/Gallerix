@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoFilter
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -85,7 +86,11 @@ enum class ToolKind(
 ) {
     ENHANCE(
         "Enhance", "Light, colour, filters and effects",
-        Icons.Outlined.AutoFixHigh, PillOcean, setOf(FileKind.PHOTO), 1, 1, "Choose a photo", ""
+        Icons.Outlined.AutoFixHigh, PillOcean, setOf(FileKind.PHOTO, FileKind.VIDEO, FileKind.GIF), 1, 1, "Choose a photo, video or GIF", ""
+    ),
+    BATCH_LOOK(
+        "Apply Look", "Use a saved Enhance look on many photos",
+        Icons.Outlined.PhotoFilter, PillOcean, setOf(FileKind.PHOTO), 1, 30, "Choose photos", "Apply look"
     ),
     OVERLAY(
         "Add Overlay", "Put text and pictures on photos, videos and GIFs",

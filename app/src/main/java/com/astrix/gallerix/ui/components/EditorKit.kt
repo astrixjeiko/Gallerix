@@ -57,19 +57,23 @@ fun EditorTopBar(
     modifier: Modifier = Modifier,
     saveEnabled: Boolean = true,
     onUndo: (() -> Unit)? = null,
-    undoEnabled: Boolean = true
+    undoEnabled: Boolean = true,
 ) {
     Row(
         modifier
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         GradientButton(saveLabel, onClick = onSave, enabled = saveEnabled)
         Spacer(Modifier.width(14.dp))
         Text(
-            title, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, modifier = Modifier.weight(1f)
+            title,
+            fontSize = 20.sp,
+            lineHeight = 26.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
         )
         if (onUndo != null) {
             RoundIconButton(
