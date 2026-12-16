@@ -72,10 +72,10 @@ internal class VideoEdits(
  * Makes a NEW video in Movies/Gallerix with the edits applied. The original is never touched.
  * Returns the new video's Uri, or null if it failed. Cancelling the coroutine stops the export.
  */
-internal suspend fun exportVideo(context: Context, source: Uri, edits: VideoEdits, extraEffect: Effect? = null): Uri? {
+internal suspend fun exportVideo(context: Context, source: Uri, edits: VideoEdits, extraEffects: List<Effect> = emptyList()): Uri? {
     val temp = File(context.cacheDir, "gallerix_export_${System.currentTimeMillis()}.mp4")
     val finished = try {
-        runTransformer(context, source, edits, temp, extraEffect)
+        runTransformer(context, source, edits, temp, extraEffects)
     } catch (e: CancellationException) {
         temp.delete()
         throw e
@@ -214,7 +214,7 @@ private suspend fun runTransformer(
     source: Uri,
     edits: VideoEdits,
     out: File,
-    extraEffect: Effect? = null
+    extraEffects: List<Effect> = emptyList()
 ): Boolean = runExport(context, out) { transformer, path ->
     // ---- trim ----
     val mediaItem = MediaItem.Builder().setUri(source).apply {
@@ -244,7 +244,7 @@ private suspend fun runTransformer(
         video.add(Crop(-1f + 2f * c.left, -1f + 2f * c.right, 1f - 2f * c.bottom, 1f - 2f * c.top))
     }
 
-    if (extraEffect != null) video.add(extraEffect)
+    video.addAll(extraEffects)
 
     // ---- sound ----
     val audio = ArrayList<AudioProcessor>()

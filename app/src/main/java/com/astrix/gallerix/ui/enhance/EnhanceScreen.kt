@@ -12,7 +12,9 @@ import android.graphics.Shader
 import android.net.Uri
 import android.provider.MediaStore
 import android.widget.Toast
-import androidx.annotation.OptIn
+import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
+import kotlin.math.ceil
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Details
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
+import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -76,10 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import androidx.core.content.edit
-import androidx.core.graphics.createBitmap
 import androidx.media3.common.Effect
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.RgbMatrix
@@ -125,11 +125,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
-import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
 
 /** Every slider is -1..1 (fade, vignette and feather are 0..1). */
 private class Edits {
@@ -176,11 +174,11 @@ private class Edits {
     val chan = mutableStateListOf<Float>().apply { repeat(3) { add(0.25f); add(0.5f); add(0.75f) } }
     val strokes = mutableStateListOf<Stroke>()
 
-    val changed get() = exposure != 0f || brightness != 0f || contrast != 0f || saturation != 0f || vibrance != 0f ||
+    val changed get() = (exposure != 0f || brightness != 0f || contrast != 0f || saturation != 0f || vibrance != 0f ||
             warmth != 0f || tint != 0f || fade != 0f || vignette != 0f || filter != 0 ||
             sharpen != 0f || clarity != 0f || noise != 0f || blur != 0f || grain != 0f || strokes.isNotEmpty() ||
             highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f || curved || chanCurved || glow != 0f || focus != 0 || teeth != 0f || eyes != 0f || redEye ||
-            mix.any { it != 0f }
+            mix.any { it != 0f })
 
     val curved get() = c1 != 0.25f || c2 != 0.5f || c3 != 0.75f
     val chanCurved get() = chan.indices.any { chan[it] != listOf(0.25f, 0.5f, 0.75f)[it % 3] }
@@ -213,7 +211,7 @@ private val Filters: List<Pair<String, FloatArray>> = listOf(
     "Film" to ColorMatrix(scale(1.08f, 1f, 0.92f)).apply { postConcat(ColorMatrix(contrastOf(0.9f))); postConcat(ColorMatrix(satOf(0.85f))) }.array.copyOf(),
     "Fade" to floatArrayOf(0.8f, 0f, 0f, 0f, 30f, 0f, 0.8f, 0f, 0f, 30f, 0f, 0f, 0.8f, 0f, 30f, 0f, 0f, 0f, 1f, 0f),
     "Mono" to satOf(0f),
-    "Noir" to ColorMatrix(satOf(0f)).apply { postConcat(ColorMatrix(contrastOf(1.4f))) }.array.copyOf()
+    "Noir" to ColorMatrix(satOf(0f)).apply { postConcat(ColorMatrix(contrastOf(1.4f))) }.array.copyOf(),
 )
 
 private fun blend(preset: FloatArray, amount: Float): FloatArray {
@@ -287,7 +285,7 @@ private fun blurPixels(src: Bitmap, steps: Int): IntArray {
     val w = src.width
     val h = src.height
     var b = src
-    repeat(steps + kotlin.math.log2(w / 1600f).roundToInt().coerceAtLeast(0)) {
+    repeat(steps + kotlin.math.round(kotlin.math.log2(w / 1600f)).toInt().coerceAtLeast(0)) {
         val next = Bitmap.createScaledBitmap(b, maxOf(1, b.width / 2), maxOf(1, b.height / 2), true)
         if (b !== src) b.recycle()
         b = next
@@ -338,7 +336,7 @@ private suspend fun findFaces(bmp: Bitmap): List<FaceShapes> = kotlinx.coroutine
 
 /** A soft white shape for each polygon, as 0..255, at a size of at most 1024 across. */
 private fun faceMask(shapes: List<List<Offset>>, mw: Int, mh: Int): IntArray {
-    val bmp = createBitmap(mw, mh)
+    val bmp = createBitmap(mw, mh, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
@@ -393,7 +391,7 @@ private fun faceFix(src: Bitmap, e: Edits, faces: List<FaceShapes>): Bitmap {
         }
         px[i] = (0xFF shl 24) or (r.coerceIn(0f, 255f).toInt() shl 16) or (g.coerceIn(0f, 255f).toInt() shl 8) or b.coerceIn(0f, 255f).toInt()
     }
-    return createBitmap(w, h).also { it.setPixels(px, 0, w, 0, 0, w, h) }
+    return createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, w, 0, 0, w, h) }
 }
 
 /** Every look setting with its starting value. Brush strokes and faces belong to one photo, so a look leaves them out. */
@@ -437,14 +435,8 @@ private object LookStore {
         val o = read(c)
         return o.keys().asSequence().map { it to o.getString(it) }.sortedBy { it.first.lowercase() }.toList()
     }
-    fun put(c: Context, name: String, json: String) { prefs(c).edit {putString("looks",
-        read(c).put(name, json).toString()
-    )
-    }
-    }
-
-    fun remove(c: Context, name: String) {
-        prefs(c).edit { putString("looks", read(c).apply { remove(name) }.toString())} }
+    fun put(c: Context, name: String, json: String) { prefs(c).edit { putString("looks", read(c).put(name, json).toString()) } }
+    fun remove(c: Context, name: String) { prefs(c).edit { putString("looks", read(c).apply { remove(name) }.toString()) } }
 }
 
 private class HistoryItem(val label: String, val value: String, val clear: () -> Unit)
@@ -471,7 +463,7 @@ private fun retouch(src: Bitmap, strokes: List<Stroke>): Bitmap {
             if (n == 0) stamps.add(Offset(p.x * w, p.y * h)) else {
                 val a = Offset(st.points[n - 1].x * w, st.points[n - 1].y * h)
                 val b = Offset(p.x * w, p.y * h)
-                val count = maxOf(1, ceil((b - a).getDistance() / (r * 0.25f).toDouble()).toInt())
+                val count = maxOf(1, ceil((b - a).getDistance() / (r * 0.25f)).toInt())
                 for (i in 1..count) stamps.add(a + (b - a) * (i / count.toFloat()))
             }
         }
@@ -500,7 +492,7 @@ private fun retouch(src: Bitmap, strokes: List<Stroke>): Bitmap {
             }
         }
     }
-    return createBitmap(w, h).also { it.setPixels(cur, 0, w, 0, 0, w, h) }
+    return createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(cur, 0, w, 0, 0, w, h) }
 }
 
 /** Sharpen, clarity, noise reduction, blur and grain. Sizes follow the picture's width, so the preview and the saved file match. */
@@ -556,7 +548,7 @@ private fun detail(src: Bitmap, e: Edits): Bitmap {
         if (mixOn) packed = colorMix(packed, mixed, hsv)
         out[i] = packed
     }
-    return createBitmap(w, h).also { it.setPixels(out, 0, w, 0, 0, w, h) }
+    return createBitmap(w, h, Bitmap.Config.ARGB_8888).also { it.setPixels(out, 0, w, 0, 0, w, h) }
 }
 
 /** The soft dark edge as a paint, or null when the vignette is off. */
@@ -594,7 +586,7 @@ private suspend fun renderGif(context: Context, uri: Uri, e: Edits): Uri? {
 }
 
 /** A video: the colour edits as one colour matrix on the GPU, and the vignette as a picture laid over each frame. */
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 private suspend fun renderVideo(context: Context, uri: Uri, e: Edits): Uri? {
     val frame = loadFrame(context, uri) ?: return null
     val length = lengthMs(context, uri)
@@ -616,20 +608,18 @@ private suspend fun renderVideo(context: Context, uri: Uri, e: Edits): Uri? {
     val bw = 512
     val bh = maxOf(1, frame.height * bw / frame.width)
     vignettePaint(bw, bh, e)?.let { paint ->
-        val bmp = createBitmap(bw, bh)
+        val bmp = createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
         Canvas(bmp).drawPaint(paint)
         effects.add(OverlayEffect(listOf<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bmp))))
     }
     frame.recycle()
-    return exportVideo(context, uri, VideoEdits(0, length, length, 0, NormRect.Full, false, 1f),
-        effects as Effect?
-    )
+    return exportVideo(context, uri, VideoEdits(0, length, length, 0, NormRect.Full, false, 1f), effects)
 }
 
 private fun render(context: Context, uri: Uri, e: Edits, format: Int, quality: Int): Uri? {
     val original = loadPicture(context, uri, 4096) ?: return null
     val src = detail(faceFix(retouch(original, e.strokes), e, e.faces), e)
-    val out = createBitmap(src.width, src.height)
+    val out = createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(out)
     canvas.drawBitmap(src, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(matrixOf(e))) })
     if (e.vignette > 0f) {
@@ -727,7 +717,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
         fun slider(name: String, v: Float, clear: () -> Unit) {
             if (v != 0f) add(HistoryItem(name, (if (v > 0) "+" else "") + (v * 100).roundToInt(), clear))
         }
-        if (e.filter != 0) add(HistoryItem("Filter \u00B7 ${Filters[e.filter].first}", "${(e.intensity * 100).roundToInt()}") { e.filter = 0 })
+        if (e.filter != 0) add(HistoryItem("Filter \u00B7 ${Filters[e.filter].first}", ((e.intensity * 100).roundToInt()).toString()) { e.filter = 0 })
         slider("Exposure", e.exposure) { e.exposure = 0f }
         slider("Brightness", e.brightness) { e.brightness = 0f }
         slider("Contrast", e.contrast) { e.contrast = 0f }
@@ -831,7 +821,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                                 onDragCancel = { finish(live) }
                                             ) { change, _ ->
                                                 change.consume()
-                                                live = live + Offset(change.position.x / size.width, change.position.y / size.height)
+                                                live += Offset(change.position.x / size.width, change.position.y / size.height)
                                             }
                                         }
                                 )

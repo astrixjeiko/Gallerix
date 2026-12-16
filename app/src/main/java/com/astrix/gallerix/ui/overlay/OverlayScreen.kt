@@ -20,10 +20,14 @@ import android.text.TextPaint
 import android.text.style.StrikethroughSpan
 import android.view.LayoutInflater
 import android.widget.Toast
+import androidx.annotation.OptIn
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.withRotation
+import androidx.media3.common.util.UnstableApi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -68,6 +72,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -108,6 +113,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -121,7 +127,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.core.graphics.createBitmap
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.effect.BitmapOverlay
@@ -163,9 +168,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import com.astrix.gallerix.ui.gif.GifFiles as GifLoader
 
@@ -227,11 +234,99 @@ private fun face(context: Context, i: Int): Typeface = synchronized(faces) {
 }
 
 /** x and y are the overlay's centre and w its width, all as fractions of the photo. */
+private data class ShapeLook(val type: Int, val color: Int, val width: Float, val filled: Boolean)
+
+private val ShapeNames = listOf("Rectangle", "Rounded", "Ellipse", "Line", "Arrow", "Triangle", "Star")
+
+/** A shape as a picture 600 across; [ratio] is its height divided by its width. */
+private fun drawShape(look: ShapeLook, ratio: Float): Bitmap {
+    val w = 600
+    val h = maxOf(2, (600 * ratio).toInt())
+    val bmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = look.color; strokeWidth = look.width; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        style = if (look.filled) Paint.Style.FILL_AND_STROKE else Paint.Style.STROKE
+    }
+    val i = look.width / 2f + 1f
+    val box = RectF(i, i, w - i, h - i)
+    val mid = h / 2f
+    when (look.type) {
+        0 -> c.drawRect(box, paint)
+        1 -> c.drawRoundRect(box, h * 0.2f, h * 0.2f, paint)
+        2 -> c.drawOval(box, paint)
+        3 -> c.drawLine(box.left, mid, box.right, mid, paint)
+        4 -> {
+            val head = minOf(h * 0.45f, w * 0.2f)
+            c.drawLine(box.left, mid, box.right, mid, paint)
+            c.drawLine(box.right, mid, box.right - head, mid - head * 0.7f, paint)
+            c.drawLine(box.right, mid, box.right - head, mid + head * 0.7f, paint)
+        }
+        5 -> c.drawPath(android.graphics.Path().apply {
+            moveTo(w / 2f, box.top); lineTo(box.right, box.bottom); lineTo(box.left, box.bottom); close()
+        }, paint)
+        else -> c.drawPath(android.graphics.Path().apply {
+            for (k in 0..9) {
+                val angle = -Math.PI / 2 + k * Math.PI / 5
+                val radius = if (k % 2 == 0) 1f else 0.42f
+                val px = (w / 2f + cos(angle) * box.width() / 2 * radius).toFloat()
+                val py = (mid + sin(angle) * box.height() / 2 * radius).toFloat()
+                if (k == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }, paint)
+    }
+    return bmp
+}
+
+/**
+ * Pixelates or blurs the part of [src] that a censor box covers. The box is centred at (cx, cy) as fractions of the
+ * picture, [wFrac] wide, and [ratio] tall (height divided by width). kind 2 is pixelate and 3 is blur.
+ */
+private fun regionEffect(src: Bitmap, cx: Float, cy: Float, wFrac: Float, ratio: Float, kind: Int): Bitmap {
+    val pw = (wFrac * src.width).roundToInt().coerceAtLeast(2)
+    val ph = (pw * ratio).roundToInt().coerceAtLeast(2)
+    val left = (cx * src.width - pw / 2f).roundToInt()
+    val top = (cy * src.height - ph / 2f).roundToInt()
+    val out = createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+    val l = max(0, left); val t = max(0, top); val r = min(src.width, left + pw); val b = min(src.height, top + ph)
+    if (r - l < 2 || b - t < 2) return out
+    val crop = Bitmap.createBitmap(src, l, t, r - l, b - t)
+    val changed = if (kind == 2) {
+        val cell = max(6, pw / 24)
+        val small = crop.scale(max(1, crop.width / cell), max(1, crop.height / cell), true)
+        small.scale(crop.width, crop.height, false)
+    } else {
+        var soft = crop
+        repeat(3) { soft = soft.scale(max(1, soft.width / 2), max(1, soft.height / 2), true) }
+        soft.scale(crop.width, crop.height, true)
+    }
+    Canvas(out).drawBitmap(changed, (l - left).toFloat(), (t - top).toFloat(), null)
+    return out
+}
+
 private class Layer(
-    val id: Long, val picture: Bitmap?, look: TextLook, x0: Float, y0: Float, w0: Float,
+    val id: Long, picture0: Bitmap?, look: TextLook, x0: Float, y0: Float, w0: Float,
     /** Set for a moving (GIF) overlay; [picture] is then its first frame. */
     val gif: LoadedGif? = null
 ) {
+    /** The picture of an image, shape, drawing or censor box; null for text */
+    var picture by mutableStateOf(picture0)
+    var alpha by mutableFloatStateOf(1f)
+    var rot by mutableFloatStateOf(0f)
+    var shape by mutableStateOf<ShapeLook?>(null)
+    /** 0 none, 1 black bar, 2 pixelate, 3 blur */
+    var fx by mutableIntStateOf(0)
+    var ratio by mutableFloatStateOf(0.5f)
+    fun refresh() {
+        val s = shape
+        picture = when {
+            s != null -> drawShape(s, ratio)
+            fx == 1 -> createBitmap(16, maxOf(1, (16 * ratio).toInt()), Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLACK) }
+            fx >= 2 -> createBitmap(16, maxOf(1, (16 * ratio).toInt()), Bitmap.Config.ARGB_8888)
+            else -> picture
+        }
+    }
     private val starts = gif?.let { GifOps.starts(it.delays) }
     val total: Long = starts?.last() ?: 0L
     fun frameIndex(ms: Long): Int = if (starts == null || total <= 0L) 0 else GifOps.frameAt(starts, ms % total)
@@ -246,12 +341,16 @@ private class Layer(
 }
 
 /** The same picture of the text is used on screen and in the saved file. */
-@SuppressLint("WrongConstant")
 private fun drawText(context: Context, look: TextLook): Bitmap {
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 96f
         color = look.color
-        val style = (if (look.bold) Typeface.BOLD else 0) or (if (look.italic) Typeface.ITALIC else 0)
+        val style = when {
+            look.bold && look.italic -> Typeface.BOLD_ITALIC
+            look.bold -> Typeface.BOLD
+            look.italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }
         typeface = Typeface.create(face(context, look.font), style)
         isUnderlineText = look.underline
         setShadowLayer(6f, 0f, 2f, 0x66000000)
@@ -274,9 +373,9 @@ private fun drawText(context: Context, look: TextLook): Bitmap {
     }
     val layout = StaticLayout.Builder.obtain(out, 0, out.length, paint, width)
         .setAlignment(alignment)
-        .setJustificationMode(if (look.align == 3) Layout.JUSTIFICATION_MODE_INTER_WORD else Layout.JUSTIFICATION_MODE_NONE)
+        .setJustificationMode(if (look.align == 3) android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD else android.graphics.text.LineBreaker.JUSTIFICATION_MODE_NONE)
         .build()
-    val bitmap = createBitmap(width + 24, layout.height + 24)
+    val bitmap = createBitmap(width + 24, layout.height + 24, Bitmap.Config.ARGB_8888)
     Canvas(bitmap).apply { translate(12f, 12f); layout.draw(this) }
     return bitmap
 }
@@ -296,19 +395,24 @@ internal fun loadPicture(context: Context, uri: Uri, maxSide: Int): Bitmap? = tr
     null
 }
 
-private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers: List<Layer>, timeMs: Long = 0L) {
+/** [target] is the picture being drawn on; pixelate and blur boxes read it, so they only work when it is given. */
+private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers: List<Layer>, timeMs: Long = 0L, target: Bitmap? = null) {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     layers.forEach {
-        val picture = it.frameAt(timeMs) ?: drawText(context, it.look)
+        val picture = (if (it.fx >= 2) target?.let { t -> regionEffect(t, it.x, it.y, it.w, it.ratio, it.fx) }
+        else it.frameAt(timeMs) ?: drawText(context, it.look)) ?: return@forEach
         val pw = it.w * w
         val ph = pw * picture.height / picture.width
         val left = it.x * w - pw / 2
         val top = it.y * h - ph / 2
-        canvas.drawBitmap(picture, null, RectF(left, top, left + pw, top + ph), paint)
+        paint.alpha = (it.alpha * 255).roundToInt()
+        canvas.withRotation(it.rot, it.x * w, it.y * h) {
+            drawBitmap(picture, null, RectF(left, top, left + pw, top + ph), paint)
+        }
     }
 }
 
-fun loadFrame(context: Context, uri: Uri): Bitmap? {
+internal fun loadFrame(context: Context, uri: Uri): Bitmap? {
     val r = MediaMetadataRetriever()
     return try {
         r.setDataSource(context, uri)
@@ -346,7 +450,7 @@ private fun loadClip(context: Context, uri: Uri): LoadedGif? {
     }
 }
 
-fun lengthMs(context: Context, uri: Uri): Long {
+internal fun lengthMs(context: Context, uri: Uri): Long {
     val r = MediaMetadataRetriever()
     return try {
         r.setDataSource(context, uri)
@@ -358,11 +462,11 @@ fun lengthMs(context: Context, uri: Uri): Long {
     }
 }
 
-@OptIn(androidx.media3.common.util.UnstableApi::class)
+@OptIn(UnstableApi::class)
 private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer>): Uri? {
     if (item.isVideo) {
         val frame = loadFrame(context, item.uri) ?: return null
-        val overlay = createBitmap(frame.width, frame.height)
+        val overlay = createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888)
         frame.recycle()
         drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers)
         val length = lengthMs(context, item.uri)
@@ -376,7 +480,7 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
                 val ms = presentationTimeUs / 1000
                 val now = layers.joinToString(",") { it.frameIndex(ms).toString() }
                 shown?.let { if (now == key) return it }
-                val next = createBitmap(overlay.width, overlay.height)
+                val next = createBitmap(overlay.width, overlay.height, Bitmap.Config.ARGB_8888)
                 drawLayers(context, Canvas(next), next.width, next.height, layers, ms)
                 key = now
                 shown = next
@@ -384,25 +488,12 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
             }
         }
         val effect = OverlayEffect(listOf<TextureOverlay>(still ?: live))
-        return exportVideo(
-            context,
-            item.uri,
-            VideoEdits(0, length, length, 0, NormRect.Full, false, 1f), effect)
+        return exportVideo(context, item.uri, VideoEdits(0, length, length, 0, NormRect.Full, false, 1f), listOf(effect))
     }
     if (item.isGif) {
         val gif = GifFiles.load(context, item.uri) ?: return null
-        val overlay = createBitmap(gif.width, gif.height)
-        drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers)
         val starts = GifOps.starts(gif.delays)
-        gif.frames.forEachIndexed { n, frame ->
-            if (layers.any { it.gif != null }) {
-                overlay.eraseColor(0)
-                drawLayers(
-                    context,
-                    Canvas(overlay), overlay.width, overlay.height, layers, starts[n])
-            }
-            Canvas(frame).drawBitmap(overlay, 0f, 0f, null)
-        }
+        gif.frames.forEachIndexed { n, frame -> drawLayers(context, Canvas(frame), frame.width, frame.height, layers, starts[n], frame) }
         val edits = GifEdits(
             start = 0, end = gif.frames.size - 1, speed = 1.0, direction = GifOps.Direction.FORWARD,
             playOnce = gif.loopCount == -1, rotation = 0, flipHorizontal = false, flipVertical = false,
@@ -419,7 +510,7 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
         val frames = ArrayList<Bitmap>()
         for (n in 0 until count) {
             val frame = small.copy(Bitmap.Config.ARGB_8888, true)
-            drawLayers(context, Canvas(frame), frame.width, frame.height, layers, n * 100L)
+            drawLayers(context, Canvas(frame), frame.width, frame.height, layers, n * 100L, frame)
             frames.add(frame)
         }
         val made = LoadedGif(frames, IntArray(count) { 100 }, small.width, small.height, small.width, small.height, 1, 0, 0L)
@@ -431,7 +522,7 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
         return GifFiles.export(context, made, edits, GifEncodeOptions()) { }
     }
     val base = loadPicture(context, item.uri, 4096) ?: return null
-    drawLayers(context, Canvas(base), base.width, base.height, layers)
+    drawLayers(context, Canvas(base), base.width, base.height, layers, 0L, base)
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, "Gallerix_${System.currentTimeMillis()}.jpg")
         put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
@@ -558,10 +649,72 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var group by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(0L) }
 
-    fun add(picture: Bitmap?, look: TextLook, x: Float, y: Float, w: Float, gif: LoadedGif? = null) {
+    var ink by remember { mutableIntStateOf(0xFFFFD60A.toInt()) }
+    var penWidth by remember { mutableFloatStateOf(0.3f) }
+    var filled by remember { mutableStateOf(false) }
+    var drawing by remember { mutableIntStateOf(0) }
+    var live by remember { mutableStateOf<List<Offset>>(emptyList()) }
+
+    fun add(picture: Bitmap?, look: TextLook, x: Float, y: Float, w: Float, gif: LoadedGif? = null): Layer {
         val layer = Layer(nextId++, picture, look, x, y, w, gif)
         layers.add(layer)
         selected = layer
+        return layer
+    }
+
+    fun addShape(type: Int) {
+        val line = type == 3 || type == 4
+        val look = ShapeLook(type, ink, 6f + 40f * penWidth, filled && !line)
+        val ratio = if (line) 0.25f else 0.6f
+        val layer = add(drawShape(look, ratio), TextLook(), 0.5f, 0.5f, 0.4f)
+        layer.shape = look
+        layer.ratio = ratio
+    }
+
+    /** Changes the selected shape to the colour, weight and fill now chosen. */
+    fun restyle() {
+        val layer = selected ?: return
+        val s = layer.shape ?: return
+        layer.shape = s.copy(color = ink, width = 6f + 40f * penWidth, filled = filled && s.type != 3 && s.type != 4)
+        layer.refresh()
+    }
+
+    fun addCensor(kind: Int) {
+        val layer = add(createBitmap(16, 5, Bitmap.Config.ARGB_8888), TextLook(), 0.5f, 0.5f, 0.4f)
+        layer.fx = kind
+        layer.ratio = 0.3f
+        layer.refresh()
+    }
+
+    /** A finished brush or highlighter stroke becomes a layer, so it can be moved, resized, copied and made see-through. */
+    fun finishStroke(points: List<Offset>, boxW: Float, boxH: Float) {
+        if (points.size < 2) return
+        val strokePx = if (drawing == 2) 14f + 50f * penWidth else 4f + 30f * penWidth
+        val l = max(0f, points.minOf { it.x } - strokePx / boxW)
+        val r = min(1f, points.maxOf { it.x } + strokePx / boxW)
+        val t = max(0f, points.minOf { it.y } - strokePx / boxH)
+        val b = min(1f, points.maxOf { it.y } + strokePx / boxH)
+        val widthPx = (r - l) * boxW
+        val heightPx = (b - t) * boxH
+        val scale = 800f / max(widthPx, heightPx)
+        val bmp = createBitmap(max(1, (widthPx * scale).toInt()), max(1, (heightPx * scale).toInt()), Bitmap.Config.ARGB_8888)
+        val path = android.graphics.Path()
+        points.forEachIndexed { n, p ->
+            val px = (p.x - l) * boxW * scale
+            val py = (p.y - t) * boxH * scale
+            if (n == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        }
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokePx * scale
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = if (drawing == 2) Paint.Cap.SQUARE else Paint.Cap.ROUND
+            color = ink
+            // the highlighter is see-through, so what is underneath still shows
+            if (drawing == 2) alpha = 110
+        }
+        Canvas(bmp).drawPath(path, pen)
+        add(bmp, TextLook(), (l + r) / 2f, (t + b) / 2f, r - l)
     }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -622,7 +775,9 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             }
                             layers.forEach { layer ->
                                 key(layer.id) {
-                                    val picture = layer.frameAt(posMs) ?: remember(layer.look) { drawText(context, layer.look) }
+                                    val picture = if (layer.fx >= 2) {
+                                        remember(layer.x, layer.y, layer.w, layer.ratio, layer.fx, photo) { regionEffect(photo, layer.x, layer.y, layer.w, layer.ratio, layer.fx) }
+                                    } else layer.frameAt(posMs) ?: remember(layer.look) { drawText(context, layer.look) }
                                     val w = layer.w * boxW
                                     val h = w * picture.height / picture.width
                                     val chosen = selected == layer
@@ -659,7 +814,11 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                                 }
                                             }
                                     ) {
-                                        Image(picture.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+                                        Image(
+                                            picture.asImageBitmap(), null,
+                                            Modifier.fillMaxSize().graphicsLayer { rotationZ = layer.rot; alpha = layer.alpha },
+                                            contentScale = ContentScale.FillBounds
+                                        )
                                         if (chosen) Box(
                                             Modifier
                                                 .align(Alignment.BottomEnd)
@@ -670,11 +829,46 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                                     detectDragGestures { change, drag ->
                                                         change.consume()
                                                         // the centre stays put, so the width grows by twice the finger's movement
-                                                        layer.w = (layer.w + 2 * drag.x / boxW).coerceIn(0.08f, 1.5f)
+                                                        if (layer.shape != null || layer.fx != 0) {
+                                                            // shapes and censor boxes stretch freely
+                                                            val wPx = layer.w * boxW
+                                                            val hPx = wPx * layer.ratio
+                                                            val newW = (wPx + 2 * drag.x).coerceIn(boxW * 0.04f, boxW * 1.5f)
+                                                            val newH = (hPx + 2 * drag.y).coerceAtLeast(boxW * 0.01f)
+                                                            layer.w = newW / boxW
+                                                            layer.ratio = newH / newW
+                                                            layer.refresh()
+                                                        } else layer.w = (layer.w + 2 * drag.x / boxW).coerceIn(0.08f, 1.5f)
                                                     }
                                                 }
                                         )
                                     }
+                                }
+                            }
+                            if (drawing != 0 && tab == 4) {
+                                Box(
+                                    Modifier.fillMaxSize().pointerInput(drawing, boxW, boxH) {
+                                        detectDragGestures(
+                                            onDragStart = { live = listOf(Offset(it.x / boxW, it.y / boxH)) },
+                                            onDragEnd = { finishStroke(live, boxW, boxH); live = emptyList() },
+                                            onDragCancel = { live = emptyList() }
+                                        ) { change, _ ->
+                                            change.consume()
+                                            live = live + Offset(change.position.x / boxW, change.position.y / boxH)
+                                        }
+                                    }
+                                )
+                                if (live.size > 1) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                                    val path = androidx.compose.ui.graphics.Path()
+                                    live.forEachIndexed { n, p -> if (n == 0) path.moveTo(p.x * boxW, p.y * boxH) else path.lineTo(p.x * boxW, p.y * boxH) }
+                                    drawPath(
+                                        path, Color(ink).copy(alpha = if (drawing == 2) 0.43f else 1f),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = if (drawing == 2) 14f + 50f * penWidth else 4f + 30f * penWidth,
+                                            cap = if (drawing == 2) androidx.compose.ui.graphics.StrokeCap.Square else androidx.compose.ui.graphics.StrokeCap.Round,
+                                            join = androidx.compose.ui.graphics.StrokeJoin.Round
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -700,12 +894,26 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         0 -> {
                             if (layer != null) Card {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(if (layer.picture == null) "Text" else "Image", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        when { layer.shape != null -> "Shape"; layer.fx != 0 -> "Censor"; layer.picture == null -> "Text"; else -> "Image" },
+                                        Modifier.weight(1f), fontWeight = FontWeight.SemiBold
+                                    )
                                     SoftButton("Duplicate", {
-                                        add(layer.picture, layer.look, min(layer.x + 0.05f, 1f), min(layer.y + 0.05f, 1f), layer.w, layer.gif)
+                                        add(layer.picture, layer.look, min(layer.x + 0.05f, 1f), min(layer.y + 0.05f, 1f), layer.w, layer.gif).also {
+                                            it.shape = layer.shape; it.fx = layer.fx; it.ratio = layer.ratio; it.alpha = layer.alpha; it.rot = layer.rot
+                                        }
                                     })
                                     IconKey(Icons.Outlined.Delete, false) { layers.remove(layer); selected = null }
                                     IconKey(Icons.Outlined.FlipToFront, false) { layers.remove(layer); layers.add(layer) }
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Opacity", Modifier.width(60.dp), fontSize = 12.sp)
+                                    SoftSlider(layer.alpha, { layer.alpha = it.coerceAtLeast(0.05f) }, Modifier.weight(1f))
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Rotate", Modifier.width(60.dp), fontSize = 12.sp)
+                                    SoftSlider((layer.rot + 180f) / 360f, { layer.rot = it * 360f - 180f }, Modifier.weight(1f))
+                                    SoftButton("0\u00B0", { layer.rot = 0f })
                                 }
                             }
                             if (item.isVideo || item.isGif) Text("Use the player under the picture to preview. Your overlays appear on every frame.", fontSize = 11.sp)
@@ -780,6 +988,35 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 }
                             }
                         }
+                        4 -> {
+                            Card {
+                                Text("Shapes", fontWeight = FontWeight.SemiBold)
+                                Chips { ShapeNames.forEachIndexed { n, name -> Key(name, selected?.shape?.type == n) { addShape(n) } } }
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Key("Filled", filled) { filled = !filled; restyle() } }
+                                Text("Line weight", fontSize = 12.sp)
+                                SoftSlider(penWidth, { penWidth = it; restyle() })
+                                ColorSelector(ink, { ink = it; restyle() })
+                            }
+                            Card {
+                                Text("Brush", fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Key("Brush", drawing == 1) { drawing = if (drawing == 1) 0 else 1 }
+                                    Key("Highlight", drawing == 2) { drawing = if (drawing == 2) 0 else 2 }
+                                }
+                                if (drawing != 0) Text("Draw on the picture. Tap the tool again when you are done. Colour and weight come from the Shapes card.", fontSize = 11.sp)
+                            }
+                            Card {
+                                Text("Censor", fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Key("Black bar", false) { addCensor(1) }
+                                    if (!item.isVideo) {
+                                        Key("Pixelate", false) { addCensor(2) }
+                                        Key("Blur", false) { addCensor(3) }
+                                    }
+                                }
+                                if (item.isVideo) Text("Pixelate and blur work on photos and GIFs. On a video, use the black bar.", fontSize = 11.sp)
+                            }
+                        }
                         else -> Card {
                             Key(if (snap) "Snapping is on" else "Snapping is off", snap) { snap = !snap }
                             Text(if (layer == null) "Tap an overlay, then pick a place." else "Place the selected overlay")
@@ -814,7 +1051,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                 EditorToolBar(
                     listOf(
                         TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
-                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn)
+                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn), TabSpec("Draw", Icons.Outlined.Brush)
                     ),
                     tab
                 ) { tab = it }
@@ -828,7 +1065,6 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
 }
 
 /** The four alignment keys: a raised capsule slides to the chosen one. */
-@SuppressLint("UseOfNonLambdaOffsetOverload")
 @Composable
 private fun AlignSwitch(selected: Int, onSelect: (Int) -> Unit) {
     val icons = listOf(
@@ -838,7 +1074,7 @@ private fun AlignSwitch(selected: Int, onSelect: (Int) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().neuInset(18.dp).padding(4.dp)) {
         val slot = maxWidth / 4
         val x by animateDpAsState(slot * selected, spring(dampingRatio = 0.85f, stiffness = 340f), label = "alignSlide")
-        Box(Modifier.offset(x = x).width(slot).height(40.dp).neuRaised(14.dp, NeuDepth.Button))
+        Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.width(slot).height(40.dp).neuRaised(14.dp, NeuDepth.Button))
         Row {
             icons.forEachIndexed { n, icon ->
                 Box(Modifier.weight(1f).height(40.dp).clickable { onSelect(n) }, contentAlignment = Alignment.Center) {
