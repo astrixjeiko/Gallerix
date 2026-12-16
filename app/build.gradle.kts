@@ -91,4 +91,7 @@ dependencies {
 
     // Background removal
     implementation(libs.mlkit.subject.segmentation)
+
+    // Face detection
+    implementation(libs.mlkit.face.detection)
 }

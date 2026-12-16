@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.graphics.createBitmap
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorToolBar
@@ -89,16 +90,20 @@ import com.astrix.gallerix.ui.overlay.Key
 import com.astrix.gallerix.ui.overlay.NoRipple
 import com.astrix.gallerix.ui.overlay.loadPicture
 import com.astrix.gallerix.ui.theme.gallerix
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.face.FaceContour
+import com.google.mlkit.vision.face.FaceDetection
+import com.google.mlkit.vision.face.FaceDetectorOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.core.graphics.createBitmap
 
 /** Every slider is -1..1 (fade, vignette and feather are 0..1). */
 private class Edits {
@@ -127,6 +132,10 @@ private class Edits {
     var c2 by mutableFloatStateOf(0.5f)
     var c3 by mutableFloatStateOf(0.75f)
     var glow by mutableFloatStateOf(0f)
+    var teeth by mutableFloatStateOf(0f)
+    var eyes by mutableFloatStateOf(0f)
+    var redEye by mutableStateOf(false)
+    var faces by mutableStateOf<List<FaceShapes>>(emptyList())
     /** Focus blur: 0 off, 1 radial, 2 linear; the clear spot is (fx, fy) */
     var focus by mutableIntStateOf(0)
     var focusAmount by mutableFloatStateOf(0.7f)
@@ -142,7 +151,7 @@ private class Edits {
     val changed get() = exposure != 0f || brightness != 0f || contrast != 0f || saturation != 0f || vibrance != 0f ||
             warmth != 0f || tint != 0f || fade != 0f || vignette != 0f || filter != 0 ||
             sharpen != 0f || clarity != 0f || noise != 0f || blur != 0f || grain != 0f || strokes.isNotEmpty() ||
-            highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f || curved || glow != 0f || focus != 0 ||
+            highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f || curved || glow != 0f || focus != 0 || teeth != 0f || eyes != 0f || redEye ||
             mix.any { it != 0f }
 
     val curved get() = c1 != 0.25f || c2 != 0.5f || c3 != 0.75f
@@ -152,7 +161,7 @@ private class Edits {
         warmth = 0f; tint = 0f; fade = 0f; vignette = 0f; feather = 0.6f; filter = 0; intensity = 0.75f
         sharpen = 0f; clarity = 0f; noise = 0f; blur = 0f; grain = 0f; strokes.clear()
         highlights = 0f; shadows = 0f; whites = 0f; blacks = 0f; c1 = 0.25f; c2 = 0.5f; c3 = 0.75f
-        glow = 0f; focus = 0; focusAmount = 0.7f; focusSize = 0.35f; focusFeather = 0.5f; focusAngle = 0f; fx = 0.5f; fy = 0.5f
+        glow = 0f; teeth = 0f; eyes = 0f; redEye = false; focus = 0; focusAmount = 0.7f; focusSize = 0.35f; focusFeather = 0.5f; focusAngle = 0f; fx = 0.5f; fy = 0.5f
         for (n in mix.indices) mix[n] = 0f
     }
 }
@@ -255,6 +264,102 @@ private fun blurPixels(src: Bitmap, steps: Int): IntArray {
     if (b !== src) b.recycle()
     if (back !== b) back.recycle()
     return out
+}
+
+/** The mouth opening and the eyes of each face, as fractions of the picture. */
+private class FaceShapes(val mouth: List<Offset>, val eyes: List<List<Offset>>)
+
+private fun hull(points: List<Offset>): List<Offset> {
+    if (points.size < 3) return points
+    val p = points.sortedWith(compareBy({ it.x }, { it.y }))
+    fun cross(o: Offset, a: Offset, b: Offset) = (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+    val lower = ArrayList<Offset>()
+    for (q in p) { while (lower.size >= 2 && cross(lower[lower.size - 2], lower.last(), q) <= 0) lower.removeAt(lower.lastIndex); lower.add(q) }
+    val upper = ArrayList<Offset>()
+    for (q in p.reversed()) { while (upper.size >= 2 && cross(upper[upper.size - 2], upper.last(), q) <= 0) upper.removeAt(upper.lastIndex); upper.add(q) }
+    lower.removeAt(lower.lastIndex); upper.removeAt(upper.lastIndex)
+    return lower + upper
+}
+
+private suspend fun findFaces(bmp: Bitmap): List<FaceShapes> = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+    val detector = FaceDetection.getClient(
+        FaceDetectorOptions.Builder()
+            .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL)
+            .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE).build()
+    )
+    fun shape(face: com.google.mlkit.vision.face.Face, type: Int) =
+        face.getContour(type)?.points.orEmpty().map { Offset(it.x / bmp.width, it.y / bmp.height) }
+    detector.process(InputImage.fromBitmap(bmp, 0))
+        .addOnSuccessListener { found ->
+            cont.resume(found.map { f ->
+                FaceShapes(
+                    hull(shape(f, FaceContour.UPPER_LIP_BOTTOM) + shape(f, FaceContour.LOWER_LIP_TOP)),
+                    listOf(FaceContour.LEFT_EYE, FaceContour.RIGHT_EYE).map { hull(shape(f, it)) }
+                )
+            })
+            detector.close()
+        }
+        .addOnFailureListener { cont.resume(emptyList()); detector.close() }
+}
+
+/** A soft white shape for each polygon, as 0..255, at a size of at most 1024 across. */
+private fun faceMask(shapes: List<List<Offset>>, mw: Int, mh: Int): IntArray {
+    val bmp = createBitmap(mw, mh)
+    val canvas = Canvas(bmp)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        maskFilter = android.graphics.BlurMaskFilter(2f, android.graphics.BlurMaskFilter.Blur.NORMAL)
+    }
+    shapes.filter { it.size >= 3 }.forEach { poly ->
+        val path = android.graphics.Path()
+        poly.forEachIndexed { n, p -> if (n == 0) path.moveTo(p.x * mw, p.y * mh) else path.lineTo(p.x * mw, p.y * mh) }
+        path.close()
+        canvas.drawPath(path, paint)
+    }
+    val out = IntArray(mw * mh)
+    bmp.getPixels(out, 0, mw, 0, 0, mw, mh)
+    for (i in out.indices) out[i] = out[i] ushr 24
+    bmp.recycle()
+    return out
+}
+
+/** Teeth whitening, brighter eyes and red-eye removal, only inside the detected mouth and eyes. */
+private fun faceFix(src: Bitmap, e: Edits, faces: List<FaceShapes>): Bitmap {
+    if (faces.isEmpty() || (e.teeth == 0f && e.eyes == 0f && !e.redEye)) return src
+    val w = src.width
+    val h = src.height
+    val mw = minOf(w, 1024)
+    val mh = maxOf(1, h * mw / w)
+    val teethMask = faceMask(faces.map { it.mouth }, mw, mh)
+    val eyeMask = faceMask(faces.flatMap { it.eyes }, mw, mh)
+    val px = IntArray(w * h)
+    src.getPixels(px, 0, w, 0, 0, w, h)
+    for (y in 0 until h) for (x in 0 until w) {
+        val m = (y * mh / h) * mw + x * mw / w
+        val mt = teethMask[m]
+        val me = eyeMask[m]
+        if (mt == 0 && me == 0) continue
+        val i = y * w + x
+        var r = ((px[i] shr 16) and 255).toFloat()
+        var g = ((px[i] shr 8) and 255).toFloat()
+        var b = (px[i] and 255).toFloat()
+        val lum = (r + g + b) / 3f
+        if (mt > 0 && e.teeth > 0f) {
+            // only the bright, whitish parts: shadows between teeth and the lips stay as they were
+            val k = mt / 255f * e.teeth * ((lum - 90f) / 50f).coerceIn(0f, 1f) * 0.8f
+            val target = lum * 1.1f + 25f
+            r += (target - r) * k; g += (target - g) * k; b += (target - b) * k
+        }
+        if (me > 0) {
+            if (e.eyes > 0f) {
+                val k = me / 255f * e.eyes * ((lum - 100f) / 40f).coerceIn(0f, 1f) * 35f
+                r += k; g += k; b += k
+            }
+            if (e.redEye && r > 1.4f * maxOf(g, b) + 10f && r > 70f) r += ((g + b) / 2f * 0.9f - r) * (me / 255f)
+        }
+        px[i] = (0xFF shl 24) or (r.coerceIn(0f, 255f).toInt() shl 16) or (g.coerceIn(0f, 255f).toInt() shl 8) or b.coerceIn(0f, 255f).toInt()
+    }
+    return createBitmap(w, h).also { it.setPixels(px, 0, w, 0, 0, w, h) }
 }
 
 private class HistoryItem(val label: String, val value: String, val clear: () -> Unit)
@@ -367,7 +472,7 @@ private fun detail(src: Bitmap, e: Edits): Bitmap {
 
 private fun render(context: Context, uri: Uri, e: Edits, format: Int, quality: Int): Boolean {
     val original = loadPicture(context, uri, 4096) ?: return false
-    val src = detail(retouch(original, e.strokes), e)
+    val src = detail(faceFix(retouch(original, e.strokes), e, e.faces), e)
     val out = createBitmap(src.width, src.height)
     val canvas = Canvas(out)
     canvas.drawBitmap(src, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix(matrixOf(e))) })
@@ -415,6 +520,15 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var split by remember { mutableStateOf(false) }
     var splitAt by remember { mutableFloatStateOf(0.5f) }
     var tool by remember { mutableIntStateOf(0) }
+    var detected by remember { mutableStateOf(false) }
+    // faces are looked for once, the first time the Retouch tab is opened
+    LaunchedEffect(photo, tab) {
+        val bmp = photo
+        if (tab == 4 && !detected && bmp != null) {
+            e.faces = findFaces(bmp)
+            detected = true
+        }
+    }
     var brush by remember { mutableFloatStateOf(0.4f) }
     var hardness by remember { mutableFloatStateOf(0.5f) }
     var power by remember { mutableFloatStateOf(0.8f) }
@@ -427,10 +541,11 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
     // the slow edits are redone a moment after the slider stops, off the main thread
     var processed by remember { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(photo, e.sharpen, e.clarity, e.noise, e.blur, e.grain, e.strokes.size, e.highlights, e.shadows, e.whites, e.blacks, e.c1, e.c2, e.c3, e.glow, e.mix.toList(),
-        e.focus, e.focusAmount, e.focusSize, e.focusFeather, e.focusAngle, e.fx, e.fy) {
+        e.focus, e.focusAmount, e.focusSize, e.focusFeather, e.focusAngle, e.fx, e.fy,
+        e.teeth, e.eyes, e.redEye, e.faces) {
         val bmp = photo ?: return@LaunchedEffect
         delay(150.milliseconds)
-        processed = withContext(Dispatchers.Default) { detail(retouch(bmp, e.strokes.toList()), e) }
+        processed = withContext(Dispatchers.Default) { detail(faceFix(retouch(bmp, e.strokes.toList()), e, e.faces), e) }
     }
     val filter = ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(matrixOf(e)))
 
@@ -465,6 +580,9 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
         slider("Vignette", e.vignette) { e.vignette = 0f }
         slider("Fade", e.fade) { e.fade = 0f }
         slider("Glow", e.glow) { e.glow = 0f }
+        slider("Teeth whitening", e.teeth) { e.teeth = 0f }
+        slider("Brighter eyes", e.eyes) { e.eyes = 0f }
+        if (e.redEye) add(HistoryItem("Red-eye removal", "") { e.redEye = false })
         if (e.focus != 0) add(HistoryItem("Focus blur \u00B7 ${if (e.focus == 1) "Radial" else "Linear"}", "${(e.focusAmount * 100).roundToInt()}") { e.focus = 0 })
         slider("Blur", e.blur) { e.blur = 0f }
         slider("Grain", e.grain) { e.grain = 0f }
@@ -683,6 +801,22 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 Row2("Hardness", hardness * 2 - 1, true) { hardness = (it + 1) / 2 }
                                 Row2("Strength", power * 2 - 1, true) { power = (it + 1) / 2 }
                                 Text("Paint on the picture. Undo (top right) removes the last stroke.", fontSize = 11.sp)
+                            }
+                            Card {
+                                Text("Faces", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    when {
+                                        !detected -> "Looking for faces\u2026"
+                                        e.faces.isEmpty() -> "No faces found in this photo."
+                                        else -> "${e.faces.size} face(s) found."
+                                    },
+                                    fontSize = 11.sp
+                                )
+                                if (e.faces.isNotEmpty()) {
+                                    Row2("Teeth whitening", e.teeth * 2 - 1, true) { e.teeth = (it + 1) / 2 }
+                                    Row2("Brighten eyes", e.eyes * 2 - 1, true) { e.eyes = (it + 1) / 2 }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Key("Remove red-eye", e.redEye) { e.redEye = !e.redEye } }
+                                }
                             }
                         }
                         3 -> {
