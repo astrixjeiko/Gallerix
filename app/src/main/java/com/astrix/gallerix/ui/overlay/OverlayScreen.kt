@@ -20,14 +20,10 @@ import android.text.TextPaint
 import android.text.style.StrikethroughSpan
 import android.view.LayoutInflater
 import android.widget.Toast
-import androidx.annotation.OptIn
-import androidx.core.graphics.createBitmap
-import androidx.core.graphics.scale
-import androidx.core.graphics.withRotation
-import androidx.media3.common.util.UnstableApi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -68,26 +64,41 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.ChangeHistory
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatAlignJustify
 import androidx.compose.material.icons.outlined.FormatBold
+import androidx.compose.material.icons.outlined.FormatColorFill
 import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.FormatUnderlined
 import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Highlight
+import androidx.compose.material.icons.outlined.NorthEast
+import androidx.compose.material.icons.outlined.Opacity
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.RoundedCorner
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TextFormat
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -127,8 +138,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.withRotation
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.TextureOverlay
@@ -139,7 +154,7 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ColorSelector
 import com.astrix.gallerix.ui.components.EditorFrame
-import com.astrix.gallerix.ui.components.EditorToolBar
+import com.astrix.gallerix.ui.components.EditorTabStrip
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuTextField
@@ -237,6 +252,11 @@ private fun face(context: Context, i: Int): Typeface = synchronized(faces) {
 private data class ShapeLook(val type: Int, val color: Int, val width: Float, val filled: Boolean)
 
 private val ShapeNames = listOf("Rectangle", "Rounded", "Ellipse", "Line", "Arrow", "Triangle", "Star")
+
+private val ShapeIcons = listOf(
+    Icons.Outlined.CropSquare, Icons.Outlined.RoundedCorner, Icons.Outlined.Circle, Icons.Outlined.Remove,
+    Icons.Outlined.NorthEast, Icons.Outlined.ChangeHistory, Icons.Outlined.StarBorder
+)
 
 /** A shape as a picture 600 across; [ratio] is its height divided by its width. */
 private fun drawShape(look: ShapeLook, ratio: Float): Bitmap {
@@ -879,9 +899,16 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                     posMs = (fraction * durMs).toLong()
                     player?.seekTo(posMs)
                 }
+                EditorTabStrip(
+                    listOf(
+                        TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
+                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn), TabSpec("Draw", Icons.Outlined.Brush)
+                    ),
+                    tab
+                ) { tab = it }
                 val layer = selected
                 Column(
-                    Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState())
+                    Modifier.fillMaxWidth().height(290.dp).verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -898,30 +925,38 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                         when { layer.shape != null -> "Shape"; layer.fx != 0 -> "Censor"; layer.picture == null -> "Text"; else -> "Image" },
                                         Modifier.weight(1f), fontWeight = FontWeight.SemiBold
                                     )
-                                    SoftButton("Duplicate", {
-                                        add(layer.picture, layer.look, min(layer.x + 0.05f, 1f), min(layer.y + 0.05f, 1f), layer.w, layer.gif).also {
-                                            it.shape = layer.shape; it.fx = layer.fx; it.ratio = layer.ratio; it.alpha = layer.alpha; it.rot = layer.rot
+                                    IconKey(Icons.Outlined.ContentCopy, false) {
+                                        add(
+                                            layer.picture,
+                                            layer.look,
+                                            min(layer.x + 0.05f, 1f),
+                                            min(layer.y + 0.05f, 1f),
+                                            layer.w,
+                                            layer.gif
+                                        ).also {
+                                            it.shape = layer.shape; it.fx = layer.fx; it.ratio =
+                                            layer.ratio; it.alpha = layer.alpha; it.rot = layer.rot
                                         }
-                                    })
+                                    }
                                     IconKey(Icons.Outlined.Delete, false) { layers.remove(layer); selected = null }
                                     IconKey(Icons.Outlined.FlipToFront, false) { layers.remove(layer); layers.add(layer) }
                                 }
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("Opacity", Modifier.width(60.dp), fontSize = 12.sp)
+                                    Icon(Icons.Outlined.Opacity, "Opacity", Modifier.size(22.dp))
                                     SoftSlider(layer.alpha, { layer.alpha = it.coerceAtLeast(0.05f) }, Modifier.weight(1f))
                                 }
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("Rotate", Modifier.width(60.dp), fontSize = 12.sp)
+                                    Icon(Icons.AutoMirrored.Outlined.RotateRight, "Rotate", Modifier.size(22.dp))
                                     SoftSlider((layer.rot + 180f) / 360f, { layer.rot = it * 360f - 180f }, Modifier.weight(1f))
-                                    SoftButton("0\u00B0", { layer.rot = 0f })
+                                    IconKey(Icons.Outlined.RestartAlt, false) { layer.rot = 0f }
                                 }
                             }
                             if (item.isVideo || item.isGif) Text("Use the player under the picture to preview. Your overlays appear on every frame.", fontSize = 11.sp)
                             Card {
                                 Text("Add Overlay", fontWeight = FontWeight.SemiBold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    BigKey("+ Text", "Rich formatting", Modifier.weight(1f)) { add(null, TextLook(), 0.5f, 0.5f, 0.5f) }
-                                    BigKey("+ Media", "Image, GIF, video", Modifier.weight(1f)) {
+                                    BigKey(Icons.Outlined.TextFields, "Add text", "Rich formatting", Modifier.weight(1f)) { add(null, TextLook(), 0.5f, 0.5f, 0.5f) }
+                                    BigKey(Icons.Outlined.AddPhotoAlternate, "Add media", "Image, GIF, video", Modifier.weight(1f)) {
                                         pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                     }
                                 }
@@ -977,7 +1012,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                             val family = remember(n) { FontFamily(face(context, n)) }
                                             Box(
                                                 Modifier.weight(1f).height(54.dp)
-                                                    .then(if (words.look.font == n) Modifier.neuRaised(14.dp, NeuDepth.Button) else Modifier.neuInset(14.dp))
+                                                    .then(if (words.look.font == n) Modifier.neuInset(14.dp) else Modifier.neuRaised(14.dp, NeuDepth.Button))
                                                     .clickable { words.look = words.look.copy(font = n) }
                                                     .padding(horizontal = 12.dp),
                                                 contentAlignment = Alignment.CenterStart
@@ -991,8 +1026,8 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         4 -> {
                             Card {
                                 Text("Shapes", fontWeight = FontWeight.SemiBold)
-                                Chips { ShapeNames.forEachIndexed { n, name -> Key(name, selected?.shape?.type == n) { addShape(n) } } }
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Key("Filled", filled) { filled = !filled; restyle() } }
+                                Chips { ShapeNames.forEachIndexed { n, name -> ToolKey(ShapeIcons[n], name, selected?.shape?.type == n) { addShape(n) } } }
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { ToolKey(Icons.Outlined.FormatColorFill, "Filled", filled) { filled = !filled; restyle() } }
                                 Text("Line weight", fontSize = 12.sp)
                                 SoftSlider(penWidth, { penWidth = it; restyle() })
                                 ColorSelector(ink, { ink = it; restyle() })
@@ -1000,18 +1035,18 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             Card {
                                 Text("Brush", fontWeight = FontWeight.SemiBold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Key("Brush", drawing == 1) { drawing = if (drawing == 1) 0 else 1 }
-                                    Key("Highlight", drawing == 2) { drawing = if (drawing == 2) 0 else 2 }
+                                    ToolKey(Icons.Outlined.Brush, "Brush", drawing == 1) { drawing = if (drawing == 1) 0 else 1 }
+                                    ToolKey(Icons.Outlined.Highlight, "Highlight", drawing == 2) { drawing = if (drawing == 2) 0 else 2 }
                                 }
                                 if (drawing != 0) Text("Draw on the picture. Tap the tool again when you are done. Colour and weight come from the Shapes card.", fontSize = 11.sp)
                             }
                             Card {
                                 Text("Censor", fontWeight = FontWeight.SemiBold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Key("Black bar", false) { addCensor(1) }
+                                    ToolKey(Icons.Outlined.VisibilityOff, "Bar", false) { addCensor(1) }
                                     if (!item.isVideo) {
-                                        Key("Pixelate", false) { addCensor(2) }
-                                        Key("Blur", false) { addCensor(3) }
+                                        ToolKey(Icons.Outlined.GridView, "Pixelate", false) { addCensor(2) }
+                                        ToolKey(Icons.Outlined.BlurOn, "Blur", false) { addCensor(3) }
                                     }
                                 }
                                 if (item.isVideo) Text("Pixelate and blur work on photos and GIFs. On a video, use the black bar.", fontSize = 11.sp)
@@ -1048,13 +1083,6 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                     }
                 }
-                EditorToolBar(
-                    listOf(
-                        TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
-                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn), TabSpec("Draw", Icons.Outlined.Brush)
-                    ),
-                    tab
-                ) { tab = it }
             }
             SaveModeSheet(
                 showSave, { showSave = false },
@@ -1094,28 +1122,56 @@ internal fun Card(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun IconKey(icon: ImageVector, on: Boolean, onClick: () -> Unit) {
+internal fun IconKey(icon: ImageVector, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(40.dp)
-            .then(if (on) Modifier.neuRaised(12.dp, NeuDepth.Button).border(1.dp, MaterialTheme.gallerix.accent, RoundedCornerShape(12.dp)) else Modifier.neuInset(12.dp))
+            .then(if (on) Modifier.neuInset(12.dp).border(1.dp, MaterialTheme.gallerix.accent, RoundedCornerShape(12.dp)) else Modifier.neuRaised(12.dp, NeuDepth.Button))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, null, Modifier.size(20.dp)) }
+    ) { Icon(icon, null, Modifier.size(20.dp), tint = if (on) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface) }
+}
+
+/** An icon over a short label. Sunken when it is the chosen one, raised otherwise. */
+@Composable
+internal fun ToolKey(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
+    val tint = if (on) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface
+    Column(
+        Modifier.width(64.dp).height(58.dp)
+            .then(if (on) Modifier.neuInset(16.dp) else Modifier.neuRaised(16.dp, NeuDepth.Button))
+            .clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = tint)
+        Text(label, fontSize = 9.sp, color = tint, maxLines = 1, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable
 internal fun Key(name: String, on: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.then(if (on) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier.neuInset(999.dp))
+        Modifier.then(if (on) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp)
-    ) { Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+    ) {
+        Text(
+            name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            color = if (on) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 @Composable
-private fun BigKey(title: String, hint: String, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.neuInset(18.dp).clickable(onClick = onClick).padding(14.dp)) {
-        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        Text(hint, fontSize = 10.sp)
+private fun BigKey(icon: ImageVector, title: String, hint: String, modifier: Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.neuRaised(18.dp, NeuDepth.Button).clickable(onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(icon, null, Modifier.size(26.dp), tint = MaterialTheme.gallerix.accent)
+        Column {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text(hint, fontSize = 10.sp)
+        }
     }
 }
 
