@@ -1,5 +1,8 @@
 package com.astrix.gallerix.ui.theme
 
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -11,8 +14,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.unit.dp
 
 /**
@@ -149,6 +154,13 @@ val GallerixShapes = Shapes(
 // Older code still asks for the brand gradient (filled buttons with white text): a calm dark grey now
 val BrandGradient = Brush.linearGradient(listOf(Color(0xFF5A6270), Color(0xFF3B414C)))
 
+/** An indication that draws nothing, so pressing a button leaves no ripple behind. */
+private object NoPressHighlight : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = object : Modifier.Node() {}
+    override fun hashCode(): Int = -1
+    override fun equals(other: Any?): Boolean = other === this
+}
+
 /** forceDark: true = dark, false = light, null = follow the phone. */
 @Composable
 fun GallerixTheme(forceDark: Boolean? = null, content: @Composable () -> Unit) {
@@ -157,7 +169,8 @@ fun GallerixTheme(forceDark: Boolean? = null, content: @Composable () -> Unit) {
         MaterialTheme(
             colorScheme = if (dark) DarkColors else LightColors,
             shapes = GallerixShapes,
-            content = content
+            // every button in the app is pressed without the grey ripple
+            content = { CompositionLocalProvider(LocalIndication provides NoPressHighlight) { content() } }
         )
     }
 }

@@ -1,8 +1,13 @@
 package com.astrix.gallerix.ui.tools
 
+import android.annotation.SuppressLint
+import android.content.Context
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -14,11 +19,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Gif
@@ -30,14 +40,20 @@ import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,11 +62,14 @@ import com.astrix.gallerix.ui.components.NeuChip
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuIconWell
 import com.astrix.gallerix.ui.components.ScreenHeader
+import com.astrix.gallerix.ui.components.neuInset
 import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.PillCyan
 import com.astrix.gallerix.ui.theme.PillOcean
 import com.astrix.gallerix.ui.theme.PillOrchid
 import com.astrix.gallerix.ui.theme.PillViolet
+import com.astrix.gallerix.ui.theme.gallerix
+import androidx.core.content.edit
 
 /** The kinds of file a tool can work with. They are shown as tags on the tool and decide what the picker lists. */
 enum class FileKind(val label: String, val icon: ImageVector) {
@@ -139,25 +158,35 @@ enum class ToolKind(
 @Composable
 fun ToolsScreen(onOpenTool: (ToolKind) -> Unit) {
     // Always A to Z by name, so a new tool lands in the right place without anyone ordering it by hand
-    val rows = remember { ToolKind.entries.sortedBy { it.title.lowercase() }.chunked(2) }
+    val tools = remember { ToolKind.entries.sortedBy { it.title.lowercase() } }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("tools_view", Context.MODE_PRIVATE) }
+    var grid by remember { mutableStateOf(prefs.getBoolean("grid", true)) }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val gap = if (grid) 20.dp else 14.dp
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Tools")
+        ScreenHeader("Tools") {
+            ViewToggle(grid) { grid = it; prefs.edit { putBoolean("grid", it) } }
+        }
         Column(
             Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, top = 12.dp,
-                    // the tab bar is 84 dp tall above the phone's nav bar; 20 dp more = the gap between the cards
-                    bottom = 104.dp + navBottom
+                    // the tab bar is 84 dp tall above the phone's nav bar; one more gap = the space between the items
+                    bottom = 84.dp + gap + navBottom
                 ),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            verticalArrangement = Arrangement.spacedBy(gap)
         ) {
-            rows.forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    row.forEach { tool -> ToolCard(tool, Modifier.weight(1f)) { onOpenTool(tool) } }
-                    // an odd number of tools leaves a gap, not a stretched card
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
+            if (!grid) tools.forEach { tool -> ToolRow(tool) { onOpenTool(tool) } }
+            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
+                // two columns, and each card is only as tall as its own content. A to Z still reads left, right, left, right
+                for (side in 0..1) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        tools.filterIndexed { i, _ -> i % 2 == side }.forEach { tool ->
+                            ToolCard(tool, Modifier.fillMaxWidth()) { onOpenTool(tool) }
+                        }
+                    }
                 }
             }
         }
@@ -169,14 +198,13 @@ fun ToolsScreen(onOpenTool: (ToolKind) -> Unit) {
 private fun ToolCard(tool: ToolKind, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier
-            .height(232.dp)
             .neuRaised(26.dp, NeuDepth.Card)
             .clip(RoundedCornerShape(26.dp))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
             .padding(16.dp)
     ) {
         NeuIconWell(tool.icon, size = 48.dp)
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(20.dp))   // air between the icon and the name
         Text(tool.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
         Text(
             tool.blurb,
@@ -192,6 +220,61 @@ private fun ToolCard(tool: ToolKind, modifier: Modifier, onClick: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             FileKind.entries.filter { it in tool.accepts }.forEach { kind -> NeuChip(kind.label) }
+        }
+    }
+}
+/** Grid or list as a sliding switch: the round knob glides to the layout you pick. */
+@SuppressLint("UseOfNonLambdaOffsetOverload")
+@Composable
+private fun ViewToggle(grid: Boolean, onChange: (Boolean) -> Unit) {
+    val slot = 40.dp
+    val slide by animateDpAsState(if (grid) 0.dp else slot, spring(dampingRatio = 0.8f, stiffness = 380f), label = "viewSlide")
+    Box(Modifier.width(slot * 2 + 8.dp).height(38.dp).neuInset(999.dp).padding(4.dp)) {
+        Box(Modifier.offset(x = slide).size(slot, 30.dp).neuRaised(999.dp, NeuDepth.Button))
+        Row {
+            listOf(true to Icons.Outlined.GridView, false to Icons.AutoMirrored.Outlined.ViewList).forEach { (isGrid, icon) ->
+                Box(
+                    Modifier.size(slot, 30.dp).clip(CircleShape).clickable { onChange(isGrid) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        icon, if (isGrid) "Grid view" else "List view", Modifier.size(18.dp),
+                        tint = if (grid == isGrid) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A tool as one wide row: icon, name, what it does and the files it takes. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ToolRow(tool: ToolKind, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .neuRaised(24.dp, NeuDepth.Card)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        NeuIconWell(tool.icon, size = 48.dp)
+        Column(Modifier.weight(1f)) {
+            Text(tool.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                tool.blurb, fontSize = 12.sp, lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp)
+            )
+            FlowRow(
+                Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FileKind.entries.filter { it in tool.accepts }.forEach { kind -> NeuChip(kind.label) }
+            }
         }
     }
 }
