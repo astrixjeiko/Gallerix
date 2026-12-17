@@ -20,14 +20,10 @@ import android.text.TextPaint
 import android.text.style.StrikethroughSpan
 import android.view.LayoutInflater
 import android.widget.Toast
-import androidx.annotation.OptIn
-import androidx.core.graphics.createBitmap
-import androidx.core.graphics.scale
-import androidx.core.graphics.withRotation
-import androidx.media3.common.util.UnstableApi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -127,8 +123,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.withRotation
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.TextureOverlay
@@ -139,7 +139,7 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ColorSelector
 import com.astrix.gallerix.ui.components.EditorFrame
-import com.astrix.gallerix.ui.components.EditorToolBar
+import com.astrix.gallerix.ui.components.EditorTabStrip
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuTextField
@@ -879,9 +879,16 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                     posMs = (fraction * durMs).toLong()
                     player?.seekTo(posMs)
                 }
+                EditorTabStrip(
+                    listOf(
+                        TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
+                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn), TabSpec("Draw", Icons.Outlined.Brush)
+                    ),
+                    tab
+                ) { tab = it }
                 val layer = selected
                 Column(
-                    Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState())
+                    Modifier.fillMaxWidth().height(290.dp).verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -977,7 +984,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                             val family = remember(n) { FontFamily(face(context, n)) }
                                             Box(
                                                 Modifier.weight(1f).height(54.dp)
-                                                    .then(if (words.look.font == n) Modifier.neuRaised(14.dp, NeuDepth.Button) else Modifier.neuInset(14.dp))
+                                                    .then(if (words.look.font == n) Modifier.neuInset(14.dp) else Modifier.neuRaised(14.dp, NeuDepth.Button))
                                                     .clickable { words.look = words.look.copy(font = n) }
                                                     .padding(horizontal = 12.dp),
                                                 contentAlignment = Alignment.CenterStart
@@ -1048,13 +1055,6 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                     }
                 }
-                EditorToolBar(
-                    listOf(
-                        TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
-                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn), TabSpec("Draw", Icons.Outlined.Brush)
-                    ),
-                    tab
-                ) { tab = it }
             }
             SaveModeSheet(
                 showSave, { showSave = false },
@@ -1097,23 +1097,28 @@ internal fun Card(content: @Composable ColumnScope.() -> Unit) {
 private fun IconKey(icon: ImageVector, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(40.dp)
-            .then(if (on) Modifier.neuRaised(12.dp, NeuDepth.Button).border(1.dp, MaterialTheme.gallerix.accent, RoundedCornerShape(12.dp)) else Modifier.neuInset(12.dp))
+            .then(if (on) Modifier.neuInset(12.dp).border(1.dp, MaterialTheme.gallerix.accent, RoundedCornerShape(12.dp)) else Modifier.neuRaised(12.dp, NeuDepth.Button))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, null, Modifier.size(20.dp)) }
+    ) { Icon(icon, null, Modifier.size(20.dp), tint = if (on) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface) }
 }
 
 @Composable
 internal fun Key(name: String, on: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.then(if (on) Modifier.neuRaised(999.dp, NeuDepth.Button) else Modifier.neuInset(999.dp))
+        Modifier.then(if (on) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
             .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 9.dp)
-    ) { Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+    ) {
+        Text(
+            name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            color = if (on) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 @Composable
 private fun BigKey(title: String, hint: String, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.neuInset(18.dp).clickable(onClick = onClick).padding(14.dp)) {
+    Column(modifier.neuRaised(18.dp, NeuDepth.Button).clickable(onClick = onClick).padding(14.dp)) {
         Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         Text(hint, fontSize = 10.sp)
     }

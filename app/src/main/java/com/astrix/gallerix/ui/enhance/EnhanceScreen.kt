@@ -12,9 +12,6 @@ import android.graphics.Shader
 import android.net.Uri
 import android.provider.MediaStore
 import android.widget.Toast
-import androidx.core.content.edit
-import androidx.core.graphics.createBitmap
-import kotlin.math.ceil
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -46,7 +43,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Details
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tune
-import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +75,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
 import androidx.media3.common.Effect
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
@@ -88,7 +86,7 @@ import coil3.compose.AsyncImage
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.EditorFrame
-import com.astrix.gallerix.ui.components.EditorToolBar
+import com.astrix.gallerix.ui.components.EditorTabStrip
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuAlertDialog
@@ -125,9 +123,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Every slider is -1..1 (fade, vignette and feather are 0..1). */
 private class Edits {
@@ -964,8 +964,12 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold
                     )
                 }
+                EditorTabStrip(
+                    listOf(TabSpec("Adjust", Icons.Outlined.Tune), TabSpec("Filters", Icons.Outlined.Palette), TabSpec("Effects", Icons.Outlined.BlurOn), TabSpec("Detail", Icons.Outlined.Details), TabSpec("Retouch", Icons.Outlined.Brush)).let { if (colourOnly) it.take(3) else it },
+                    tab
+                ) { tab = it }
                 Column(
-                    Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().height(290.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     when (tab) {
@@ -1135,10 +1139,6 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                     }
                 }
-                EditorToolBar(
-                    listOf(TabSpec("Adjust", Icons.Outlined.Tune), TabSpec("Filters", Icons.Outlined.Palette), TabSpec("Effects", Icons.Outlined.BlurOn), TabSpec("Detail", Icons.Outlined.Details), TabSpec("Retouch", Icons.Outlined.Brush)).let { if (colourOnly) it.take(3) else it },
-                    tab
-                ) { tab = it }
             }
             SaveModeSheet(
                 showExport, { showExport = false },
