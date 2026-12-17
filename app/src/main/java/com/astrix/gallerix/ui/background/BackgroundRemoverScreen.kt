@@ -235,9 +235,9 @@ fun BackgroundRemoverScreen(
         EditorTopBar(
             title = "Remove Background",
             saveLabel = "Save",
-            saveEnabled = ready && !saving,
             onSave = { showSave = true },
-            onClose = { if (!saving) onClose() }
+            onClose = { if (!saving) onClose() },
+            saveEnabled = ready && !saving,
         )
 
         // The preview

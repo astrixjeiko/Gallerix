@@ -298,10 +298,10 @@ private fun VideoEditorContent(vm: MediaViewModel, item: GalleryItem, info: Vide
         EditorTopBar(
             title = "Edit Video",
             saveLabel = "Export",
-            saveEnabled = changed && !saving,
             onSave = { showSave = true },
             onClose = { if (!saving) onClose() },
-            modifier = Modifier.statusBarsPadding()
+            modifier = Modifier.statusBarsPadding(),
+            saveEnabled = changed && !saving,
         )
 
         // ---------- preview ----------

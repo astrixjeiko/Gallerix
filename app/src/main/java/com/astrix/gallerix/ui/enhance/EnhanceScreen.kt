@@ -12,9 +12,7 @@ import android.graphics.Shader
 import android.net.Uri
 import android.provider.MediaStore
 import android.widget.Toast
-import androidx.core.content.edit
-import androidx.core.graphics.createBitmap
-import kotlin.math.ceil
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -40,13 +38,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Deblur
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Details
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.FilterTiltShift
+import androidx.compose.material.icons.outlined.Gradient
+import androidx.compose.material.icons.outlined.Healing
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.RemoveRedEye
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Tune
-import kotlin.time.Duration.Companion.milliseconds
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +89,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.core.content.edit
+import androidx.core.graphics.createBitmap
 import androidx.media3.common.Effect
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
@@ -88,7 +100,7 @@ import coil3.compose.AsyncImage
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.EditorFrame
-import com.astrix.gallerix.ui.components.EditorToolBar
+import com.astrix.gallerix.ui.components.EditorTabStrip
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuAlertDialog
@@ -107,8 +119,10 @@ import com.astrix.gallerix.ui.gif.GifEncodeOptions
 import com.astrix.gallerix.ui.gif.GifFiles
 import com.astrix.gallerix.ui.gif.GifOps
 import com.astrix.gallerix.ui.overlay.Card
+import com.astrix.gallerix.ui.overlay.IconKey
 import com.astrix.gallerix.ui.overlay.Key
 import com.astrix.gallerix.ui.overlay.NoRipple
+import com.astrix.gallerix.ui.overlay.ToolKey
 import com.astrix.gallerix.ui.overlay.lengthMs
 import com.astrix.gallerix.ui.overlay.loadFrame
 import com.astrix.gallerix.ui.overlay.loadPicture
@@ -125,9 +139,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Every slider is -1..1 (fade, vignette and feather are 0..1). */
 private class Edits {
@@ -442,6 +458,11 @@ private object LookStore {
 private class HistoryItem(val label: String, val value: String, val clear: () -> Unit)
 
 private val Tools = listOf("Heal", "Smooth", "Blur", "Sharpen", "Dodge", "Burn", "Restore")
+
+private val ToolIcons = listOf(
+    Icons.Outlined.Healing, Icons.Outlined.Face, Icons.Outlined.BlurOn, Icons.Outlined.Deblur,
+    Icons.Outlined.WbSunny, Icons.Outlined.DarkMode, Icons.Outlined.Restore
+)
 
 /** One brush stroke. Points and size are fractions of the picture, so the saved file gets the same stroke. */
 private class Stroke(val tool: Int, val size: Float, val hardness: Float, val strength: Float, val points: List<Offset>)
@@ -774,6 +795,16 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
         }
     }
 
+    var confirmClose by remember { mutableStateOf(false) }
+    BackHandler(enabled = e.changed) { confirmClose = true }
+    if (confirmClose) NeuAlertDialog(
+        onDismissRequest = { confirmClose = false },
+        title = { Text("Discard changes?") },
+        text = { Text("Your edits have not been saved. If you close now, they will be lost.") },
+        confirmButton = { DialogTextButton(onClick = { confirmClose = false; onClose() }) { Text("Discard") } },
+        dismissButton = { DialogTextButton(onClick = { confirmClose = false }) { Text("Keep editing") } }
+    )
+
     if (naming) NeuAlertDialog(
         onDismissRequest = { naming = false },
         title = { Text("Save this look") },
@@ -802,10 +833,10 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                 EditorTopBar(
                     "Enhance", "Export",
                     onSave = { showExport = true },
-                    onClose = onClose,
+                    onClose = { if (e.changed) confirmClose = true else onClose() },
+                    saveEnabled = !saving && photo != null && e.changed,
                     onUndo = { if (e.strokes.isNotEmpty()) e.strokes.removeAt(e.strokes.lastIndex) },
                     undoEnabled = e.strokes.isNotEmpty(),
-                    saveEnabled = !saving && photo != null && e.changed
                 )
                 EditorFrame(Modifier.weight(1f)) {
                     photo?.let { bmp ->
@@ -964,8 +995,12 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold
                     )
                 }
+                EditorTabStrip(
+                    listOf(TabSpec("Adjust", Icons.Outlined.Tune), TabSpec("Filters", Icons.Outlined.Palette), TabSpec("Effects", Icons.Outlined.BlurOn), TabSpec("Detail", Icons.Outlined.Details), TabSpec("Retouch", Icons.Outlined.Brush)).let { if (colourOnly) it.take(3) else it },
+                    tab
+                ) { tab = it }
                 Column(
-                    Modifier.fillMaxWidth().height(250.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().height(290.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     when (tab) {
@@ -975,7 +1010,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 GradientButton("Auto Enhance", {
                                     e.exposure = 0.1f; e.contrast = 0.2f; e.saturation = 0.15f; e.vibrance = 0.2f; e.fade = 0f
                                 }, Modifier.weight(1f))
-                                SoftButton("Reset all", { e.reset() })
+                                IconKey(Icons.Outlined.RestartAlt, false) { e.reset() }
                             }
                             Card {
                                 Text("Light", fontWeight = FontWeight.SemiBold)
@@ -994,10 +1029,12 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 Card {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text("Curves", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                        SoftButton("Reset curve", {
-                                            if (channel == 0) { e.c1 = 0.25f; e.c2 = 0.5f; e.c3 = 0.75f }
-                                            else for (k in 0..2) e.chan[(channel - 1) * 3 + k] = listOf(0.25f, 0.5f, 0.75f)[k]
-                                        })
+                                        IconKey(Icons.Outlined.RestartAlt, false) {
+                                            if (channel == 0) {
+                                                e.c1 = 0.25f; e.c2 = 0.5f; e.c3 = 0.75f
+                                            } else for (k in 0..2) e.chan[(channel - 1) * 3 + k] =
+                                                listOf(0.25f, 0.5f, 0.75f)[k]
+                                        }
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         listOf("RGB", "Red", "Green", "Blue").forEachIndexed { n, name -> Key(name, channel == n) { channel = n } }
@@ -1041,13 +1078,13 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             Card {
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Text("My looks", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                    SoftButton("Save current look", { naming = true })
+                                    IconKey(Icons.Outlined.BookmarkAdd, false) { naming = true }
                                 }
                                 if (looks.isEmpty()) Text("Nothing saved yet. Set up an edit you like, then save it to reuse on any photo.", fontSize = 12.sp)
                                 looks.forEach { (name, json) ->
                                     Row(Modifier.fillMaxWidth().neuInset(16.dp).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(name, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1)
-                                        SoftButton("Apply", { try { e.load(json) } catch (_: Exception) { } })
+                                        IconKey(Icons.Outlined.Check, false) { try { e.load(json) } catch (_: Exception) { } }
                                         Box(Modifier.size(44.dp).clickable { LookStore.remove(context, name); looks = LookStore.all(context) }, contentAlignment = Alignment.Center) {
                                             Icon(Icons.Outlined.Delete, "Delete look", Modifier.size(20.dp))
                                         }
@@ -1057,7 +1094,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                         4 -> {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Tools.forEachIndexed { n, name -> Key(name, tool == n) { tool = n } }
+                                Tools.forEachIndexed { n, name -> ToolKey(ToolIcons[n], name, tool == n) { tool = n } }
                             }
                             Card {
                                 Text("Brush", fontWeight = FontWeight.SemiBold)
@@ -1079,7 +1116,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 if (e.faces.isNotEmpty()) {
                                     Row2("Teeth whitening", e.teeth * 2 - 1, true) { e.teeth = (it + 1) / 2 }
                                     Row2("Brighten eyes", e.eyes * 2 - 1, true) { e.eyes = (it + 1) / 2 }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Key("Remove red-eye", e.redEye) { e.redEye = !e.redEye } }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { ToolKey(Icons.Outlined.RemoveRedEye, "Red-eye", e.redEye) { e.redEye = !e.redEye } }
                                 }
                             }
                         }
@@ -1100,7 +1137,9 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 Card {
                                     Text("Focus blur", fontWeight = FontWeight.SemiBold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        listOf("Off", "Radial", "Linear").forEachIndexed { n, name -> Key(name, e.focus == n) { e.focus = n } }
+                                        listOf(Icons.Outlined.Block, Icons.Outlined.FilterTiltShift, Icons.Outlined.Gradient).forEachIndexed { n, icon ->
+                                            ToolKey(icon, listOf("Off", "Radial", "Linear")[n], e.focus == n) { e.focus = n }
+                                        }
                                     }
                                     if (e.focus != 0) {
                                         Row2("Strength", e.focusAmount * 2 - 1, true) { e.focusAmount = (it + 1) / 2 }
@@ -1135,10 +1174,6 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                         }
                     }
                 }
-                EditorToolBar(
-                    listOf(TabSpec("Adjust", Icons.Outlined.Tune), TabSpec("Filters", Icons.Outlined.Palette), TabSpec("Effects", Icons.Outlined.BlurOn), TabSpec("Detail", Icons.Outlined.Details), TabSpec("Retouch", Icons.Outlined.Brush)).let { if (colourOnly) it.take(3) else it },
-                    tab
-                ) { tab = it }
             }
             SaveModeSheet(
                 showExport, { showExport = false },
@@ -1318,7 +1353,7 @@ fun BatchLooksScreen(vm: MediaViewModel, onClose: () -> Unit) {
                 "Apply Look", "Apply",
                 onSave = { showSave = true },
                 onClose = { if (done < 0) onClose() },
-                saveEnabled = json != null && done < 0
+                saveEnabled = json != null && done < 0,
             )
             EditorFrame(Modifier.weight(1f)) {
                 AsyncImage(

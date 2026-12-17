@@ -20,6 +20,7 @@ import android.text.TextPaint
 import android.text.style.StrikethroughSpan
 import android.view.LayoutInflater
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -117,6 +118,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,9 +155,11 @@ import com.astrix.gallerix.R
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ColorSelector
+import com.astrix.gallerix.ui.components.DialogTextButton
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorTabStrip
 import com.astrix.gallerix.ui.components.EditorTopBar
+import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuTextField
 import com.astrix.gallerix.ui.components.RoundIconButton
@@ -179,6 +183,7 @@ import com.astrix.gallerix.ui.video.VideoEdits
 import com.astrix.gallerix.ui.video.exportVideo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -415,6 +420,18 @@ internal fun loadPicture(context: Context, uri: Uri, maxSide: Int): Bitmap? = tr
     null
 }
 
+/** Everything about one overlay at one moment, so a step can be undone and redone. */
+private data class LayerState(
+    val id: Long, val picture: Bitmap?, val look: TextLook, val x: Float, val y: Float, val w: Float, val gif: LoadedGif?,
+    val alpha: Float, val rot: Float, val shape: ShapeLook?, val fx: Int, val ratio: Float
+)
+
+private fun Layer.snapshot() = LayerState(id, picture, look, x, y, w, gif, alpha, rot, shape, fx, ratio)
+
+private fun LayerState.toLayer() = Layer(id, picture, look, x, y, w, gif).also {
+    it.alpha = alpha; it.rot = rot; it.shape = shape; it.fx = fx; it.ratio = ratio
+}
+
 /** [target] is the picture being drawn on; pixelate and blur boxes read it, so they only work when it is given. */
 private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers: List<Layer>, timeMs: Long = 0L, target: Bitmap? = null) {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
@@ -644,6 +661,39 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
             }
         }
     }
+    // History: every change that settles for a moment is one step. A drag or a burst of typing counts as one.
+    val undoStack = remember { mutableStateListOf<List<LayerState>>() }
+    val redoStack = remember { mutableStateListOf<List<LayerState>>() }
+    var applying by remember { mutableStateOf(false) }
+    var confirmClose by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        var last = layers.map { it.snapshot() }
+        snapshotFlow { layers.map { it.snapshot() } }.collectLatest { now ->
+            delay(350.milliseconds)
+            if (now != last) {
+                if (!applying) { undoStack.add(last); redoStack.clear() }
+                applying = false
+                last = now
+            }
+        }
+    }
+    fun restore(state: List<LayerState>) {
+        applying = true
+        layers.clear()
+        layers.addAll(state.map { it.toLayer() })
+        selected = null
+    }
+    fun undo() {
+        if (undoStack.isEmpty()) return
+        redoStack.add(layers.map { it.snapshot() })
+        restore(undoStack.removeAt(undoStack.lastIndex))
+    }
+    fun redo() {
+        if (redoStack.isEmpty()) return
+        undoStack.add(layers.map { it.snapshot() })
+        restore(redoStack.removeAt(redoStack.lastIndex))
+    }
+    BackHandler(enabled = layers.isNotEmpty()) { confirmClose = true }
     var tab by remember { mutableIntStateOf(0) }
     var showSave by remember { mutableStateOf(false) }
     val replacer = rememberOriginalReplacer()
@@ -755,13 +805,25 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
         }
     }
 
+    if (confirmClose) NeuAlertDialog(
+        onDismissRequest = { confirmClose = false },
+        title = { Text("Discard changes?") },
+        text = { Text("Your overlays have not been saved. If you close now, they will be lost.") },
+        confirmButton = { DialogTextButton(onClick = { confirmClose = false; onClose() }) { Text("Discard") } },
+        dismissButton = { DialogTextButton(onClick = { confirmClose = false }) { Text("Keep editing") } }
+    )
+
     CompositionLocalProvider(LocalIndication provides NoRipple) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 EditorTopBar(
                     "Add Overlay", "Export",
                     onSave = { showSave = true },
-                    onClose = onClose,
+                    onClose = { if (layers.isNotEmpty()) confirmClose = true else onClose() },
+                    onUndo = { undo() },
+                    undoEnabled = undoStack.isNotEmpty(),
+                    onRedo = { redo() },
+                    redoEnabled = redoStack.isNotEmpty(),
                     saveEnabled = !saving && base != null && layers.isNotEmpty()
                 )
 

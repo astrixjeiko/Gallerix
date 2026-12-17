@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.video
 
+import android.annotation.SuppressLint
 import android.text.format.Formatter
 import android.view.TextureView
 import android.widget.Toast
@@ -270,10 +271,10 @@ fun JoinVideosScreen(
         EditorTopBar(
             title = "Join Videos",
             saveLabel = "Export",
-            saveEnabled = canSave,
             onSave = { save() },
             onClose = { if (!saving) onClose() },
-            modifier = Modifier.statusBarsPadding()
+            modifier = Modifier.statusBarsPadding(),
+            saveEnabled = canSave,
         )
 
         // ---------- preview and timeline, on one raised card ----------
@@ -439,7 +440,7 @@ private fun ClipRow(
     clip: GalleryItem,
     volume: Float,
     onVolume: (Float) -> Unit,
-    handle: Modifier,
+    @SuppressLint("ModifierParameter") handle: Modifier,
     dragging: Boolean,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier

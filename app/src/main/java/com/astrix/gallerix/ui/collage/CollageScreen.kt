@@ -282,9 +282,9 @@ fun CollageScreen(
         EditorTopBar(
             title = "Collage",
             saveLabel = "Save",
-            saveEnabled = orderedSources != null && preview != null && busy == null,
             onSave = { showSave = true },
-            onClose = { if (busy == null) { if (edited) showDiscard = true else onClose() } }
+            onClose = { if (busy == null) { if (edited) showDiscard = true else onClose() } },
+            saveEnabled = orderedSources != null && preview != null && busy == null,
         )
 
         // Preview, with a touch layer on top

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -27,8 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,31 +59,35 @@ fun EditorTopBar(
     saveEnabled: Boolean = true,
     onUndo: (() -> Unit)? = null,
     undoEnabled: Boolean = true,
+    onRedo: (() -> Unit)? = null,
+    redoEnabled: Boolean = true
 ) {
     Row(
         modifier
             .fillMaxWidth()
             .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         GradientButton(saveLabel, onClick = onSave, enabled = saveEnabled)
         Spacer(Modifier.width(14.dp))
         Text(
-            title,
-            fontSize = 20.sp,
-            lineHeight = 26.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
+            title, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 1, modifier = Modifier.weight(1f)
         )
         if (onUndo != null) {
-            RoundIconButton(
-                Icons.AutoMirrored.Filled.Undo, "Undo", onUndo,
-                modifier = Modifier.alpha(if (undoEnabled) 1f else 0.4f).padding(end = 10.dp)
-            )
+            RoundIconButton(Icons.AutoMirrored.Filled.Undo, "Undo", onUndo, modifier = Modifier.dimmed(undoEnabled).padding(end = 10.dp))
+        }
+        if (onRedo != null) {
+            RoundIconButton(Icons.AutoMirrored.Filled.Redo, "Redo", onRedo, modifier = Modifier.dimmed(redoEnabled).padding(end = 10.dp))
         }
         RoundIconButton(Icons.Filled.Close, "Close", onClose)
     }
+}
+
+/** Fades a button when it cannot be used, one shadow at a time, so the bevel is not cut at its edge. */
+private fun Modifier.dimmed(enabled: Boolean) = graphicsLayer {
+    alpha = if (enabled) 1f else 0.4f
+    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
 }
 
 /** The picture area: a sunken frame. Content is centred inside it. */

@@ -275,10 +275,10 @@ private fun GifEditorContent(vm: MediaViewModel, gif: LoadedGif, onClose: () -> 
         EditorTopBar(
             title = "Edit GIF",
             saveLabel = "Export",
-            saveEnabled = changed && progress == null,
             onSave = { askSave = true },
             onClose = { if (progress == null) onClose() },
-            modifier = Modifier.statusBarsPadding()
+            modifier = Modifier.statusBarsPadding(),
+            saveEnabled = changed && progress == null,
         )
 
         // ---------- preview ----------

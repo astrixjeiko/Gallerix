@@ -212,13 +212,13 @@ fun EditorScreen(
         EditorTopBar(
             title = "Edit Image",
             saveLabel = "Save",
-            saveEnabled = current != null && !busy,
             onSave = { commitCrop { showSave = true } },
             onClose = onClose,
+            saveEnabled = current != null && !busy,
             onUndo = if (history.size > 1) {
                 { history = history.dropLast(1); turns = turns.dropLast(1); angle = 0f; crop = FullRect }
             } else null,
-            undoEnabled = !busy
+            undoEnabled = !busy,
         )
 
         // The picture, with a small info chip on each side
