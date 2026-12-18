@@ -99,6 +99,7 @@ import androidx.compose.material.icons.outlined.RoundedCorner
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TextFormat
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -206,8 +207,16 @@ private data class TextLook(
     val strike: Boolean = false,
     val align: Int = 1,               // 0 left, 1 centre, 2 right, 3 justify
     val list: Int = 0,                // 0 none, 1 bullets, 2 checkboxes
-    val ticked: Set<Int> = emptySet()
+    val ticked: Set<Int> = emptySet(),
+    val outline: Float = 0f,          // 0 off, up to 1 for a thick outline
+    val outlineColor: Int = android.graphics.Color.BLACK,
+    val box: Boolean = false,         // a rounded box behind the text
+    val boxColor: Int = 0xCC000000.toInt(),
+    val shadow: Float = 0.25f         // 0 off, up to 1 for a big shadow
 )
+
+private val OutlineSwatches = listOf(0xFF000000, 0xFFFFFFFF, 0xFFE53935, 0xFFFFD60A, 0xFF1E88E5).map { it.toInt() }
+private val BoxSwatches = listOf(0xCC000000, 0xFF000000, 0xCCFFFFFF, 0xFFFFD60A, 0xFFE53935, 0xFF1E88E5).map { it.toInt() }
 
 // file name in assets/fonts to group
 private val Fonts = listOf(
@@ -343,6 +352,9 @@ private class Layer(
     /** 0 none, 1 black bar, 2 pixelate, 3 blur */
     var fx by mutableIntStateOf(0)
     var ratio by mutableFloatStateOf(0.5f)
+    /** The overlay shows from startMs to endMs of the clip (endMs = Long.MAX_VALUE means to the end) */
+    var startMs by mutableLongStateOf(0L)
+    var endMs by mutableLongStateOf(Long.MAX_VALUE)
     fun refresh() {
         val s = shape
         picture = when {
@@ -367,6 +379,9 @@ private class Layer(
 
 /** The same picture of the text is used on screen and in the saved file. */
 private fun drawText(context: Context, look: TextLook): Bitmap {
+    val shadowRadius = 2f + 22f * look.shadow
+    val shadowColor = android.graphics.Color.argb((60 + 150 * look.shadow).toInt(), 0, 0, 0)
+    val strokeWidth = 4f + 22f * look.outline
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 96f
         color = look.color
@@ -378,7 +393,8 @@ private fun drawText(context: Context, look: TextLook): Bitmap {
         }
         typeface = Typeface.create(face(context, look.font), style)
         isUnderlineText = look.underline
-        setShadowLayer(6f, 0f, 2f, 0x66000000)
+        // the shadow sits under the outline when there is one, otherwise under the letters
+        if (look.shadow > 0f && look.outline == 0f) setShadowLayer(shadowRadius, 0f, shadowRadius / 3f, shadowColor)
     }
     val out = SpannableStringBuilder()
     look.text.ifEmpty { " " }.split("\n").forEachIndexed { i, line ->
@@ -396,13 +412,49 @@ private fun drawText(context: Context, look: TextLook): Bitmap {
         2 -> Layout.Alignment.ALIGN_OPPOSITE
         else -> Layout.Alignment.ALIGN_NORMAL
     }
-    val layout = StaticLayout.Builder.obtain(out, 0, out.length, paint, width)
+    fun build(p: TextPaint) = StaticLayout.Builder.obtain(out, 0, out.length, p, width)
         .setAlignment(alignment)
         .setJustificationMode(if (look.align == 3) android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD else android.graphics.text.LineBreaker.JUSTIFICATION_MODE_NONE)
         .build()
-    val bitmap = createBitmap(width + 24, layout.height + 24, Bitmap.Config.ARGB_8888)
-    Canvas(bitmap).apply { translate(12f, 12f); layout.draw(this) }
+    val layout = build(paint)
+    val outlineLayout = if (look.outline <= 0f) null else build(TextPaint(paint).apply {
+        style = Paint.Style.STROKE
+        this.strokeWidth = strokeWidth
+        strokeJoin = Paint.Join.ROUND
+        color = look.outlineColor
+        clearShadowLayer()
+        if (look.shadow > 0f) setShadowLayer(shadowRadius, 0f, shadowRadius / 3f, shadowColor)
+    })
+    val room = (12f + (if (look.outline > 0f) strokeWidth else 0f) + (if (look.shadow > 0f) shadowRadius else 0f)).toInt()
+    val boxPad = if (look.box) 22 else 0
+    val margin = room + boxPad
+    val bitmap = createBitmap(width + 2 * margin, layout.height + 2 * margin, Bitmap.Config.ARGB_8888)
+    Canvas(bitmap).apply {
+        if (look.box) {
+            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.boxColor }
+            drawRoundRect(RectF(room.toFloat(), room.toFloat(), (margin + width + boxPad).toFloat(), (margin + layout.height + boxPad).toFloat()), 26f, 26f, fill)
+        }
+        translate(margin.toFloat(), margin.toFloat())
+        outlineLayout?.draw(this)
+        layout.draw(this)
+    }
     return bitmap
+}
+
+@Composable
+private fun Swatches(colors: List<Int>, current: Int, onPick: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        colors.forEach { c ->
+            Box(
+                Modifier.size(30.dp).background(Color(c), CircleShape)
+                    .border(
+                        if (c == current) 3.dp else 1.dp,
+                        if (c == current) MaterialTheme.gallerix.accent else Color(0x55FFFFFF), CircleShape
+                    )
+                    .clickable { onPick(c) }
+            )
+        }
+    }
 }
 
 internal fun loadPicture(context: Context, uri: Uri, maxSide: Int): Bitmap? = try {
@@ -423,19 +475,21 @@ internal fun loadPicture(context: Context, uri: Uri, maxSide: Int): Bitmap? = tr
 /** Everything about one overlay at one moment, so a step can be undone and redone. */
 private data class LayerState(
     val id: Long, val picture: Bitmap?, val look: TextLook, val x: Float, val y: Float, val w: Float, val gif: LoadedGif?,
-    val alpha: Float, val rot: Float, val shape: ShapeLook?, val fx: Int, val ratio: Float
+    val alpha: Float, val rot: Float, val shape: ShapeLook?, val fx: Int, val ratio: Float,
+    val startMs: Long, val endMs: Long
 )
 
-private fun Layer.snapshot() = LayerState(id, picture, look, x, y, w, gif, alpha, rot, shape, fx, ratio)
+private fun Layer.snapshot() = LayerState(id, picture, look, x, y, w, gif, alpha, rot, shape, fx, ratio, startMs, endMs)
 
 private fun LayerState.toLayer() = Layer(id, picture, look, x, y, w, gif).also {
-    it.alpha = alpha; it.rot = rot; it.shape = shape; it.fx = fx; it.ratio = ratio
+    it.alpha = alpha; it.rot = rot; it.shape = shape; it.fx = fx; it.ratio = ratio; it.startMs = startMs; it.endMs = endMs
 }
 
 /** [target] is the picture being drawn on; pixelate and blur boxes read it, so they only work when it is given. */
-private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers: List<Layer>, timeMs: Long = 0L, target: Bitmap? = null) {
+private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers: List<Layer>, timeMs: Long = 0L, target: Bitmap? = null, ignoreTiming: Boolean = false) {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     layers.forEach {
+        if (!ignoreTiming && (timeMs < it.startMs || timeMs > it.endMs)) return@forEach
         val picture = (if (it.fx >= 2) target?.let { t -> regionEffect(t, it.x, it.y, it.w, it.ratio, it.fx) }
         else it.frameAt(timeMs) ?: drawText(context, it.look)) ?: return@forEach
         val pw = it.w * w
@@ -508,14 +562,15 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
         drawLayers(context, Canvas(overlay), overlay.width, overlay.height, layers)
         val length = lengthMs(context, item.uri)
         if (length <= 0) return null
-        val still = if (layers.any { it.gif != null }) null else BitmapOverlay.createStaticBitmapOverlay(overlay)
+        val timed = layers.any { it.gif != null || it.startMs > 0L || it.endMs != Long.MAX_VALUE }
+        val still = if (timed) null else BitmapOverlay.createStaticBitmapOverlay(overlay)
         // a moving overlay gets a new picture only when one of its frames changes
         val live = object : BitmapOverlay() {
             var key = ""
             var shown: Bitmap? = null
             override fun getBitmap(presentationTimeUs: Long): Bitmap {
                 val ms = presentationTimeUs / 1000
-                val now = layers.joinToString(",") { it.frameIndex(ms).toString() }
+                val now = layers.joinToString(",") { "${it.frameIndex(ms)}${if (ms in it.startMs..it.endMs) "v" else "h"}" }
                 shown?.let { if (now == key) return it }
                 val next = createBitmap(overlay.width, overlay.height, Bitmap.Config.ARGB_8888)
                 drawLayers(context, Canvas(next), next.width, next.height, layers, ms)
@@ -559,7 +614,7 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
         return GifFiles.export(context, made, edits, GifEncodeOptions()) { }
     }
     val base = loadPicture(context, item.uri, 4096) ?: return null
-    drawLayers(context, Canvas(base), base.width, base.height, layers, 0L, base)
+    drawLayers(context, Canvas(base), base.width, base.height, layers, 0L, base, true)
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, "Gallerix_${System.currentTimeMillis()}.jpg")
         put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
@@ -902,7 +957,10 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     ) {
                                         Image(
                                             picture.asImageBitmap(), null,
-                                            Modifier.fillMaxSize().graphicsLayer { rotationZ = layer.rot; alpha = layer.alpha },
+                                            Modifier.fillMaxSize().graphicsLayer {
+                                                rotationZ = layer.rot
+                                                alpha = layer.alpha * (if (durMs > 0 && posMs !in layer.startMs..layer.endMs) 0.25f else 1f)
+                                            },
                                             contentScale = ContentScale.FillBounds
                                         )
                                         if (chosen) Box(
@@ -1002,6 +1060,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                         ).also {
                                             it.shape = layer.shape; it.fx = layer.fx; it.ratio =
                                             layer.ratio; it.alpha = layer.alpha; it.rot = layer.rot
+                                            it.startMs = layer.startMs; it.endMs = layer.endMs
                                         }
                                     }
                                     IconKey(Icons.Outlined.Delete, false) { layers.remove(layer); selected = null }
@@ -1015,6 +1074,32 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     Icon(Icons.AutoMirrored.Outlined.RotateRight, "Rotate", Modifier.size(22.dp))
                                     SoftSlider((layer.rot + 180f) / 360f, { layer.rot = it * 360f - 180f }, Modifier.weight(1f))
                                     IconKey(Icons.Outlined.RestartAlt, false) { layer.rot = 0f }
+                                }
+                                if (durMs > 0) {
+                                    val stop = minOf(layer.endMs, durMs)
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Icon(Icons.Outlined.Timer, "Timing", Modifier.size(22.dp))
+                                        // tapping a time sets it to where the player is now
+                                        SoftButton("From ${formatDuration(layer.startMs)}", { layer.startMs = minOf(posMs, stop - 100).coerceAtLeast(0L) })
+                                        SoftButton("To ${if (layer.endMs >= durMs) "end" else formatDuration(layer.endMs)}", { layer.endMs = maxOf(posMs, layer.startMs + 100) })
+                                        IconKey(Icons.Outlined.RestartAlt, false) { layer.startMs = 0L; layer.endMs = Long.MAX_VALUE }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text("From", Modifier.width(40.dp), fontSize = 12.sp)
+                                        SoftSlider(
+                                            layer.startMs.toFloat() / durMs,
+                                            { layer.startMs = (it * durMs).toLong().coerceAtMost(stop - 100).coerceAtLeast(0L) },
+                                            Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text("To", Modifier.width(40.dp), fontSize = 12.sp)
+                                        SoftSlider(
+                                            stop.toFloat() / durMs,
+                                            { layer.endMs = (it * durMs).toLong().coerceAtLeast(layer.startMs + 100) },
+                                            Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                             if (item.isVideo || item.isGif) Text("Use the player under the picture to preview. Your overlays appear on every frame.", fontSize = 11.sp)
@@ -1058,6 +1143,17 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                             words.look = look.copy(ticked = if (n in look.ticked) look.ticked - n else look.ticked + n)
                                         }
                                     }
+                                }
+                            }
+                            Card {
+                                Text("Outline", fontSize = 12.sp)
+                                SoftSlider(look.outline, { words.look = look.copy(outline = it) })
+                                if (look.outline > 0f) Swatches(OutlineSwatches, look.outlineColor) { words.look = look.copy(outlineColor = it) }
+                                Text("Shadow", fontSize = 12.sp)
+                                SoftSlider(look.shadow, { words.look = look.copy(shadow = it) })
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    ToolKey(Icons.Outlined.FormatColorFill, "Box", look.box) { words.look = look.copy(box = !look.box) }
+                                    if (look.box) Swatches(BoxSwatches, look.boxColor) { words.look = look.copy(boxColor = it) }
                                 }
                             }
                             Card {
