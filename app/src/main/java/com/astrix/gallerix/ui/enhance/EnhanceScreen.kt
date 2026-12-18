@@ -801,8 +801,12 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
         onDismissRequest = { confirmClose = false },
         title = { Text("Discard changes?") },
         text = { Text("Your edits have not been saved. If you close now, they will be lost.") },
-        confirmButton = { DialogTextButton(onClick = { confirmClose = false; onClose() }) { Text("Discard") } },
-        dismissButton = { DialogTextButton(onClick = { confirmClose = false }) { Text("Keep editing") } }
+        confirmButton = {
+            DialogTextButton(onClick = { confirmClose = false; onClose() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = {
+            DialogTextButton(onClick = { confirmClose = false }) { Text("Keep editing", color = MaterialTheme.colorScheme.onSurface) }
+        }
     )
 
     if (naming) NeuAlertDialog(
@@ -834,9 +838,9 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                     "Enhance", "Export",
                     onSave = { showExport = true },
                     onClose = { if (e.changed) confirmClose = true else onClose() },
-                    saveEnabled = !saving && photo != null && e.changed,
                     onUndo = { if (e.strokes.isNotEmpty()) e.strokes.removeAt(e.strokes.lastIndex) },
                     undoEnabled = e.strokes.isNotEmpty(),
+                    saveEnabled = !saving && photo != null && e.changed
                 )
                 EditorFrame(Modifier.weight(1f)) {
                     photo?.let { bmp ->
@@ -1353,7 +1357,7 @@ fun BatchLooksScreen(vm: MediaViewModel, onClose: () -> Unit) {
                 "Apply Look", "Apply",
                 onSave = { showSave = true },
                 onClose = { if (done < 0) onClose() },
-                saveEnabled = json != null && done < 0,
+                saveEnabled = json != null && done < 0
             )
             EditorFrame(Modifier.weight(1f)) {
                 AsyncImage(

@@ -72,7 +72,7 @@ fun EditorTopBar(
         Spacer(Modifier.width(14.dp))
         Text(
             title, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, modifier = Modifier.weight(1f)
+            maxLines = 1, modifier = Modifier.weight(1f).padding(end = 12.dp)
         )
         if (onUndo != null) {
             RoundIconButton(Icons.AutoMirrored.Filled.Undo, "Undo", onUndo, modifier = Modifier.dimmed(undoEnabled).padding(end = 10.dp))

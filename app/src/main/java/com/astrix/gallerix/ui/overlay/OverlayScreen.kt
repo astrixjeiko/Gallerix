@@ -809,8 +809,12 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
         onDismissRequest = { confirmClose = false },
         title = { Text("Discard changes?") },
         text = { Text("Your overlays have not been saved. If you close now, they will be lost.") },
-        confirmButton = { DialogTextButton(onClick = { confirmClose = false; onClose() }) { Text("Discard") } },
-        dismissButton = { DialogTextButton(onClick = { confirmClose = false }) { Text("Keep editing") } }
+        confirmButton = {
+            DialogTextButton(onClick = { confirmClose = false; onClose() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = {
+            DialogTextButton(onClick = { confirmClose = false }) { Text("Keep editing", color = MaterialTheme.colorScheme.onSurface) }
+        }
     )
 
     CompositionLocalProvider(LocalIndication provides NoRipple) {
