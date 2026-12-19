@@ -82,6 +82,18 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         filterJob = viewModelScope.launch { rebuildShown() }
     }
 
+    // ---- Recent date filter: any time, today, last 7 days, a year or a month ----
+    private val _dateFilter = MutableStateFlow(DateFilter.ANY)
+    val dateFilter: StateFlow<DateFilter> = _dateFilter
+
+    fun setDateFilter(date: DateFilter) {
+        if (date == _dateFilter.value) return
+        _dateFilter.value = date
+        clearSelection()
+        filterJob?.cancel()
+        filterJob = viewModelScope.launch { rebuildShown() }
+    }
+
     // ---- Where the Recent grid was scrolled to, so it comes back to the same place ----
     var recentScrollIndex = 0
     var recentScrollOffset = 0
@@ -97,6 +109,18 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     val albumFlat: StateFlow<List<Album>> = _albumFlat
     private var albumFilterJob: Job? = null
 
+    // The date filter of the Albums tab and every folder (one choice for all of them, like the type filter)
+    private val _albumDate = MutableStateFlow(DateFilter.ANY)
+    val albumDate: StateFlow<DateFilter> = _albumDate
+
+    fun setAlbumDate(date: DateFilter) {
+        if (date == _albumDate.value) return
+        _albumDate.value = date
+        clearAlbumSelection()
+        albumFilterJob?.cancel()
+        albumFilterJob = viewModelScope.launch { rebuildAlbumViews() }
+    }
+
     fun setAlbumFilter(kind: MediaFilter) {
         if (kind == _albumFilter.value) return
         _albumFilter.value = kind
@@ -107,11 +131,12 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun rebuildAlbumViews() {
         val kind = _albumFilter.value
+        val date = _albumDate.value
         val source = rawItems
-        val tree = if (kind == MediaFilter.ALL) {
+        val tree = if (kind == MediaFilter.ALL && !date.isOn) {
             _tree.value
         } else {
-            withContext(Dispatchers.Default) { buildTree(source.filter { kind.accepts(it) }) }
+            withContext(Dispatchers.Default) { buildTree(source.filter { kind.accepts(it) && date.accepts(it) }) }
         }
         _albumTree.value = tree
         _albumFlat.value = tree.byId.values
@@ -394,9 +419,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         val descending = sortDescending
         val group = groupBy
         val kind = _filter.value
+        val date = _dateFilter.value
         val result = withContext(Dispatchers.Default) {
             val sorted = sortItems(list, by, descending)
-            val shown = if (kind == MediaFilter.ALL) sorted else sorted.filter { kind.accepts(it) }
+            val shown = if (kind == MediaFilter.ALL && !date.isOn) sorted else sorted.filter { kind.accepts(it) && date.accepts(it) }
             Published(sorted, shown, entriesFor(shown, by, group), buildTree(list))
         }
         _items.value = result.sorted
@@ -411,7 +437,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             }
             .sortedByDescending { it.cover.dateCreated }
         // The filter was changed while this was being prepared: show the right one
-        if (_filter.value != kind) rebuildShown()
+        if (_filter.value != kind || _dateFilter.value != date) rebuildShown()
     }
 
     private fun entriesFor(sorted: List<GalleryItem>, by: String, group: String): List<GridEntry> =
@@ -424,11 +450,12 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     /** Rebuilds what Recent shows from everything, using the current filter. */
     private suspend fun rebuildShown() {
         val kind = _filter.value
+        val date = _dateFilter.value
         val by = sortBy
         val group = groupBy
         val all = _items.value
         val (list, entries) = withContext(Dispatchers.Default) {
-            val l = if (kind == MediaFilter.ALL) all else all.filter { kind.accepts(it) }
+            val l = if (kind == MediaFilter.ALL && !date.isOn) all else all.filter { kind.accepts(it) && date.accepts(it) }
             l to entriesFor(l, by, group)
         }
         _shown.value = list

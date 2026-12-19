@@ -33,6 +33,7 @@ import com.astrix.gallerix.data.GridEntry
 import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.data.filterEmptyText
 import com.astrix.gallerix.ui.components.DateLabel
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
@@ -62,6 +63,7 @@ fun RecentScreen(
 ) {
     val entries by vm.entries.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
+    val date by vm.dateFilter.collectAsStateWithLifecycle()
     val allItems by vm.items.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selecting = selected.isNotEmpty()
@@ -102,7 +104,7 @@ fun RecentScreen(
     // Choosing a different filter starts again from the top. The first run (when the screen opens, including
     // coming back from the viewer) must NOT scroll, or the position would be lost.
     val firstRun = remember { booleanArrayOf(true) }
-    LaunchedEffect(filter) {
+    LaunchedEffect(filter, date) {
         if (firstRun[0]) firstRun[0] = false else gridState.scrollToItem(0)
     }
 
@@ -117,7 +119,11 @@ fun RecentScreen(
                     badge = trash.size
                 )
                 Spacer(Modifier.width(8.dp))
-                MediaFilterButton(filter) { vm.setFilter(it) }
+                MediaFilterButton(
+                    filter = filter, onPick = { vm.setFilter(it) },
+                    dateFilter = date, onPickDate = { vm.setDateFilter(it) },
+                    scope = allItems
+                )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyVerticalGrid(
@@ -168,9 +174,9 @@ fun RecentScreen(
                 }
 
                 // The filter matches nothing
-                if (entries.isEmpty() && filter != MediaFilter.ALL && allItems.isNotEmpty()) {
+                if (entries.isEmpty() && (filter != MediaFilter.ALL || date.isOn) && allItems.isNotEmpty()) {
                     Text(
-                        filter.emptyText,
+                        filterEmptyText(filter, date),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.align(Alignment.Center).padding(32.dp)

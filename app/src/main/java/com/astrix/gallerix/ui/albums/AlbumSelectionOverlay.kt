@@ -142,9 +142,10 @@ fun BoxScope.AlbumSelectionOverlay(
         val keys = selectedAlbums.map { it.path.lowercase() }
         // Only what the filter shows: with "Videos" on, hiding an album hides its videos, not its photos
         val kind = vm.albumFilter.value
+        val date = vm.albumDate.value
         val batch = vm.items.value.filter { item ->
             val folder = item.folderPath.lowercase()
-            kind.accepts(item) && keys.any { folder.startsWith(it) }
+            kind.accepts(item) && date.accepts(item) && keys.any { folder.startsWith(it) }
         }
         if (batch.isEmpty()) {
             toast("Nothing to hide")

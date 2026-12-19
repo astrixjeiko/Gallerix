@@ -77,6 +77,7 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.SlideshowSettings
 import com.astrix.gallerix.data.VaultViewModel
+import com.astrix.gallerix.data.filterEmptyText
 import com.astrix.gallerix.ui.components.AlbumThumbnail
 import com.astrix.gallerix.ui.components.DragHandle
 import com.astrix.gallerix.ui.components.FastScrollbar
@@ -119,6 +120,7 @@ fun AlbumsScreen(
 ) {
     // The albums as they look with the filter (all / photos / videos / GIFs): counts and covers follow it
     val filter by vm.albumFilter.collectAsStateWithLifecycle()
+    val date by vm.albumDate.collectAsStateWithLifecycle()
     val trash by vm.trash.collectAsStateWithLifecycle()
     val flat by vm.albumFlat.collectAsStateWithLifecycle()
     val tree by vm.albumTree.collectAsStateWithLifecycle()
@@ -136,7 +138,7 @@ fun AlbumsScreen(
 
     // The album slideshow (Settings): which pictures each album cycles through. Worked out once per album, only when needed.
     val slideshow = settings.slideshow
-    val poolCache = remember(allItems, slideshow.enabled, slideshow.count, slideshow.videos, slideshow.gifs, filter) {
+    val poolCache = remember(allItems, slideshow.enabled, slideshow.count, slideshow.videos, slideshow.gifs, filter, date) {
         HashMap<String, List<GalleryItem>>()
     }
     val poolFor: (Album) -> List<GalleryItem> = { album ->
@@ -145,7 +147,7 @@ fun AlbumsScreen(
             val prefix = album.path.lowercase()
             sampleEvenly(
                 allItems.filter {
-                    filter.accepts(it) && (slideshow.videos || !it.isVideo) && (slideshow.gifs || !it.isGif) &&
+                    filter.accepts(it) && date.accepts(it) && (slideshow.videos || !it.isVideo) && (slideshow.gifs || !it.isGif) &&
                             it.folderPath.lowercase().startsWith(prefix)
                 },
                 slideshow.count
@@ -188,7 +190,11 @@ fun AlbumsScreen(
                     badge = trash.size
                 )
                 Spacer(Modifier.width(10.dp))
-                MediaFilterButton(filter) { vm.setAlbumFilter(it) }
+                MediaFilterButton(
+                    filter = filter, onPick = { vm.setAlbumFilter(it) },
+                    dateFilter = date, onPickDate = { vm.setAlbumDate(it) },
+                    scope = allItems
+                )
                 Spacer(Modifier.width(10.dp))
                 RoundIconButton(
                     icon = Icons.Outlined.Search,
@@ -274,9 +280,9 @@ fun AlbumsScreen(
         }
 
         // The filter matches no album
-        if (albums.isEmpty() && filter != MediaFilter.ALL) {
+        if (albums.isEmpty() && (filter != MediaFilter.ALL || date.isOn)) {
             Text(
-                filter.emptyText,
+                filterEmptyText(filter, date),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.Center).padding(32.dp)
             )

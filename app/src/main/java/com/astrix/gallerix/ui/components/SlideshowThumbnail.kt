@@ -113,12 +113,13 @@ fun slideshowPool(
     items: List<GalleryItem>,
     albumPath: String,
     filter: com.astrix.gallerix.data.MediaFilter,
-    config: SlideshowSettings
+    config: SlideshowSettings,
+    date: com.astrix.gallerix.data.DateFilter = com.astrix.gallerix.data.DateFilter.ANY
 ): List<GalleryItem> {
     if (!config.enabled) return emptyList()
     val prefix = albumPath.lowercase()
     val matches = items.filter {
-        filter.accepts(it) && (config.videos || !it.isVideo) && (config.gifs || !it.isGif) &&
+        filter.accepts(it) && date.accepts(it) && (config.videos || !it.isVideo) && (config.gifs || !it.isGif) &&
                 it.folderPath.lowercase().startsWith(prefix)
     }
     val n = config.count

@@ -39,8 +39,9 @@ fun AlbumDetailRoute(
     val filter by vm.albumFilter.collectAsStateWithLifecycle()
     val folderPath = tree.byId[albumId]?.path
     // Only the files that sit directly in this folder and pass the filter (what the grid shows)
-    val directItems = remember(all, folderPath, filter) {
-        if (folderPath == null) emptyList() else all.filter { it.folderPath == folderPath && filter.accepts(it) }
+    val date by vm.albumDate.collectAsStateWithLifecycle()
+    val directItems = remember(all, folderPath, filter, date) {
+        if (folderPath == null) emptyList() else all.filter { it.folderPath == folderPath && filter.accepts(it) && date.accepts(it) }
     }
     // The albums inside this folder, as the filter shows them (what "Select all" selects)
     val subAlbums = remember(albumTree, folderPath) {

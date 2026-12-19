@@ -41,6 +41,7 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaFilter
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.data.PinnedAlbums
+import com.astrix.gallerix.data.filterEmptyText
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
 import com.astrix.gallerix.ui.components.RoundIconButton
@@ -67,19 +68,24 @@ fun AlbumDetailScreen(
     val tree by vm.tree.collectAsStateWithLifecycle()                // the folder itself: always found
     val albumTree by vm.albumTree.collectAsStateWithLifecycle()      // the albums as the filter shows them
     val filter by vm.albumFilter.collectAsStateWithLifecycle()
+    val date by vm.albumDate.collectAsStateWithLifecycle()
     val trash by vm.trash.collectAsStateWithLifecycle()
     val album = tree.byId[albumId]
+    // Everything in this folder (subfolders too): the filter sheet lists the years and months found in it
+    val scopeItems = remember(all, album?.path) {
+        if (album == null) emptyList() else all.filter { it.folderPath.startsWith(album.path, ignoreCase = true) }
+    }
     val subAlbums = if (album == null) emptyList() else albumTree.children[album.path].orEmpty()
     // Only the files that sit directly in this album, and that the filter lets through
-    val list = remember(all, album?.path, filter) {
-        if (album == null) emptyList() else all.filter { it.folderPath == album.path && filter.accepts(it) }
+    val list = remember(all, album?.path, filter, date) {
+        if (album == null) emptyList() else all.filter { it.folderPath == album.path && filter.accepts(it) && date.accepts(it) }
     }
     // The album slideshow (Settings): the albums inside this one take turns showing their pictures
     val slideshow = settings.slideshow
-    val poolCache = remember(all, slideshow, filter) { HashMap<String, List<GalleryItem>>() }
+    val poolCache = remember(all, slideshow, filter, date) { HashMap<String, List<GalleryItem>>() }
     val poolFor: (Album) -> List<GalleryItem> = { sub ->
         if (!slideshow.enabled) emptyList()
-        else poolCache.getOrPut(sub.path.lowercase()) { slideshowPool(all, sub.path, filter, slideshow) }
+        else poolCache.getOrPut(sub.path.lowercase()) { slideshowPool(all, sub.path, filter, slideshow, date) }
     }
     val name = album?.name ?: "Album"
     val selected by vm.selected.collectAsStateWithLifecycle()
@@ -93,9 +99,9 @@ fun AlbumDetailScreen(
     // empty page. Nothing happens for an album that was opened empty, or while a filter hides everything.
     var seenContent by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
-    LaunchedEffect(album == null, list.isEmpty(), subAlbums.isEmpty(), filter) {
+    LaunchedEffect(album == null, list.isEmpty(), subAlbums.isEmpty(), filter, date) {
         val gone = album == null && tree.byId.isNotEmpty()
-        val emptied = album != null && seenContent && list.isEmpty() && subAlbums.isEmpty() && filter == MediaFilter.ALL
+        val emptied = album != null && seenContent && list.isEmpty() && subAlbums.isEmpty() && filter == MediaFilter.ALL && !date.isOn
         if (list.isNotEmpty() || subAlbums.isNotEmpty()) seenContent = true
         if ((gone || emptied) && !leaving) {
             leaving = true
@@ -132,16 +138,20 @@ fun AlbumDetailScreen(
                 badge = trash.size
             )
             Spacer(Modifier.width(8.dp))
-            MediaFilterButton(filter) { vm.setAlbumFilter(it) }
+            MediaFilterButton(
+                filter = filter, onPick = { vm.setAlbumFilter(it) },
+                dateFilter = date, onPickDate = { vm.setAlbumDate(it) },
+                scope = scopeItems
+            )
         }
 
         // The grid has twice as many slots as photos per row: a photo takes 2, an album tile takes
         // `columns`, so two album tiles always fit side by side whatever the photo size.
         Box(Modifier.weight(1f).fillMaxWidth()) {
             // The filter matches nothing in this folder
-            if (list.isEmpty() && subAlbums.isEmpty() && filter != MediaFilter.ALL) {
+            if (list.isEmpty() && subAlbums.isEmpty() && (filter != MediaFilter.ALL || date.isOn)) {
                 Text(
-                    filter.emptyText,
+                    filterEmptyText(filter, date),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center).padding(32.dp)
                 )
