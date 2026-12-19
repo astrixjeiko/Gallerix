@@ -1,6 +1,10 @@
 package com.astrix.gallerix.ui.compress
 
+import android.app.Activity
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.astrix.gallerix.data.FileOps
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ChoiceRow
@@ -71,8 +76,10 @@ import com.astrix.gallerix.ui.components.sameFileType
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Tools > Compress. Makes photos, videos and GIFs smaller in file size, one or many at once.
@@ -105,10 +112,32 @@ fun CompressScreen(
     var summary by remember { mutableStateOf<List<CompressResult>?>(null) }
     var cancelled by remember { mutableStateOf(false) }
 
+    // Move the originals to Trash once their compressed copies are saved (only with "Save a copy")
+    var trashOriginals by remember { mutableStateOf(false) }
+    var movedOriginals by remember { mutableStateOf<Int?>(null) }   // how many went to Trash; null = not asked
+    var pendingResults by remember { mutableStateOf<List<CompressResult>?>(null) }
+    var pendingMove by remember { mutableIntStateOf(0) }
+    var finishedMode by remember { mutableStateOf(SaveMode.COPY) }
+    val trashLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val results = pendingResults
+        pendingResults = null
+        movedOriginals = if (result.resultCode == Activity.RESULT_OK) pendingMove else 0
+        vm.refresh()
+        summary = results
+    }
+
     val photos = files.count { !it.isVideo && !it.isGif }
     val videos = files.count { it.isVideo }
     val gifs = files.count { it.isGif }
     val totalBytes = files.sumOf { it.size }
+
+    // How big it will roughly be after compressing. Worked out again (after a short pause) whenever a choice changes.
+    var estimate by remember { mutableStateOf<CompressOps.CompressEstimate?>(null) }
+    LaunchedEffect(files, level, keepResolution, tier, photoFormat) {
+        estimate = null
+        delay(400.milliseconds)
+        estimate = CompressOps.estimate(context, files, CompressSettings(level, keepResolution, tier, photoFormat, keepExif))
+    }
 
     var showSave by remember { mutableStateOf(false) }
     val batchReplacer = rememberBatchReplacer()
@@ -117,6 +146,8 @@ fun CompressScreen(
         val settings = CompressSettings(level, keepResolution, tier, photoFormat, keepExif)
         progress = 0f
         cancelled = false
+        movedOriginals = null
+        finishedMode = mode
         job = scope.launch {
             val results = ArrayList<CompressResult>()
             try {
@@ -158,6 +189,19 @@ fun CompressScreen(
                     return@launch
                 }
             }
+            if (mode == SaveMode.COPY && trashOriginals && !cancelled) {
+                // Only originals whose compressed copy was really saved go to Trash. Android asks for approval.
+                val originals = results.mapIndexedNotNull { i, r ->
+                    if (r.status == CompressStatus.DONE) files[i].uri else null
+                }
+                if (originals.isNotEmpty()) {
+                    vm.refresh()
+                    pendingResults = results
+                    pendingMove = originals.size
+                    trashLauncher.launch(IntentSenderRequest.Builder(FileOps.trashRequest(context, originals, true)).build())
+                    return@launch
+                }
+            }
             vm.refresh()
             summary = results
         }
@@ -165,11 +209,21 @@ fun CompressScreen(
 
     SaveModeSheet(
         showSave, { showSave = false }, null,
-        extra = {
-            Text(
-                "Replace overwrites each original with its compressed version. A file whose compressed version is a different type stays as a separate copy.",
-                style = MaterialTheme.typography.bodySmall
-            )
+        extra = { mode ->
+            if (mode == SaveMode.REPLACE) {
+                Text(
+                    "Replace overwrites each original with its compressed version. A file whose compressed version is a different type stays as a separate copy.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            } else {
+                SettingToggleRow(
+                    title = "Move originals to Trash",
+                    subtitle = if (trashOriginals) "When it is finished, the originals of the files that got smaller go to Trash. Android will ask you to confirm. You can restore them for about 30 days."
+                    else "Your originals stay where they are.",
+                    checked = trashOriginals,
+                    onChange = { trashOriginals = it }
+                )
+            }
         }
     ) { mode -> showSave = false; start(mode) }
 
@@ -217,6 +271,7 @@ fun CompressScreen(
             "Now ${Formatter.formatFileSize(context, totalBytes)}",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        EstimateLine(estimate)
 
         SettingLabel("Compression")
         SegmentedControl(
@@ -308,9 +363,16 @@ fun CompressScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    val moved = movedOriginals
                     if (done.isNotEmpty()) {
                         Text(
-                            "The new copies are in your gallery. Your originals are untouched.",
+                            when {
+                                moved != null && moved > 0 ->
+                                    "$moved ${if (moved == 1) "original was" else "originals were"} moved to Trash. You can restore ${if (moved == 1) "it" else "them"} there for about 30 days."
+                                moved == 0 -> "The new copies are in your gallery. Your originals were kept."
+                                finishedMode == SaveMode.REPLACE -> "Originals were replaced where the file type allowed it. The rest are saved as separate copies."
+                                else -> "The new copies are in your gallery. Your originals are untouched."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -321,6 +383,37 @@ fun CompressScreen(
             dismissButton = {
                 if (done.isNotEmpty()) DialogTextButton(onClick = { summary = null }) { Text("Compress again") }
             }
+        )
+    }
+}
+
+/** "After: about 46 MB (about 61% smaller)", or what is going on while it is still being worked out. */
+@Composable
+private fun EstimateLine(estimate: CompressOps.CompressEstimate?) {
+    val context = LocalContext.current
+    if (estimate == null) {
+        Text(
+            "Working out how small it will be...",
+            fontSize = 12.sp, color = MaterialTheme.gallerix.textTertiary
+        )
+        return
+    }
+    val saved = (estimate.before - estimate.after).coerceAtLeast(0L)
+    if (estimate.before <= 0L || estimate.after >= estimate.before * 0.97) {
+        Text(
+            "These look small enough already, so compressing may not change much.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        Text(
+            "After: about ${Formatter.formatFileSize(context, estimate.after)} " +
+                    "(about ${(saved * 100 / estimate.before)}% smaller)",
+            fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.gallerix.accent
+        )
+        Text(
+            "A guess. Photos are tested for real, videos and GIFs are estimated, so the final size can differ.",
+            fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.gallerix.textTertiary
         )
     }
 }

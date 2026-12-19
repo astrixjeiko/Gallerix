@@ -46,6 +46,7 @@ import coil3.size.Size
 import com.astrix.gallerix.data.VaultItem
 import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.SecureScreen
+import com.astrix.gallerix.ui.viewer.ZoomableBox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -62,16 +63,20 @@ fun VaultViewerScreen(vault: VaultViewModel, onBack: () -> Unit, muteVideo: Bool
     val pager = rememberPagerState(
         initialPage = vault.viewerStart.coerceIn(0, items.lastIndex)
     ) { items.size }
+    // True while the picture on screen is zoomed in: then a drag moves the picture instead of changing page
+    var zoomed by remember { mutableStateOf(false) }
+    LaunchedEffect(pager.settledPage) { zoomed = false }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(
             state = pager,
             key = { items[it].id },
+            userScrollEnabled = !zoomed,
             modifier = Modifier.fillMaxSize()
         ) { page ->
             val item = items[page]
             if (item.isVideo) VaultVideo(vault, item, active = page == pager.settledPage, muteVideo = muteVideo)
-            else VaultImage(vault, item)
+            else VaultImage(vault, item, onZoomedChange = { zoomed = it })
         }
         Row(
             Modifier.statusBarsPadding().padding(4.dp),
@@ -86,7 +91,7 @@ fun VaultViewerScreen(vault: VaultViewModel, onBack: () -> Unit, muteVideo: Bool
 }
 
 @Composable
-private fun VaultImage(vault: VaultViewModel, item: VaultItem) {
+private fun VaultImage(vault: VaultViewModel, item: VaultItem, onZoomedChange: (Boolean) -> Unit) {
     val context = LocalContext.current
     val bytes by produceState<ByteArray?>(null, item.id) {
         value = withContext(Dispatchers.IO) {
@@ -105,10 +110,13 @@ private fun VaultImage(vault: VaultViewModel, item: VaultItem) {
                     .memoryCachePolicy(CachePolicy.DISABLED)   // do not keep decrypted pictures cached
                     .build()
             }
-            AsyncImage(
-                model = request, contentDescription = null,
-                contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()
-            )
+            // Pinch to zoom, drag when zoomed, double-tap to zoom in and out (same as the normal viewer)
+            ZoomableBox(onZoomedChange = onZoomedChange) {
+                AsyncImage(
+                    model = request, contentDescription = null,
+                    contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }

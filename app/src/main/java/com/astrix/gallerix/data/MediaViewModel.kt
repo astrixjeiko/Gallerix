@@ -22,6 +22,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
+import androidx.core.content.edit
 
 /** One cell in the Recent grid: either a date header or a photo/video. */
 sealed interface GridEntry {
@@ -43,6 +44,24 @@ data class FolderTree(
 
 class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = MediaRepository(app)
+
+    // The filter choices (type and date) are remembered after the app is closed
+    private val filterPrefs = app.getSharedPreferences("gallerix_filters", android.content.Context.MODE_PRIVATE)
+
+    private fun savedKind(key: String): MediaFilter =
+        MediaFilter.entries.firstOrNull { it.name == filterPrefs.getString(key, null) } ?: MediaFilter.ALL
+
+    private fun savedDate(key: String): DateFilter =
+        DateFilter(filterPrefs.getString(key, null) ?: "any").let { if (it.isOn) it else DateFilter.ANY }
+
+    private fun saveFilters() {
+        filterPrefs.edit {
+            putString("recent_type", _filter.value.name)
+                .putString("recent_date", _dateFilter.value.key)
+                .putString("albums_type", _albumFilter.value.name)
+                .putString("albums_date", _albumDate.value.key)
+        }
+    }
 
     private val _items = MutableStateFlow<List<GalleryItem>>(emptyList())
     val items: StateFlow<List<GalleryItem>> = _items
@@ -66,7 +85,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     val trash: StateFlow<List<GalleryItem>> = _trash
 
     // ---- Recent filter: all, photos, videos or GIFs ----
-    private val _filter = MutableStateFlow(MediaFilter.ALL)
+    private val _filter = MutableStateFlow(savedKind("recent_type"))
     val filter: StateFlow<MediaFilter> = _filter
 
     /** What Recent shows: everything, with the filter applied. (items stays the full list.) */
@@ -77,18 +96,20 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun setFilter(kind: MediaFilter) {
         if (kind == _filter.value) return
         _filter.value = kind
+        saveFilters()
         clearSelection()
         filterJob?.cancel()
         filterJob = viewModelScope.launch { rebuildShown() }
     }
 
     // ---- Recent date filter: any time, today, last 7 days, a year or a month ----
-    private val _dateFilter = MutableStateFlow(DateFilter.ANY)
+    private val _dateFilter = MutableStateFlow(savedDate("recent_date"))
     val dateFilter: StateFlow<DateFilter> = _dateFilter
 
     fun setDateFilter(date: DateFilter) {
         if (date == _dateFilter.value) return
         _dateFilter.value = date
+        saveFilters()
         clearSelection()
         filterJob?.cancel()
         filterJob = viewModelScope.launch { rebuildShown() }
@@ -99,7 +120,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     var recentScrollOffset = 0
 
     // ---- Albums filter: all, photos, videos or GIFs (one choice for the Albums tab and every folder) ----
-    private val _albumFilter = MutableStateFlow(MediaFilter.ALL)
+    private val _albumFilter = MutableStateFlow(savedKind("albums_type"))
     val albumFilter: StateFlow<MediaFilter> = _albumFilter
 
     /** The folders as they look with the filter: counts, covers and which albums exist all follow it. */
@@ -110,12 +131,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private var albumFilterJob: Job? = null
 
     // The date filter of the Albums tab and every folder (one choice for all of them, like the type filter)
-    private val _albumDate = MutableStateFlow(DateFilter.ANY)
+    private val _albumDate = MutableStateFlow(savedDate("albums_date"))
     val albumDate: StateFlow<DateFilter> = _albumDate
 
     fun setAlbumDate(date: DateFilter) {
         if (date == _albumDate.value) return
         _albumDate.value = date
+        saveFilters()
         clearAlbumSelection()
         albumFilterJob?.cancel()
         albumFilterJob = viewModelScope.launch { rebuildAlbumViews() }
@@ -124,6 +146,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     fun setAlbumFilter(kind: MediaFilter) {
         if (kind == _albumFilter.value) return
         _albumFilter.value = kind
+        saveFilters()
         clearAlbumSelection()
         albumFilterJob?.cancel()
         albumFilterJob = viewModelScope.launch { rebuildAlbumViews() }
