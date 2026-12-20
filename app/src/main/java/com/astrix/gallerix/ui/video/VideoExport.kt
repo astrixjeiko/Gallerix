@@ -42,6 +42,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /** A rectangle as fractions (0 to 1) of the video frame. */
 data class NormRect(val left: Float, val top: Float, val right: Float, val bottom: Float) {
@@ -69,13 +70,25 @@ internal class VideoEdits(
 )
 
 /**
+ * The sound of a video clip that was put on top of a video (Add Overlay): it starts at [startMs], lasts [windowMs], and
+ * repeats its first [periodMs] over and over, just like the picture of the clip loops. [volume] is 0 to 1.
+ */
+internal class ClipSound(val uri: Uri, val startMs: Long, val windowMs: Long, val periodMs: Long, val volume: Float)
+
+/**
  * Makes a NEW video in Movies/Gallerix with the edits applied. The original is never touched.
  * Returns the new video's Uri, or null if it failed. Cancelling the coroutine stops the export.
  */
-internal suspend fun exportVideo(context: Context, source: Uri, edits: VideoEdits, extraEffects: List<Effect> = emptyList()): Uri? {
+internal suspend fun exportVideo(
+    context: Context,
+    source: Uri,
+    edits: VideoEdits,
+    extraEffects: List<Effect> = emptyList(),
+    sounds: List<ClipSound> = emptyList()
+): Uri? {
     val temp = File(context.cacheDir, "gallerix_export_${System.currentTimeMillis()}.mp4")
     val finished = try {
-        runTransformer(context, source, edits, temp, extraEffects)
+        runTransformer(context, source, edits, temp, extraEffects, sounds)
     } catch (e: CancellationException) {
         temp.delete()
         throw e
@@ -214,7 +227,8 @@ private suspend fun runTransformer(
     source: Uri,
     edits: VideoEdits,
     out: File,
-    extraEffects: List<Effect> = emptyList()
+    extraEffects: List<Effect> = emptyList(),
+    sounds: List<ClipSound> = emptyList()
 ): Boolean = runExport(context, out) { transformer, path ->
     // ---- trim ----
     val mediaItem = MediaItem.Builder().setUri(source).apply {
@@ -264,7 +278,48 @@ private suspend fun runTransformer(
         .setRemoveAudio(edits.muted)
         .setEffects(Effects(audio, video))
         .build()
-    transformer.start(edited, path)
+    if (sounds.isEmpty()) {
+        transformer.start(edited, path)
+    } else {
+        // The video (with its own sound) plus one sound-only line for each clip. Media3 mixes them together.
+        val sequences = ArrayList<EditedMediaItemSequence>()
+        sequences.add(EditedMediaItemSequence.Builder().apply { addItem(edited) }.build())
+        for (sound in sounds) sequences.add(soundSequence(sound))
+        transformer.start(Composition.Builder(sequences).build(), path)
+    }
+}
+
+/** Only the sound of a clip: silence until it appears, then its sound, repeated to fill the time it is on screen. */
+private fun soundSequence(sound: ClipSound): EditedMediaItemSequence {
+    val loops = ceil(sound.windowMs.toDouble() / sound.periodMs).toInt().coerceIn(1, 60)
+    return EditedMediaItemSequence.Builder().apply {
+        if (sound.startMs > 0L) addGap(sound.startMs * 1000L)
+        for (i in 0 until loops) {
+            val length = minOf(sound.periodMs, sound.windowMs - i * sound.periodMs)
+            if (length < 50L) break
+            val clip = MediaItem.Builder().setUri(sound.uri)
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setStartPositionMs(0L).setEndPositionMs(length).build()
+                )
+                .build()
+            val audio = ArrayList<AudioProcessor>()
+            if (abs(sound.volume - 1f) > 0.01f) {
+                val mixer = ChannelMixingAudioProcessor()
+                for (channels in 1..2) {
+                    val coefficients = FloatArray(channels * channels)
+                    for (c in 0 until channels) coefficients[c * channels + c] = sound.volume
+                    mixer.putChannelMixingMatrix(ChannelMixingMatrix(channels, channels, coefficients))
+                }
+                audio.add(mixer)
+            }
+            addItem(
+                EditedMediaItem.Builder(clip)
+                    .setRemoveVideo(true)
+                    .setEffects(Effects(audio, emptyList()))
+                    .build()
+            )
+        }
+    }.build()
 }
 
 /**

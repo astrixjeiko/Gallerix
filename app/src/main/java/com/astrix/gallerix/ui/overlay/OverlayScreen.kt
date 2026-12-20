@@ -62,6 +62,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
@@ -79,6 +81,7 @@ import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatAlignCenter
@@ -179,6 +182,7 @@ import com.astrix.gallerix.ui.gif.GifFiles
 import com.astrix.gallerix.ui.gif.GifOps
 import com.astrix.gallerix.ui.gif.LoadedGif
 import com.astrix.gallerix.ui.theme.gallerix
+import com.astrix.gallerix.ui.video.ClipSound
 import com.astrix.gallerix.ui.video.NormRect
 import com.astrix.gallerix.ui.video.VideoEdits
 import com.astrix.gallerix.ui.video.exportVideo
@@ -212,11 +216,15 @@ private data class TextLook(
     val outlineColor: Int = android.graphics.Color.BLACK,
     val box: Boolean = false,         // a rounded box behind the text
     val boxColor: Int = 0xCC000000.toInt(),
-    val shadow: Float = 0.25f         // 0 off, up to 1 for a big shadow
+    val shadow: Float = 0.25f,        // 0 off, up to 1 for a big shadow
+    val bubble: Int = 0,              // 0 none, 1 speech, 2 round, 3 thought, 4 shout: the words sit in a speech bubble
+    val tail: Int = 0,                // where the bubble points: 0 bottom left, 1 bottom right, 2 top left, 3 top right
+    val bubbleColor: Int = android.graphics.Color.WHITE
 )
 
 private val OutlineSwatches = listOf(0xFF000000, 0xFFFFFFFF, 0xFFE53935, 0xFFFFD60A, 0xFF1E88E5).map { it.toInt() }
 private val BoxSwatches = listOf(0xCC000000, 0xFF000000, 0xCCFFFFFF, 0xFFFFD60A, 0xFFE53935, 0xFF1E88E5).map { it.toInt() }
+private val BubbleSwatches = listOf(0xFFFFFFFF, 0xFFFFF59D, 0xFFF8BBD0, 0xFFB3E5FC, 0xFFC8E6C9, 0xFF000000).map { it.toInt() }
 
 // file name in assets/fonts to group
 private val Fonts = listOf(
@@ -355,6 +363,11 @@ private class Layer(
     /** The overlay shows from startMs to endMs of the clip (endMs = Long.MAX_VALUE means to the end) */
     var startMs by mutableLongStateOf(0L)
     var endMs by mutableLongStateOf(Long.MAX_VALUE)
+    /** For a video clip: where it came from, so its sound can be heard in the preview and saved into the video. */
+    var clipUri by mutableStateOf<Uri?>(null)
+    var clipHasAudio by mutableStateOf(false)
+    var clipSound by mutableStateOf(false)
+    var clipVolume by mutableFloatStateOf(1f)
     fun refresh() {
         val s = shape
         picture = when {
@@ -425,6 +438,7 @@ private fun drawText(context: Context, look: TextLook): Bitmap {
         clearShadowLayer()
         if (look.shadow > 0f) setShadowLayer(shadowRadius, 0f, shadowRadius / 3f, shadowColor)
     })
+    if (look.bubble != 0) return drawBubble(look, layout, outlineLayout, width)
     val room = (12f + (if (look.outline > 0f) strokeWidth else 0f) + (if (look.shadow > 0f) shadowRadius else 0f)).toInt()
     val boxPad = if (look.box) 22 else 0
     val margin = room + boxPad
@@ -439,6 +453,336 @@ private fun drawText(context: Context, look: TextLook): Bitmap {
         layout.draw(this)
     }
     return bitmap
+}
+
+/** The look a new speech bubble starts with: black words on white, in a comic-style font. */
+private fun bubbleLook(kind: Int): TextLook = TextLook(
+    text = when (kind) { 4 -> "WOW!"; 3 -> "Hmm..."; else -> "Hello!" },
+    font = Fonts.indexOfFirst { it.first == if (kind == 4) "Bangers" else "PatrickHand" }.coerceAtLeast(0),
+    color = android.graphics.Color.BLACK,
+    bold = kind != 4,
+    shadow = 0f,
+    bubble = kind
+)
+
+/**
+ * The words inside a speech bubble: kind 1 is a rounded box with a pointer, 2 an oval with a pointer,
+ * 3 a thought cloud with small circles, 4 a spiky shout. [look].tail says which corner it points to.
+ * The same picture is used on screen and in the saved file, like all text.
+ */
+private fun drawBubble(look: TextLook, layout: StaticLayout, outlineLayout: StaticLayout?, width: Int): Bitmap {
+    val kind = look.bubble
+    val k = when (kind) { 2, 3 -> 1.3f; 4 -> 1.4f; else -> 1f }
+    val padX = if (kind == 4) 60f else 52f
+    val padY = if (kind == 4) 44f else 38f
+    val bodyW = (width + 2 * padX) * k
+    val bodyH = (layout.height + 2 * padY) * k
+    val spike = if (kind == 4) 46f else 0f
+    val tailLen = if (kind == 3) 130f else 78f
+    val pointsDown = look.tail < 2
+    val margin = 24f + spike
+    val extraTop = if (kind in 1..3 && !pointsDown) tailLen else 0f
+    val extraBottom = if (kind in 1..3 && pointsDown) tailLen else 0f
+    val bmp = createBitmap((bodyW + 2 * margin).toInt(), (bodyH + 2 * margin + extraTop + extraBottom).toInt(), Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val top = margin + extraTop
+    val right = margin + bodyW
+    val bottom = top + bodyH
+    val cx = (margin + right) / 2f
+    val cy = (top + bottom) / 2f
+    val onRight = look.tail % 2 == 1
+    val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.bubbleColor; style = Paint.Style.FILL }
+    val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 14f
+        strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+    }
+    val body = android.graphics.Path()
+    val tail = android.graphics.Path()
+    val dots = ArrayList<Triple<Float, Float, Float>>()
+    when (kind) {
+        1 -> {
+            body.addRoundRect(RectF(margin, top, right, bottom), 52f, 52f, android.graphics.Path.Direction.CW)
+            val edge = if (pointsDown) bottom else top
+            val out = if (pointsDown) 1f else -1f
+            val b1 = if (onRight) right - 56f - 64f else margin + 56f
+            tail.moveTo(b1, edge - out * 8f)
+            tail.lineTo(if (onRight) right - 20f else margin + 20f, edge + out * tailLen)
+            tail.lineTo(b1 + 64f, edge - out * 8f)
+            tail.close()
+        }
+        2, 3 -> {
+            body.addOval(RectF(margin, top, right, bottom), android.graphics.Path.Direction.CW)
+            val a = bodyW / 2f
+            val b = bodyH / 2f
+            // angles measured clockwise from the right, with down as positive
+            val (t1, t2) = when (look.tail) { 0 -> 105f to 135f; 1 -> 45f to 75f; 2 -> 225f to 255f; else -> 285f to 315f }
+            val tm = Math.toRadians(((t1 + t2) / 2f).toDouble()).toFloat()
+            if (kind == 2) {
+                val r1 = Math.toRadians(t1.toDouble()).toFloat()
+                val r2 = Math.toRadians(t2.toDouble()).toFloat()
+                tail.moveTo(cx + a * 0.97f * cos(r1), cy + b * 0.97f * sin(r1))
+                tail.lineTo(cx + (a + tailLen) * cos(tm), cy + (b + tailLen) * sin(tm))
+                tail.lineTo(cx + a * 0.97f * cos(r2), cy + b * 0.97f * sin(r2))
+                tail.close()
+            } else {
+                // three little circles, smaller and smaller, leading away from the cloud
+                listOf(34f to 24f, 84f to 16f, 124f to 10f).forEach { (away, radius) ->
+                    dots.add(Triple(cx + (a + away * 0.6f) * cos(tm), cy + (b + away) * sin(tm), radius))
+                }
+            }
+        }
+        else -> {
+            val outerA = bodyW / 2f + spike
+            val outerB = bodyH / 2f + spike
+            val points = 18
+            for (n in 0 until points * 2) {
+                val angle = Math.PI * n / points
+                val ra = if (n % 2 == 0) outerA else bodyW / 2f - 4f
+                val rb = if (n % 2 == 0) outerB else bodyH / 2f - 4f
+                val px = cx + ra * cos(angle).toFloat()
+                val py = cy + rb * sin(angle).toFloat()
+                if (n == 0) body.moveTo(px, py) else body.lineTo(px, py)
+            }
+            body.close()
+        }
+    }
+    // outline first, then the fill on top: the fill hides the line where the pointer joins the box
+    c.drawPath(body, line)
+    if (!tail.isEmpty) c.drawPath(tail, line)
+    dots.forEach { (x, y, r) -> c.drawCircle(x, y, r, line) }
+    c.drawPath(body, fill)
+    if (!tail.isEmpty) c.drawPath(tail, fill)
+    dots.forEach { (x, y, r) -> c.drawCircle(x, y, r, fill) }
+    c.save()
+    c.translate(cx - width / 2f, cy - layout.height / 2f)
+    outlineLayout?.draw(c)
+    layout.draw(c)
+    c.restore()
+    return bmp
+}
+
+// ---------------------------------------------------------------- emoji and stickers
+
+private val EmojiGroups = listOf(
+    "Faces" to listOf("\uD83D\uDE00", "\uD83D\uDE02", "\uD83D\uDE0D", "\uD83D\uDE0E", "\uD83E\uDD73", "\uD83D\uDE2D", "\uD83D\uDE21", "\uD83E\uDD14", "\uD83D\uDE34", "\uD83E\uDD29", "\uD83D\uDE07", "\uD83D\uDE09", "\uD83D\uDE31", "\uD83E\uDD7A", "\uD83E\uDD17", "\uD83D\uDE0F", "\uD83E\uDD2A", "\uD83D\uDE18"),
+    "Hands" to listOf("\uD83D\uDC4D", "\uD83D\uDC4E", "\uD83D\uDC4F", "\uD83D\uDE4C", "\uD83D\uDE4F", "\uD83D\uDCAA", "\u270C\uFE0F", "\uD83D\uDC4C", "\uD83E\uDD1E", "\uD83D\uDC4B", "\uD83E\uDD1D", "\uD83D\uDC40"),
+    "Hearts" to listOf("\u2764\uFE0F", "\uD83E\uDDE1", "\uD83D\uDC9B", "\uD83D\uDC9A", "\uD83D\uDC99", "\uD83D\uDC9C", "\uD83D\uDDA4", "\uD83D\uDC94", "\uD83D\uDC95", "\uD83D\uDC96", "\u2728", "\u2B50", "\uD83C\uDF1F", "\uD83D\uDCAB", "\uD83D\uDD25", "\uD83D\uDCAF"),
+    "Nature" to listOf("\uD83C\uDF38", "\uD83C\uDF39", "\uD83C\uDF3B", "\uD83C\uDF08", "\u2600\uFE0F", "\uD83C\uDF19", "\u2601\uFE0F", "\u26A1", "\uD83D\uDC36", "\uD83D\uDC31", "\uD83D\uDC3C", "\uD83E\uDD84", "\uD83D\uDC22", "\uD83E\uDD8B", "\uD83D\uDC1D", "\uD83D\uDC25"),
+    "Food" to listOf("\uD83C\uDF55", "\uD83C\uDF54", "\uD83C\uDF5F", "\uD83C\uDF69", "\uD83C\uDF66", "\uD83C\uDF82", "\uD83C\uDF53", "\uD83C\uDF49", "\uD83C\uDF7A", "\u2615", "\uD83C\uDF77", "\uD83E\uDD51"),
+    "Fun" to listOf("\uD83C\uDF89", "\uD83C\uDF88", "\uD83C\uDF81", "\uD83C\uDFB5", "\uD83C\uDFB6", "\uD83C\uDFC6", "\uD83D\uDC51", "\uD83D\uDC8E", "\uD83D\uDCF7", "\u2708\uFE0F", "\uD83D\uDE97", "\u26BD", "\uD83C\uDFAE", "\uD83C\uDF34"),
+    "Signs" to listOf("\u2705", "\u274C", "\u2753", "\u2757", "\u26A0\uFE0F", "\u27A1\uFE0F", "\u2B06\uFE0F", "\uD83D\uDCA1", "\uD83D\uDCCD", "\uD83D\uDCAC", "\uD83D\uDD14", "\uD83D\uDEAB")
+)
+
+/** An emoji as a picture, drawn with the phone's own emoji font. */
+private fun drawEmoji(emoji: String): Bitmap {
+    val size = 360
+    val bmp = createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 250f; textAlign = Paint.Align.CENTER }
+    val fm = paint.fontMetrics
+    Canvas(bmp).drawText(emoji, size / 2f, size / 2f - (fm.ascent + fm.descent) / 2f, paint)
+    return bmp
+}
+
+private const val StickerCount = 15
+
+/** One of the ready-made stickers, drawn in code: a white edge round a coloured shape, like a real sticker. [px] is the size. */
+private fun drawSticker(kind: Int, px: Int): Bitmap {
+    val bmp = createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    c.scale(px / 400f, px / 400f)
+    val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 30f
+        strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+    }
+    fun solid(col: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col; style = Paint.Style.FILL }
+    fun pen(col: Int, w: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = col; style = Paint.Style.STROKE; strokeWidth = w; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+    }
+    fun sticker(path: android.graphics.Path, col: Int) { c.drawPath(path, edge); c.drawPath(path, solid(col)) }
+    fun burst(points: Int, outer: Float, inner: Float): android.graphics.Path = android.graphics.Path().apply {
+        for (n in 0 until points * 2) {
+            val angle = -Math.PI / 2 + Math.PI * n / points
+            val r = if (n % 2 == 0) outer else inner
+            val x = 200f + r * cos(angle).toFloat()
+            val y = 200f + r * sin(angle).toFloat()
+            if (n == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        close()
+    }
+    fun label(text: String, size: Float, y: Float, col: Int) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = col; textSize = size; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD
+        }
+        c.drawText(text, 200f, y, p)
+    }
+    val path = android.graphics.Path()
+    when (kind) {
+        0 -> { // heart
+            path.moveTo(200f, 352f)
+            path.cubicTo(60f, 262f, 36f, 150f, 108f, 104f)
+            path.cubicTo(160f, 72f, 200f, 108f, 200f, 152f)
+            path.cubicTo(200f, 108f, 240f, 72f, 292f, 104f)
+            path.cubicTo(364f, 150f, 340f, 262f, 200f, 352f)
+            path.close()
+            sticker(path, 0xFFE53935.toInt())
+            c.drawArc(RectF(90f, 112f, 150f, 172f), 200f, 70f, false, pen(0x99FFFFFF.toInt(), 14f))
+        }
+        1 -> { // star
+            for (n in 0 until 10) {
+                val angle = -Math.PI / 2 + Math.PI * n / 5
+                val r = if (n % 2 == 0) 160f else 68f
+                val x = 200f + r * cos(angle).toFloat()
+                val y = 212f + r * sin(angle).toFloat()
+                if (n == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            sticker(path, 0xFFFFC107.toInt())
+        }
+        2 -> { // sparkle
+            path.moveTo(200f, 36f)
+            path.quadTo(214f, 186f, 364f, 200f)
+            path.quadTo(214f, 214f, 200f, 364f)
+            path.quadTo(186f, 214f, 36f, 200f)
+            path.quadTo(186f, 186f, 200f, 36f)
+            path.close()
+            sticker(path, 0xFFFFEE58.toInt())
+        }
+        3 -> { // tick
+            path.addCircle(200f, 200f, 150f, android.graphics.Path.Direction.CW)
+            sticker(path, 0xFF43A047.toInt())
+            val tick = android.graphics.Path().apply { moveTo(128f, 204f); lineTo(180f, 256f); lineTo(280f, 148f) }
+            c.drawPath(tick, pen(android.graphics.Color.WHITE, 40f))
+        }
+        4 -> { // cross
+            path.addCircle(200f, 200f, 150f, android.graphics.Path.Direction.CW)
+            sticker(path, 0xFFE53935.toInt())
+            val x = android.graphics.Path().apply { moveTo(140f, 140f); lineTo(260f, 260f); moveTo(260f, 140f); lineTo(140f, 260f) }
+            c.drawPath(x, pen(android.graphics.Color.WHITE, 40f))
+        }
+        5 -> { // lightning
+            path.moveTo(244f, 30f); path.lineTo(100f, 218f); path.lineTo(186f, 218f); path.lineTo(150f, 372f)
+            path.lineTo(306f, 148f); path.lineTo(216f, 148f); path.lineTo(272f, 30f); path.close()
+            sticker(path, 0xFFFFD600.toInt())
+        }
+        6 -> { // sun
+            val rays = android.graphics.Path()
+            for (n in 0 until 12) {
+                val angle = Math.PI * 2 * n / 12
+                rays.moveTo(200f + 112f * cos(angle).toFloat(), 200f + 112f * sin(angle).toFloat())
+                rays.lineTo(200f + 168f * cos(angle).toFloat(), 200f + 168f * sin(angle).toFloat())
+            }
+            c.drawPath(rays, pen(android.graphics.Color.WHITE, 52f))
+            c.drawPath(rays, pen(0xFFFFB300.toInt(), 22f))
+            path.addCircle(200f, 200f, 88f, android.graphics.Path.Direction.CW)
+            sticker(path, 0xFFFFB300.toInt())
+        }
+        7 -> { // cloud
+            path.addCircle(140f, 236f, 66f, android.graphics.Path.Direction.CW)
+            path.addCircle(215f, 190f, 86f, android.graphics.Path.Direction.CW)
+            path.addCircle(293f, 236f, 62f, android.graphics.Path.Direction.CW)
+            path.addRoundRect(RectF(100f, 236f, 330f, 298f), 31f, 31f, android.graphics.Path.Direction.CW)
+            sticker(path, 0xFFB3E5FC.toInt())
+        }
+        8 -> { // crown
+            path.moveTo(66f, 304f); path.lineTo(48f, 118f); path.lineTo(142f, 204f); path.lineTo(200f, 84f)
+            path.lineTo(258f, 204f); path.lineTo(352f, 118f); path.lineTo(334f, 304f); path.close()
+            path.addRoundRect(RectF(66f, 296f, 334f, 344f), 14f, 14f, android.graphics.Path.Direction.CW)
+            sticker(path, 0xFFFFC107.toInt())
+            c.drawCircle(200f, 250f, 20f, solid(0xFFE53935.toInt()))
+            c.drawCircle(130f, 262f, 14f, solid(0xFF1E88E5.toInt()))
+            c.drawCircle(270f, 262f, 14f, solid(0xFF43A047.toInt()))
+        }
+        9 -> { // flame
+            path.moveTo(200f, 372f)
+            path.cubicTo(60f, 372f, 56f, 250f, 122f, 168f)
+            path.cubicTo(130f, 208f, 160f, 222f, 172f, 200f)
+            path.cubicTo(150f, 120f, 200f, 70f, 232f, 28f)
+            path.cubicTo(244f, 112f, 342f, 170f, 322f, 272f)
+            path.cubicTo(312f, 340f, 262f, 372f, 200f, 372f)
+            path.close()
+            sticker(path, 0xFFFF6D00.toInt())
+            val inner = android.graphics.Path().apply {
+                moveTo(200f, 360f)
+                cubicTo(140f, 360f, 128f, 300f, 172f, 258f)
+                cubicTo(188f, 288f, 226f, 282f, 232f, 232f)
+                cubicTo(284f, 272f, 282f, 360f, 200f, 360f)
+                close()
+            }
+            c.drawPath(inner, solid(0xFFFFD54F.toInt()))
+        }
+        10 -> { // WOW
+            sticker(burst(16, 180f, 128f), 0xFFE53935.toInt())
+            label("WOW!", 92f, 232f, android.graphics.Color.WHITE)
+        }
+        11 -> { // NEW
+            sticker(burst(14, 180f, 132f), 0xFF1E88E5.toInt())
+            label("NEW", 96f, 234f, android.graphics.Color.WHITE)
+        }
+        12 -> { // SALE
+            path.addRoundRect(RectF(36f, 132f, 364f, 268f), 36f, 36f, android.graphics.Path.Direction.CW)
+            sticker(path, 0xFFD32F2F.toInt())
+            label("SALE", 100f, 234f, android.graphics.Color.WHITE)
+        }
+        13 -> { // map pin
+            path.addCircle(200f, 150f, 112f, android.graphics.Path.Direction.CW)
+            path.moveTo(104f, 206f); path.lineTo(296f, 206f); path.lineTo(200f, 376f); path.close()
+            sticker(path, 0xFFE53935.toInt())
+            c.drawCircle(200f, 150f, 44f, solid(android.graphics.Color.WHITE))
+        }
+        else -> { // tape
+            path.moveTo(36f, 164f)
+            var y = 164f
+            var inward = true
+            while (y < 244f) { y += 16f; path.lineTo(if (inward) 56f else 36f, y); inward = !inward }
+            path.lineTo(364f, 244f)
+            while (y > 164f) { y -= 16f; path.lineTo(if (inward) 344f else 364f, y); inward = !inward }
+            path.close()
+            c.drawPath(path, solid(0xB3FFE082.toInt()))
+            c.drawPath(path, pen(0x66FFB300, 4f))
+        }
+    }
+    return bmp
+}
+
+/** What "Copy style" holds: the look of a text, the look of a shape, and the opacity. */
+private data class StyleClip(val isText: Boolean, val look: TextLook, val shape: ShapeLook?, val alpha: Float)
+
+/**
+ * Gives [target] the copied style. Text takes text style (font, colour, outline, shadow, box, bubble), a shape takes
+ * colour, line weight and fill, text and shapes also swap their colour, and everything takes the opacity.
+ * Returns false when only the opacity could be used.
+ */
+private fun pasteStyle(target: Layer, clip: StyleClip): Boolean {
+    var changed = false
+    val own = target.shape
+    val copied = clip.shape
+    when {
+        target.picture == null && clip.isText -> {
+            val c = clip.look
+            target.look = target.look.copy(
+                font = c.font, color = c.color, bold = c.bold, italic = c.italic, underline = c.underline, strike = c.strike,
+                align = c.align, outline = c.outline, outlineColor = c.outlineColor, box = c.box, boxColor = c.boxColor,
+                shadow = c.shadow, bubble = c.bubble, tail = c.tail, bubbleColor = c.bubbleColor
+            )
+            changed = true
+        }
+        target.picture == null && copied != null -> {
+            target.look = target.look.copy(color = copied.color)
+            changed = true
+        }
+        own != null && copied != null -> {
+            target.shape = own.copy(color = copied.color, width = copied.width, filled = copied.filled && own.type != 3 && own.type != 4)
+            target.refresh()
+            changed = true
+        }
+        own != null && clip.isText -> {
+            target.shape = own.copy(color = clip.look.color)
+            target.refresh()
+            changed = true
+        }
+    }
+    target.alpha = clip.alpha
+    return changed
 }
 
 @Composable
@@ -476,13 +820,17 @@ internal fun loadPicture(context: Context, uri: Uri, maxSide: Int): Bitmap? = tr
 private data class LayerState(
     val id: Long, val picture: Bitmap?, val look: TextLook, val x: Float, val y: Float, val w: Float, val gif: LoadedGif?,
     val alpha: Float, val rot: Float, val shape: ShapeLook?, val fx: Int, val ratio: Float,
-    val startMs: Long, val endMs: Long
+    val startMs: Long, val endMs: Long,
+    val clipUri: Uri?, val clipHasAudio: Boolean, val clipSound: Boolean, val clipVolume: Float
 )
 
-private fun Layer.snapshot() = LayerState(id, picture, look, x, y, w, gif, alpha, rot, shape, fx, ratio, startMs, endMs)
+private fun Layer.snapshot() = LayerState(
+    id, picture, look, x, y, w, gif, alpha, rot, shape, fx, ratio, startMs, endMs, clipUri, clipHasAudio, clipSound, clipVolume
+)
 
 private fun LayerState.toLayer() = Layer(id, picture, look, x, y, w, gif).also {
     it.alpha = alpha; it.rot = rot; it.shape = shape; it.fx = fx; it.ratio = ratio; it.startMs = startMs; it.endMs = endMs
+    it.clipUri = clipUri; it.clipHasAudio = clipHasAudio; it.clipSound = clipSound; it.clipVolume = clipVolume
 }
 
 /** [target] is the picture being drawn on; pixelate and blur boxes read it, so they only work when it is given. */
@@ -515,7 +863,7 @@ internal fun loadFrame(context: Context, uri: Uri): Bitmap? {
     }
 }
 
-/** A video clip becomes a moving overlay: up to 80 small pictures, 8 a second (the first 10 seconds), no sound. */
+/** A video clip becomes a moving overlay: up to 80 small pictures, 8 a second (the first 10 seconds). Its sound is kept separately (see [clipHasAudio]). */
 private fun loadClip(context: Context, uri: Uri): LoadedGif? {
     val r = MediaMetadataRetriever()
     return try {
@@ -541,6 +889,19 @@ private fun loadClip(context: Context, uri: Uri): LoadedGif? {
     }
 }
 
+/** True when the video has a sound track. */
+private fun clipHasAudio(context: Context, uri: Uri): Boolean {
+    val r = MediaMetadataRetriever()
+    return try {
+        r.setDataSource(context, uri)
+        r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+    } catch (_: Exception) {
+        false
+    } finally {
+        r.release()
+    }
+}
+
 internal fun lengthMs(context: Context, uri: Uri): Long {
     val r = MediaMetadataRetriever()
     return try {
@@ -554,7 +915,7 @@ internal fun lengthMs(context: Context, uri: Uri): Long {
 }
 
 @OptIn(UnstableApi::class)
-private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer>): Uri? {
+private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer>, note: (String) -> Unit = {}): Uri? {
     if (item.isVideo) {
         val frame = loadFrame(context, item.uri) ?: return null
         val overlay = createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888)
@@ -580,7 +941,22 @@ private suspend fun save(context: Context, item: GalleryItem, layers: List<Layer
             }
         }
         val effect = OverlayEffect(listOf<TextureOverlay>(still ?: live))
-        return exportVideo(context, item.uri, VideoEdits(0, length, length, 0, NormRect.Full, false, 1f), listOf(effect))
+        val edits = VideoEdits(0, length, length, 0, NormRect.Full, false, 1f)
+        // The sound of video clips: each one starts when its overlay appears and repeats while the overlay loops
+        val sounds = layers.mapNotNull { l ->
+            val clip = l.clipUri
+            val window = min(l.endMs, length) - l.startMs
+            if (clip == null || !l.clipSound || !l.clipHasAudio || l.clipVolume < 0.01f || l.total <= 0L || window < 100L) null
+            else ClipSound(clip, l.startMs, window, l.total, l.clipVolume.coerceIn(0f, 1f))
+        }
+        val made = exportVideo(context, item.uri, edits, listOf(effect), sounds)
+        if (made == null && sounds.isNotEmpty()) {
+            // adding the clip sound did not work on this phone: save the video without it rather than lose the work
+            val plain = exportVideo(context, item.uri, edits, listOf(effect))
+            if (plain != null) note("Saved, but the sound of the clips could not be added.")
+            return plain
+        }
+        return made
     }
     if (item.isGif) {
         val gif = GifFiles.load(context, item.uri) ?: return null
@@ -716,6 +1092,43 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
             }
         }
     }
+    // The sound of video clips plays along while a video is previewed: one small player for each clip that has sound
+    val clipPlayers = remember { HashMap<Long, ExoPlayer>() }
+    DisposableEffect(Unit) { onDispose { clipPlayers.values.forEach { it.release() }; clipPlayers.clear() } }
+    LaunchedEffect(playing, posMs, layers.size) {
+        val wanted = HashSet<Long>()
+        layers.forEach { l ->
+            val clip = l.clipUri ?: return@forEach
+            if (!item.isVideo || !l.clipSound || !l.clipHasAudio || l.total <= 0L) return@forEach
+            wanted.add(l.id)
+            val inWindow = playing && posMs >= l.startMs && posMs <= minOf(l.endMs, durMs)
+            val existing = clipPlayers[l.id]
+            if (!inWindow) {
+                existing?.pause()
+                return@forEach
+            }
+            val exo = existing ?: ExoPlayer.Builder(context).build().apply {
+                setMediaItem(
+                    MediaItem.Builder().setUri(clip)
+                        .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(l.total).build())
+                        .build()
+                )
+                repeatMode = Player.REPEAT_MODE_ALL
+                prepare()
+            }.also { clipPlayers[l.id] = it }
+            exo.volume = l.clipVolume.coerceIn(0f, 1f)
+            val want = (posMs - l.startMs) % l.total
+            if (!exo.playWhenReady) {
+                exo.seekTo(want)
+                exo.playWhenReady = true
+            } else if (exo.playbackState == Player.STATE_READY) {
+                val gap = abs(exo.currentPosition - want)
+                if (gap > 500L && gap < l.total - 500L) exo.seekTo(want)
+            }
+        }
+        // clips that were deleted or switched off
+        clipPlayers.keys.filter { it !in wanted }.forEach { clipPlayers.remove(it)?.release() }
+    }
     // History: every change that settles for a moment is one step. A drag or a burst of typing counts as one.
     val undoStack = remember { mutableStateListOf<List<LayerState>>() }
     val redoStack = remember { mutableStateListOf<List<LayerState>>() }
@@ -762,8 +1175,10 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
     fun doSave(mode: SaveMode) {
         saving = true
         scope.launch {
-            val copy = withContext(Dispatchers.IO) { save(context, item, layers.toList()) }
+            var note: String? = null
+            val copy = withContext(Dispatchers.IO) { save(context, item, layers.toList()) { note = it } }
             saving = false
+            note?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
             when {
                 copy == null -> Toast.makeText(context, "Could not save", Toast.LENGTH_SHORT).show()
                 mode == SaveMode.COPY -> { Toast.makeText(context, "Saved a copy", Toast.LENGTH_SHORT).show(); onClose() }
@@ -773,6 +1188,8 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
     }
     var group by remember { mutableIntStateOf(0) }
     var nextId by remember { mutableLongStateOf(0L) }
+    var emojiGroup by remember { mutableIntStateOf(0) }
+    var styleClip by remember { mutableStateOf<StyleClip?>(null) }
 
     var ink by remember { mutableIntStateOf(0xFFFFD60A.toInt()) }
     var penWidth by remember { mutableFloatStateOf(0.3f) }
@@ -848,8 +1265,14 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
             if (type.startsWith("video/")) {
                 Toast.makeText(context, "Preparing the clip\u2026", Toast.LENGTH_SHORT).show()
                 val clip = withContext(Dispatchers.IO) { loadClip(context, uri) }
-                if (clip != null) add(clip.frames[0], TextLook(), 0.5f, 0.5f, 0.4f, clip)
-                else Toast.makeText(context, "Could not open that video", Toast.LENGTH_SHORT).show()
+                if (clip != null) {
+                    val hasSound = withContext(Dispatchers.IO) { clipHasAudio(context, uri) }
+                    add(clip.frames[0], TextLook(), 0.5f, 0.5f, 0.4f, clip).also {
+                        it.clipUri = uri
+                        it.clipHasAudio = hasSound
+                        it.clipSound = hasSound && item.isVideo   // sound only goes into videos
+                    }
+                } else Toast.makeText(context, "Could not open that video", Toast.LENGTH_SHORT).show()
             } else if (type == "image/gif") {
                 val moving = GifLoader.load(context, uri)
                 if (moving != null) add(moving.frames[0], TextLook(), 0.5f, 0.5f, 0.4f, moving)
@@ -1026,7 +1449,8 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                 EditorTabStrip(
                     listOf(
                         TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
-                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn), TabSpec("Draw", Icons.Outlined.Brush)
+                        TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn), TabSpec("Draw", Icons.Outlined.Brush),
+                        TabSpec("Stickers", Icons.Outlined.FavoriteBorder)
                     ),
                     tab
                 ) { tab = it }
@@ -1046,7 +1470,15 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             if (layer != null) Card {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
-                                        when { layer.shape != null -> "Shape"; layer.fx != 0 -> "Censor"; layer.picture == null -> "Text"; else -> "Image" },
+                                        when {
+                                            layer.shape != null -> "Shape"
+                                            layer.fx != 0 -> "Censor"
+                                            layer.picture == null && layer.look.bubble != 0 -> "Bubble"
+                                            layer.picture == null -> "Text"
+                                            layer.clipUri != null -> "Video clip"
+                                            layer.gif != null -> "GIF"
+                                            else -> "Image"
+                                        },
                                         Modifier.weight(1f), fontWeight = FontWeight.SemiBold
                                     )
                                     IconKey(Icons.Outlined.ContentCopy, false) {
@@ -1061,6 +1493,9 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                             it.shape = layer.shape; it.fx = layer.fx; it.ratio =
                                             layer.ratio; it.alpha = layer.alpha; it.rot = layer.rot
                                             it.startMs = layer.startMs; it.endMs = layer.endMs
+                                            // a copy of a clip is silent, so the sound is not played twice
+                                            it.clipUri = layer.clipUri; it.clipHasAudio = layer.clipHasAudio
+                                            it.clipSound = false; it.clipVolume = layer.clipVolume
                                         }
                                     }
                                     IconKey(Icons.Outlined.Delete, false) { layers.remove(layer); selected = null }
@@ -1074,6 +1509,33 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     Icon(Icons.AutoMirrored.Outlined.RotateRight, "Rotate", Modifier.size(22.dp))
                                     SoftSlider((layer.rot + 180f) / 360f, { layer.rot = it * 360f - 180f }, Modifier.weight(1f))
                                     IconKey(Icons.Outlined.RestartAlt, false) { layer.rot = 0f }
+                                }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SoftButton("Copy style", {
+                                        styleClip = StyleClip(layer.picture == null, layer.look, layer.shape, layer.alpha)
+                                        Toast.makeText(context, "Style copied. Select another overlay and tap Paste style.", Toast.LENGTH_SHORT).show()
+                                    }, Modifier.weight(1f))
+                                    SoftButton("Paste style", {
+                                        val copied = styleClip
+                                        if (copied == null) Toast.makeText(context, "Copy a style first", Toast.LENGTH_SHORT).show()
+                                        else if (!pasteStyle(layer, copied)) Toast.makeText(context, "Only the opacity fits this overlay", Toast.LENGTH_SHORT).show()
+                                    }, Modifier.weight(1f))
+                                }
+                                if (layer.clipUri != null) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        IconKey(if (layer.clipSound) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff, layer.clipSound) {
+                                            if (layer.clipHasAudio) layer.clipSound = !layer.clipSound
+                                            else Toast.makeText(context, "This clip has no sound", Toast.LENGTH_SHORT).show()
+                                        }
+                                        if (layer.clipHasAudio && item.isVideo) {
+                                            SoftSlider(layer.clipVolume, { layer.clipVolume = it }, Modifier.weight(1f))
+                                        } else {
+                                            Text(
+                                                if (!layer.clipHasAudio) "This clip has no sound." else "Sound is only added to videos. GIFs and photos stay silent.",
+                                                Modifier.weight(1f), fontSize = 11.sp
+                                            )
+                                        }
+                                    }
                                 }
                                 if (durMs > 0) {
                                     val stop = minOf(layer.endMs, durMs)
@@ -1212,6 +1674,72 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     }
                                 }
                                 if (item.isVideo) Text("Pixelate and blur work on photos and GIFs. On a video, use the black bar.", fontSize = 11.sp)
+                            }
+                        }
+                        5 -> {
+                            val bubble = words?.takeIf { it.look.bubble != 0 }
+                            Card {
+                                Text("Emoji", fontWeight = FontWeight.SemiBold)
+                                Chips { EmojiGroups.forEachIndexed { n, g -> Key(g.first, emojiGroup == n) { emojiGroup = n } } }
+                                EmojiGroups[emojiGroup].second.chunked(6).forEach { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        row.forEach { e ->
+                                            Box(
+                                                Modifier.size(46.dp).clickable { add(drawEmoji(e), TextLook(), 0.5f, 0.5f, 0.2f) },
+                                                contentAlignment = Alignment.Center
+                                            ) { Text(e, fontSize = 28.sp) }
+                                        }
+                                        repeat(6 - row.size) { Spacer(Modifier.size(46.dp)) }
+                                    }
+                                }
+                            }
+                            Card {
+                                Text("Stickers", fontWeight = FontWeight.SemiBold)
+                                val previews = remember { List(StickerCount) { drawSticker(it, 140) } }
+                                (0 until StickerCount).chunked(5).forEach { row ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        row.forEach { n ->
+                                            Box(
+                                                Modifier.size(56.dp).neuRaised(14.dp, NeuDepth.Button)
+                                                    .clickable { add(drawSticker(n, 400), TextLook(), 0.5f, 0.5f, 0.3f) }
+                                                    .padding(6.dp)
+                                            ) { Image(previews[n].asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                Text("Speech bubbles", fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    (1..4).forEach { kind ->
+                                        val preview = remember(kind) { drawText(context, bubbleLook(kind).copy(text = "Hi")) }
+                                        Box(
+                                            Modifier.weight(1f).height(66.dp)
+                                                .then(if (bubble?.look?.bubble == kind) Modifier.neuInset(16.dp) else Modifier.neuRaised(16.dp, NeuDepth.Button))
+                                                .clickable {
+                                                    // with a bubble selected the tile changes its shape, otherwise it adds a new bubble
+                                                    if (bubble != null) bubble.look = bubble.look.copy(bubble = kind)
+                                                    else { add(null, bubbleLook(kind), 0.5f, 0.5f, 0.55f); tab = 1 }
+                                                }
+                                                .padding(8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) { Image(preview.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                                    }
+                                }
+                                SoftButton("+ New bubble", { add(null, bubbleLook(1), 0.5f, 0.5f, 0.55f); tab = 1 })
+                                if (bubble != null) {
+                                    Text("Pointer", fontSize = 12.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        listOf("\u2199" to 0, "\u2198" to 1, "\u2196" to 2, "\u2197" to 3).forEach { (arrow, n) ->
+                                            Key(arrow, bubble.look.tail == n) { bubble.look = bubble.look.copy(tail = n) }
+                                        }
+                                    }
+                                    Text("Bubble colour", fontSize = 12.sp)
+                                    Swatches(BubbleSwatches, bubble.look.bubbleColor) { bubble.look = bubble.look.copy(bubbleColor = it) }
+                                    Text("Type the words on the Format tab.", fontSize = 11.sp)
+                                } else {
+                                    Text("Tap a shape to add a bubble, then type the words on the Format tab.", fontSize = 11.sp)
+                                }
                             }
                         }
                         else -> Card {
