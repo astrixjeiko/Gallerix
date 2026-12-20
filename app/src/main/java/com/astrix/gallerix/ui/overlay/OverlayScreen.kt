@@ -200,6 +200,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import com.astrix.gallerix.ui.gif.GifFiles as GifLoader
+import androidx.core.graphics.withTranslation
 
 private data class TextLook(
     val text: String = "Your text",
@@ -553,11 +554,10 @@ private fun drawBubble(look: TextLook, layout: StaticLayout, outlineLayout: Stat
     c.drawPath(body, fill)
     if (!tail.isEmpty) c.drawPath(tail, fill)
     dots.forEach { (x, y, r) -> c.drawCircle(x, y, r, fill) }
-    c.save()
-    c.translate(cx - width / 2f, cy - layout.height / 2f)
-    outlineLayout?.draw(c)
-    layout.draw(c)
-    c.restore()
+    c.withTranslation(cx - width / 2f, cy - layout.height / 2f) {
+        outlineLayout?.draw(this)
+        layout.draw(this)
+    }
     return bmp
 }
 

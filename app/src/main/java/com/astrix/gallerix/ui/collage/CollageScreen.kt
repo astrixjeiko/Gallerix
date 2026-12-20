@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -56,12 +57,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astrix.gallerix.data.MediaViewModel
@@ -250,6 +256,18 @@ fun CollageScreen(
         }
     }
 
+    // Touch, hold and drag a photo onto another cell: the two photos trade places
+    fun moveCell(from: Int, to: Int) {
+        if (from == to || from !in order.indices || to !in order.indices) return
+        order = order.toMutableList().also {
+            val t = it[from]; it[from] = it[to]; it[to] = t
+        }
+        // the selection follows its photo; a photo that was not selected stays unselected
+        val sel = selectedCell
+        selectedCell = when (sel) { from -> to; to -> from; else -> sel }
+        swapping = false
+    }
+
     // Drag and pinch on the selected photo
     fun transformSelected(panPlan: Offset, zoomChange: Float) {
         val cell = selectedCell ?: return
@@ -306,8 +324,10 @@ fun CollageScreen(
                         plan = makePlan(900),
                         selected = selectedCell,
                         swapping = swapping,
+                        ghosts = remember(orderedBitmaps) { orderedBitmaps.map { it?.asImageBitmap() } },
                         onTapCell = { handleTap(it) },
-                        onTransform = { pan, zoom -> transformSelected(pan, zoom) }
+                        onTransform = { pan, zoom -> transformSelected(pan, zoom) },
+                        onMoveCell = { from, to -> moveCell(from, to) }
                     )
                 }
             }
@@ -409,7 +429,7 @@ fun CollageScreen(
                 }
 
                 SettingHint(
-                    "Tap a photo in the preview to move, zoom or swap it.",
+                    "Tap a photo in the preview to move, zoom or swap it. Or touch and hold a photo, then drag it onto another to swap them.",
                     Modifier.padding(start = 26.dp, end = 26.dp, bottom = 8.dp)
                 )
             }
@@ -497,25 +517,50 @@ fun CollageScreen(
     }
 }
 
-/** Sits on top of the preview: finds which photo you touched, and handles drag and pinch. */
+/**
+ * Sits on top of the preview: finds which photo you touched, and handles tap, drag and pinch.
+ * Touch and hold a photo, then drag: a small copy follows your finger, the cell under it lights up, and letting go
+ * there swaps the two photos ([onMoveCell]). A normal quick drag still moves the selected photo inside its frame.
+ */
 @Composable
 private fun PreviewOverlay(
     plan: CollagePlan,
     selected: Int?,
     swapping: Boolean,
+    ghosts: List<ImageBitmap?>,
     onTapCell: (Int?) -> Unit,
-    onTransform: (Offset, Float) -> Unit
+    onTransform: (Offset, Float) -> Unit,
+    onMoveCell: (Int, Int) -> Unit
 ) {
     val latestPlan by rememberUpdatedState(plan)
     val latestTap by rememberUpdatedState(onTapCell)
     val latestTransform by rememberUpdatedState(onTransform)
+    val latestMove by rememberUpdatedState(onMoveCell)
+    val latestSwapping by rememberUpdatedState(swapping)
+    val haptic = LocalHapticFeedback.current
+    val accent = MaterialTheme.gallerix.accent
     val outline = if (swapping) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+
+    var dragFrom by remember { mutableStateOf<Int?>(null) }      // the cell being dragged
+    var dragTo by remember { mutableStateOf<Int?>(null) }        // the cell under the finger (not the same one)
+    var dragAt by remember { mutableStateOf(Offset.Zero) }       // where the finger is, in this layer's pixels
+    val dragEndedAt = remember { longArrayOf(0L) }               // so the lift of the finger is not also a tap
+
+    fun finishDrag(drop: Boolean) {
+        val from = dragFrom
+        val to = dragTo
+        dragFrom = null
+        dragTo = null
+        dragEndedAt[0] = System.nanoTime()
+        if (drop && from != null && to != null) latestMove(from, to)
+    }
 
     Canvas(
         Modifier
             .fillMaxSize()
             .pointerInput(Unit) {
                 detectTapGestures { p ->
+                    if (System.nanoTime() - dragEndedAt[0] < 300_000_000L) return@detectTapGestures
                     val k = latestPlan.width / size.width.toFloat()   // output pixels per screen pixel
                     val hit = latestPlan.rects.indexOfFirst { it.contains(p.x * k, p.y * k) }
                     latestTap(if (hit >= 0) hit else null)
@@ -528,6 +573,33 @@ private fun PreviewOverlay(
                     latestTransform(Offset(pan.x * k, pan.y * k), zoom)
                 }
             }
+            // Last in the chain, so it gets the touch first once a hold has started and the others step aside
+            .pointerInput(Unit) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { p ->
+                        if (latestSwapping) return@detectDragGesturesAfterLongPress
+                        val k = latestPlan.width / size.width.toFloat()
+                        val hit = latestPlan.rects.indexOfFirst { it.contains(p.x * k, p.y * k) }
+                        if (hit >= 0) {
+                            dragFrom = hit
+                            dragTo = null
+                            dragAt = p
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    },
+                    onDrag = { change, _ ->
+                        val from = dragFrom
+                        if (from != null) {
+                            dragAt = change.position
+                            val k = latestPlan.width / size.width.toFloat()
+                            val hit = latestPlan.rects.indexOfFirst { it.contains(change.position.x * k, change.position.y * k) }
+                            dragTo = if (hit >= 0 && hit != from) hit else null
+                        }
+                    },
+                    onDragEnd = { finishDrag(true) },
+                    onDragCancel = { finishDrag(false) }
+                )
+            }
     ) {
         val k = size.width / plan.width.toFloat()
         val r = selected?.let { plan.rects.getOrNull(it) }
@@ -539,6 +611,58 @@ private fun PreviewOverlay(
                 CornerRadius(plan.radius * k),
                 style = Stroke(3.dp.toPx())
             )
+        }
+
+        val from = dragFrom
+        val fromRect = from?.let { plan.rects.getOrNull(it) }
+        if (from != null && fromRect != null) {
+            // the photo being moved fades back, and the cell it would land in lights up
+            drawRoundRect(
+                Color.Black.copy(alpha = 0.4f),
+                Offset(fromRect.left * k, fromRect.top * k),
+                Size(fromRect.width() * k, fromRect.height() * k),
+                CornerRadius(plan.radius * k)
+            )
+            dragTo?.let { to -> plan.rects.getOrNull(to) }?.let { t ->
+                drawRoundRect(
+                    accent.copy(alpha = 0.22f),
+                    Offset(t.left * k, t.top * k),
+                    Size(t.width() * k, t.height() * k),
+                    CornerRadius(plan.radius * k)
+                )
+                drawRoundRect(
+                    accent,
+                    Offset(t.left * k, t.top * k),
+                    Size(t.width() * k, t.height() * k),
+                    CornerRadius(plan.radius * k),
+                    style = Stroke(4.dp.toPx())
+                )
+            }
+            // a small copy of the photo follows the finger
+            val image = ghosts.getOrNull(from)
+            if (image != null && image.width > 0 && image.height > 0) {
+                val aspect = fromRect.width() / fromRect.height()
+                val longest = 110.dp.toPx()
+                val gw = if (aspect >= 1f) longest else longest * aspect
+                val gh = if (aspect >= 1f) longest / aspect else longest
+                val srcW: Int
+                val srcH: Int
+                if (image.width.toFloat() / image.height > aspect) {
+                    srcH = image.height; srcW = (image.height * aspect).toInt().coerceAtLeast(1)
+                } else {
+                    srcW = image.width; srcH = (image.width / aspect).toInt().coerceAtLeast(1)
+                }
+                val topLeft = Offset(dragAt.x - gw / 2f, dragAt.y - gh / 2f)
+                drawImage(
+                    image,
+                    srcOffset = IntOffset((image.width - srcW) / 2, (image.height - srcH) / 2),
+                    srcSize = IntSize(srcW, srcH),
+                    dstOffset = IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()),
+                    dstSize = IntSize(gw.roundToInt(), gh.roundToInt()),
+                    alpha = 0.92f
+                )
+                drawRoundRect(Color.White, topLeft, Size(gw, gh), CornerRadius(8.dp.toPx()), style = Stroke(2.dp.toPx()))
+            }
         }
     }
 }
