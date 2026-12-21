@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.PhotoFilter
 import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Videocam
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.ui.components.NeuChip
 import com.astrix.gallerix.ui.components.NeuDepth
@@ -69,7 +71,6 @@ import com.astrix.gallerix.ui.theme.PillOcean
 import com.astrix.gallerix.ui.theme.PillOrchid
 import com.astrix.gallerix.ui.theme.PillViolet
 import com.astrix.gallerix.ui.theme.gallerix
-import androidx.core.content.edit
 
 /** The kinds of file a tool can work with. They are shown as tags on the tool and decide what the picker lists. */
 enum class FileKind(val label: String, val icon: ImageVector) {
@@ -127,6 +128,10 @@ enum class ToolKind(
     JOIN(
         "Join Videos", "Merge multiple clips into one timeline",
         Icons.Outlined.VideoLibrary, PillCyan, setOf(FileKind.VIDEO), 2, 10, "Choose videos", "Join videos"
+    ),
+    REVERSE(
+        "Reverse Video", "Play a video backwards, or forwards and back",
+        Icons.Outlined.Restore, PillCyan, setOf(FileKind.VIDEO), 1, 1, "Choose a video", ""
     ),
     BACKGROUND(
         "Remove Background", "Clean subject isolation",

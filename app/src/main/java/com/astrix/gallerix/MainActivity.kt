@@ -79,6 +79,7 @@ import com.astrix.gallerix.ui.gif.GifEditorScreen
 import com.astrix.gallerix.ui.overlay.OverlayScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.resize.ResizeScreen
+import com.astrix.gallerix.ui.reverse.ReverseScreen
 import com.astrix.gallerix.ui.search.SearchScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
@@ -363,6 +364,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                             ToolKind.RESIZE -> { vm.openEditor(chosen.first()); "resize" }
                                             ToolKind.OVERLAY -> { vm.openEditor(chosen.first()); "overlay" }
                                             ToolKind.ENHANCE -> { vm.openEditor(chosen.first()); "enhance" }
+                                            ToolKind.REVERSE -> { vm.openEditor(chosen.first()); "reverse" }
                                             ToolKind.BATCH_LOOK -> { vm.openCompress(chosen); "looks" }
                                         }
                                         // Back from the tool returns to the Tools tab, not to the picker
@@ -389,6 +391,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     }
                     composable("enhance") {
                         EnhanceScreen(vm, onClose = { nav.popBackStack() })
+                    }
+                    composable("reverse") {
+                        ReverseScreen(vm, onClose = { nav.popBackStack() })
                     }
                     composable("overlay") {
                         OverlayScreen(vm, onClose = { nav.popBackStack() })
