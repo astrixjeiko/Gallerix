@@ -68,6 +68,9 @@ class MediaRepository(private val context: Context) {
             val pathCol = c.getColumnIndexOrThrow(FileColumns.RELATIVE_PATH)
 
             val out = ArrayList<GalleryItem>(c.count)
+            // The same few words ("image/jpeg", "DCIM/Camera/") repeat on thousands of items: keep one copy of each
+            val words = HashMap<String, String>()
+            fun same(text: String): String = words.getOrPut(text) { text }
             while (c.moveToNext()) {
                 val id = c.getLong(idCol)
                 val isVideo = c.getInt(typeCol) == FileColumns.MEDIA_TYPE_VIDEO
@@ -79,7 +82,7 @@ class MediaRepository(private val context: Context) {
                     GalleryItem(
                         id = id,
                         uri = ContentUris.withAppendedId(base, id),
-                        mime = c.getString(mimeCol) ?: "",
+                        mime = same(c.getString(mimeCol) ?: ""),
                         isVideo = isVideo,
                         dateAdded = added,
                         dateCreated = if (taken > 0) taken else added * 1000,
@@ -89,8 +92,8 @@ class MediaRepository(private val context: Context) {
                         expiresAt = c.getLong(expiresCol) * 1000,   // seconds -> milliseconds, 0 when empty
                         displayName = c.getString(fileNameCol) ?: "",
                         bucketId = c.getLong(bucketCol),
-                        bucketName = c.getString(nameCol) ?: "Unknown",
-                        relativePath = c.getString(pathCol) ?: ""
+                        bucketName = same(c.getString(nameCol) ?: "Unknown"),
+                        relativePath = same(c.getString(pathCol) ?: "")
                     )
                 )
             }

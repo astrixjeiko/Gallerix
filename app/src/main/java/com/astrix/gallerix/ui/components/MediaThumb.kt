@@ -23,7 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,9 +74,12 @@ fun Thumb(
     // so dozens of animated GIFs do not slow the grid down.
     // A video can show a frame you picked ("Set as thumbnail" in the viewer) instead of its first one
     val frame = if (item.isVideo) VideoThumbnails.frameFor(context, item.id) else null
-    val request = remember(item.uri, frame) {
+    // Android's own saved thumbnail is much quicker than opening the photo or video. If it cannot make one,
+    // the normal way (below) takes over by itself.
+    var fast by remember(item.uri) { mutableStateOf(fastThumbEligible(item.uri)) }
+    val request = remember(item.uri, frame, fast) {
         ImageRequest.Builder(context)
-            .data(item.uri)
+            .data(if (fast && frame == null) FastThumb(item.uri, 256) else item.uri)
             .size(256)
             .apply { if (item.isGif) decoderFactory(BitmapFactoryDecoder.Factory()) }
             .apply {
@@ -107,6 +112,7 @@ fun Thumb(
             model = request,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            onError = { if (fast) fast = false },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(inset)

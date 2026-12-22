@@ -6,10 +6,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +25,6 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.core.content.edit
 
 /** One cell in the Recent grid: either a date header or a photo/video. */
 sealed interface GridEntry {
@@ -240,6 +242,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     private var job: Job? = null
 
+    // What the last full load of the library looked like. Android also reports changes that change nothing in the list
+    // (a thumbnail was made, the app was reopened): then there is nothing to rebuild.
+    private var lastLoaded: List<GalleryItem>? = null
+
     private var debounce: Job? = null
 
     // Android tells us when the photo database changes
@@ -318,6 +324,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         leftAt = 0L
         if (away < 20_000L) return        // a quick switch to another app: nothing to do
         ghostIds.clear()                  // pictures hidden as "missing" are checked again
+        lastLoaded = null                 // so the list is rebuilt even if the files are the same
         refresh()
         val running = job
         viewModelScope.launch {
@@ -333,7 +340,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 if (_items.value.isEmpty()) {
                     publish(repo.load(limit = 300))   // first launch only: the first screen appears almost instantly
                 }
-                publish(repo.load())                  // then everything else
+                val fresh = repo.load()               // then everything else
+                if (fresh != lastLoaded) {
+                    lastLoaded = fresh
+                    publish(fresh)
+                }
                 pruneSelection()
                 _trash.value = repo.load(trashed = true)
             } catch (_: SecurityException) {
@@ -386,6 +397,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 ghostIds.clear()
                 ghostIds.addAll(stillBroken.map { it.id })
                 publish(after)
+                lastLoaded = after
                 pruneSelection()
                 _trash.value = repo.load(trashed = true)
 
@@ -444,9 +456,13 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         val kind = _filter.value
         val date = _dateFilter.value
         val result = withContext(Dispatchers.Default) {
-            val sorted = sortItems(list, by, descending)
-            val shown = if (kind == MediaFilter.ALL && !date.isOn) sorted else sorted.filter { kind.accepts(it) && date.accepts(it) }
-            Published(sorted, shown, entriesFor(shown, by, group), buildTree(list))
+            coroutineScope {
+                // The folder tree does not depend on the order, so it is built while the list is being sorted
+                val tree = async { buildTree(list) }
+                val sorted = sortItems(list, by, descending)
+                val shown = if (kind == MediaFilter.ALL && !date.isOn) sorted else sorted.filter { kind.accepts(it) && date.accepts(it) }
+                Published(sorted, shown, entriesFor(shown, by, group), tree.await())
+            }
         }
         _items.value = result.sorted
         _shown.value = result.shown
@@ -486,13 +502,17 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun sortItems(list: List<GalleryItem>, by: String, descending: Boolean): List<GalleryItem> {
+        // Plain number comparisons: no boxing of a number for every comparison, which makes a big list sort much faster
         val base: Comparator<GalleryItem> = when (by) {
-            SortBy.MODIFIED -> compareBy { it.dateModified }
-            SortBy.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.displayName }
-            SortBy.SIZE -> compareBy { it.size }
-            else -> compareBy { it.dateCreated }   // exact time, so a day is ordered by time too
+            SortBy.MODIFIED -> Comparator { a, b -> a.dateModified.compareTo(b.dateModified) }
+            SortBy.NAME -> Comparator { a, b -> String.CASE_INSENSITIVE_ORDER.compare(a.displayName, b.displayName) }
+            SortBy.SIZE -> Comparator { a, b -> a.size.compareTo(b.size) }
+            else -> Comparator { a, b -> a.dateCreated.compareTo(b.dateCreated) }   // exact time, so a day is ordered by time too
         }
-        val full = base.thenBy { it.id }
+        val full = Comparator<GalleryItem> { a, b ->
+            val c = base.compare(a, b)
+            if (c != 0) c else a.id.compareTo(b.id)
+        }
         return list.sortedWith(if (descending) full.reversed() else full)
     }
 
@@ -510,11 +530,20 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private fun buildTree(list: List<GalleryItem>): FolderTree {
         // 1. Count every item in each folder on its way down: "DCIM/Camera/" counts for DCIM/ and DCIM/Camera/
         val folders = LinkedHashMap<String, Acc>()
+        // The folders on the way down are worked out once for each different folder, not once for each picture
+        val ways = HashMap<String, List<Pair<String, String>>>()
         for (item in list) {
-            var path = ""
-            for (part in item.folderPath.split('/')) {
-                if (part.isEmpty()) continue
-                path += "$part/"
+            val way = ways.getOrPut(item.folderPath) {
+                val steps = ArrayList<Pair<String, String>>()
+                var built = ""
+                for (part in item.folderPath.split('/')) {
+                    if (part.isEmpty()) continue
+                    built += "$part/"
+                    steps.add(built to part)
+                }
+                steps
+            }
+            for ((path, part) in way) {
                 val acc = folders.getOrPut(path) { Acc(path, part) }
                 acc.count++
                 acc.size += item.size
@@ -592,10 +621,24 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
+        // Pictures come in date order, so most are on the same day as the one before: that day is not worked out again
+        var cachedDay: LocalDate? = null
+        var cachedKey: Any = ""
+        var dayFrom = Long.MAX_VALUE
+        var dayTo = Long.MIN_VALUE
         for (item in list) {
             val millis = if (by == SortBy.MODIFIED) item.dateModified else item.dateCreated
-            val day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
-            val key: Any = if (byMonth) YearMonth.from(day) else day
+            val day: LocalDate
+            if (cachedDay != null && millis >= dayFrom && millis < dayTo) {
+                day = cachedDay
+            } else {
+                day = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+                dayFrom = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                dayTo = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                cachedDay = day
+                cachedKey = if (byMonth) YearMonth.from(day) else day
+            }
+            val key: Any = cachedKey
             if (key != lastKey) {
                 closeSection()
                 val label = if (byMonth) {

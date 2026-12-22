@@ -8,6 +8,8 @@ import coil3.gif.AnimatedImageDecoder
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
+import com.astrix.gallerix.ui.components.FastThumbFactory
+import com.astrix.gallerix.ui.components.FastThumbKeyer
 
 class GallerixApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -17,6 +19,9 @@ class GallerixApplication : Application(), SingletonImageLoader.Factory {
                 add(AnimatedImageDecoder.Factory())
                 // Thumbnails for videos
                 add(VideoFrameDecoder.Factory())
+                // Grid thumbnails come from the small pictures Android keeps on the phone (see FastThumbs.kt)
+                add(FastThumbKeyer())
+                add(FastThumbFactory())
             }
             // Keep up to 25% of the app's memory for recently shown thumbnails
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.25).build() }
