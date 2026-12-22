@@ -121,7 +121,8 @@ fun FavoritesScreen(
                                 onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(favorites, index) },
                                 selectionMode = selecting,
                                 selected = item.id in selected,
-                                onLongClick = { vm.toggleSelect(item.id) }
+                                onLongClick = { vm.toggleSelect(item.id) },
+                                showFavorite = false   // everything here is liked already
                             )
                         }
                     }

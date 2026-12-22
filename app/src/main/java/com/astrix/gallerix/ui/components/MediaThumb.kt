@@ -14,12 +14,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -42,8 +44,16 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.VideoThumbnails
 
 /**
+ * The ids (as text) of the pictures marked as favorites. The app provides it once at the top, so every grid can show
+ * a small heart on a liked picture without being handed the list.
+ */
+val LocalFavoriteIds = compositionLocalOf<Set<String>> { emptySet() }
+
+/**
  * One square photo or video in a grid.
  * badge replaces the automatic corner label (for example "28d" in the Trash).
+ * A liked picture gets a small heart in the top corner: top left, or top right while selecting (the selection
+ * circle takes the left corner). [showFavorite] is false on the Favorites screen, where every picture is liked.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -53,7 +63,8 @@ fun Thumb(
     selectionMode: Boolean = false,
     selected: Boolean = false,
     onLongClick: () -> Unit = {},
-    badge: String? = null
+    badge: String? = null,
+    showFavorite: Boolean = true
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -133,6 +144,19 @@ fun Thumb(
                     .padding(2.dp)
                     .size(12.dp)
             )
+        }
+        // A liked picture: the same small dark disc with a light heart as the Favorites card on the Albums tab
+        if (showFavorite && item.id.toString() in LocalFavoriteIds.current) {
+            Box(
+                Modifier
+                    .align(if (selectionMode) Alignment.TopEnd else Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(18.dp)
+                    .background(Color(0xE6111317), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Favorite, contentDescription = "Favorite", tint = Color(0xFFF3F4F6), modifier = Modifier.size(10.dp))
+            }
         }
         if (selectionMode) {
             Icon(

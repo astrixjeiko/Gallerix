@@ -63,6 +63,7 @@ import com.astrix.gallerix.ui.albums.FavoritesScreen
 import com.astrix.gallerix.ui.background.BackgroundRemoverScreen
 import com.astrix.gallerix.ui.collage.CollageScreen
 import com.astrix.gallerix.ui.components.FloatingTabBar
+import com.astrix.gallerix.ui.components.LocalFavoriteIds
 import com.astrix.gallerix.ui.components.LocalMediaProblemReporter
 import com.astrix.gallerix.ui.components.LocalMediaReloadTick
 import com.astrix.gallerix.ui.components.LocalUndo
@@ -229,7 +230,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
         CompositionLocalProvider(
             LocalMediaProblemReporter provides { vm.reportUnreadable(it) },
             LocalMediaReloadTick provides reloadTick,
-            LocalUndo provides undo
+            LocalUndo provides undo,
+            LocalFavoriteIds provides settings.favoriteIds
         ) {
             Box(Modifier.fillMaxSize()) {
                 NavHost(
