@@ -35,7 +35,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -63,15 +62,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
@@ -85,8 +81,8 @@ import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FlipToFront
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatAlignJustify
@@ -130,8 +126,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -140,20 +134,29 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
+import com.astrix.gallerix.ui.components.ReorderableColumn
+import com.astrix.gallerix.ui.components.ChoiceRow
+import com.astrix.gallerix.ui.components.DragHandle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.core.graphics.withRotation
@@ -170,14 +173,12 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ColorSelector
 import com.astrix.gallerix.ui.components.DialogTextButton
-import com.astrix.gallerix.ui.components.DragHandle
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorTabStrip
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuTextField
-import com.astrix.gallerix.ui.components.ReorderableColumn
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SaveMode
 import com.astrix.gallerix.ui.components.SaveModeSheet
@@ -208,6 +209,7 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
@@ -232,11 +234,14 @@ private data class TextLook(
     val shadow: Float = 0.25f,        // 0 off, up to 1 for a big shadow
     val bubble: Int = 0,              // 0 none, 1 speech, 2 round, 3 thought, 4 shout: the words sit in a speech bubble
     val tail: Int = 0,                // where the bubble points: 0 bottom left, 1 bottom right, 2 top left, 3 top right
-    val bubbleColor: Int = android.graphics.Color.WHITE
+    val bubbleColor: Int = android.graphics.Color.WHITE,
+    val bubbleLine: Float = 0.42f,    // thickness of the bubble's outline (0 thin, 1 thick)
+    val tailSize: Float = 0.5f        // length of the pointer (or of the spikes of a shout): 0 short, 1 long
 )
 
 private val OutlineSwatches = listOf(0xFF000000, 0xFFFFFFFF, 0xFFE53935, 0xFFFFD60A, 0xFF1E88E5).map { it.toInt() }
 private val BoxSwatches = listOf(0xCC000000, 0xFF000000, 0xCCFFFFFF, 0xFFFFD60A, 0xFFE53935, 0xFF1E88E5).map { it.toInt() }
+private val BarSwatches = listOf(0xFF000000, 0xFFFFFFFF, 0xFF6B7280, 0xFFE53935, 0xFFFFD60A, 0xFF1E88E5).map { it.toInt() }
 private val BubbleSwatches = listOf(0xFFFFFFFF, 0xFFFFF59D, 0xFFF8BBD0, 0xFFB3E5FC, 0xFFC8E6C9, 0xFF000000).map { it.toInt() }
 
 // file name in assets/fonts to group
@@ -284,7 +289,17 @@ private fun face(context: Context, i: Int): Typeface = synchronized(faces) {
 }
 
 /** x and y are the overlay's centre and w its width, all as fractions of the photo. */
-private data class ShapeLook(val type: Int, val color: Int, val width: Float, val filled: Boolean)
+private data class ShapeLook(
+    val type: Int,
+    val color: Int,
+    val width: Float,
+    val filled: Boolean,
+    val corner: Float = 0.4f,   // Rounded: how round the corners are (0 square, 1 as round as they can be)
+    val dash: Int = 0,          // lines and outlines: 0 solid, 1 dashed, 2 dotted
+    val points: Int = 5,        // Star: number of points (3 to 12)
+    val inner: Float = 0.42f,   // Star: how deep the points are cut in (smaller is pointier)
+    val head: Float = 1f        // Arrow: size of the head (0.5 to 2)
+)
 
 private val ShapeNames = listOf("Rectangle", "Rounded", "Ellipse", "Line", "Arrow", "Triangle", "Star")
 
@@ -306,24 +321,35 @@ private fun drawShape(look: ShapeLook, ratio: Float): Bitmap {
     val i = look.width / 2f + 1f
     val box = RectF(i, i, w - i, h - i)
     val mid = h / 2f
+    // Dashes and dots (round dots come from very short dashes with round ends). The arrow head stays solid.
+    val solid = Paint(paint)
+    if (look.dash != 0 && (!look.filled || look.type == 3 || look.type == 4)) {
+        val unit = max(2f, look.width)
+        paint.pathEffect = android.graphics.DashPathEffect(
+            if (look.dash == 1) floatArrayOf(unit * 3f, unit * 2f) else floatArrayOf(0.01f, unit * 2.2f), 0f
+        )
+    }
     when (look.type) {
         0 -> c.drawRect(box, paint)
-        1 -> c.drawRoundRect(box, h * 0.2f, h * 0.2f, paint)
+        1 -> {
+            val radius = look.corner * min(box.width(), box.height()) / 2f
+            c.drawRoundRect(box, radius, radius, paint)
+        }
         2 -> c.drawOval(box, paint)
         3 -> c.drawLine(box.left, mid, box.right, mid, paint)
         4 -> {
-            val head = minOf(h * 0.45f, w * 0.2f)
+            val head = (minOf(h * 0.45f, w * 0.2f) * look.head).coerceAtMost(max(2f, (mid - i) / 0.7f))
             c.drawLine(box.left, mid, box.right, mid, paint)
-            c.drawLine(box.right, mid, box.right - head, mid - head * 0.7f, paint)
-            c.drawLine(box.right, mid, box.right - head, mid + head * 0.7f, paint)
+            c.drawLine(box.right, mid, box.right - head, mid - head * 0.7f, solid)
+            c.drawLine(box.right, mid, box.right - head, mid + head * 0.7f, solid)
         }
         5 -> c.drawPath(android.graphics.Path().apply {
             moveTo(w / 2f, box.top); lineTo(box.right, box.bottom); lineTo(box.left, box.bottom); close()
         }, paint)
         else -> c.drawPath(android.graphics.Path().apply {
-            for (k in 0..9) {
-                val angle = -Math.PI / 2 + k * Math.PI / 5
-                val radius = if (k % 2 == 0) 1f else 0.42f
+            for (k in 0 until look.points * 2) {
+                val angle = -Math.PI / 2 + k * Math.PI / look.points
+                val radius = if (k % 2 == 0) 1f else look.inner
                 val px = (w / 2f + cos(angle) * box.width() / 2 * radius).toFloat()
                 val py = (mid + sin(angle) * box.height() / 2 * radius).toFloat()
                 if (k == 0) moveTo(px, py) else lineTo(px, py)
@@ -334,11 +360,26 @@ private fun drawShape(look: ShapeLook, ratio: Float): Bitmap {
     return bmp
 }
 
+/** A censor bar as a picture 600 across (like [drawShape]), so rounded corners stay round when the bar is stretched. */
+private fun drawBar(color: Int, corner: Float, ratio: Float): Bitmap {
+    val w = 600
+    val h = maxOf(2, (600 * ratio).toInt())
+    val bmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val radius = corner * min(w, h) / 2f
+    Canvas(bmp).drawRoundRect(
+        RectF(0f, 0f, w.toFloat(), h.toFloat()), radius, radius,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    )
+    return bmp
+}
+
 /**
  * Pixelates or blurs the part of [src] that a censor box covers. The box is centred at (cx, cy) as fractions of the
  * picture, [wFrac] wide, and [ratio] tall (height divided by width). kind 2 is pixelate and 3 is blur.
+ * [strength] (0 to 1): the size of the blocks, or how heavy the blur is. [corner] (0 to 1): how round the corners of the
+ * box are. The middle of both is what the box always did before these settings existed.
  */
-private fun regionEffect(src: Bitmap, cx: Float, cy: Float, wFrac: Float, ratio: Float, kind: Int): Bitmap {
+private fun regionEffect(src: Bitmap, cx: Float, cy: Float, wFrac: Float, ratio: Float, kind: Int, strength: Float, corner: Float): Bitmap {
     val pw = (wFrac * src.width).roundToInt().coerceAtLeast(2)
     val ph = (pw * ratio).roundToInt().coerceAtLeast(2)
     val left = (cx * src.width - pw / 2f).roundToInt()
@@ -348,15 +389,40 @@ private fun regionEffect(src: Bitmap, cx: Float, cy: Float, wFrac: Float, ratio:
     if (r - l < 2 || b - t < 2) return out
     val crop = Bitmap.createBitmap(src, l, t, r - l, b - t)
     val changed = if (kind == 2) {
-        val cell = max(6, pw / 24)
+        // strength 0: fine blocks (about 40 across the box). 1: big blocks (about 6 across). Never smaller than a few pixels,
+        // so a face stays hidden.
+        val across = (40f - 34f * strength).coerceAtLeast(4f)
+        val cell = max((3 + 6 * strength).roundToInt(), (pw / across).roundToInt())
         val small = crop.scale(max(1, crop.width / cell), max(1, crop.height / cell), true)
         small.scale(crop.width, crop.height, false)
     } else {
+        // strength 0: the box is shrunk 2 times and enlarged again (a soft blur). 1: shrunk 32 times (very heavy).
+        var factor = 2.0.pow((1f + 4f * strength).toDouble()).toFloat()
         var soft = crop
-        repeat(3) { soft = soft.scale(max(1, soft.width / 2), max(1, soft.height / 2), true) }
+        while (factor >= 2f) {
+            soft = soft.scale(max(1, soft.width / 2), max(1, soft.height / 2), true)
+            factor /= 2f
+        }
+        if (factor > 1.05f) {
+            soft = soft.scale(max(1, (soft.width / factor).roundToInt()), max(1, (soft.height / factor).roundToInt()), true)
+        }
         soft.scale(crop.width, crop.height, true)
     }
     Canvas(out).drawBitmap(changed, (l - left).toFloat(), (t - top).toFloat(), null)
+    if (corner > 0.01f) {
+        // round the corners: keep only what is inside a rounded box
+        val radius = corner * min(pw, ph) / 2f
+        val mask = createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+        Canvas(mask).drawRoundRect(
+            RectF(0f, 0f, pw.toFloat(), ph.toFloat()), radius, radius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+        )
+        Canvas(out).drawBitmap(
+            mask, 0f, 0f,
+            Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
+        )
+        mask.recycle()
+    }
     return out
 }
 
@@ -373,6 +439,10 @@ private class Layer(
     /** 0 none, 1 black bar, 2 pixelate, 3 blur */
     var fx by mutableIntStateOf(0)
     var ratio by mutableFloatStateOf(0.5f)
+    /** Censor box settings: strength of pixelate or blur (0 to 1), roundness of the corners (0 to 1), colour of a bar */
+    var fxStrength by mutableFloatStateOf(0.5f)
+    var fxCorner by mutableFloatStateOf(0f)
+    var fxColor by mutableIntStateOf(android.graphics.Color.BLACK)
     /** The overlay shows from startMs to endMs of the clip (endMs = Long.MAX_VALUE means to the end) */
     var startMs by mutableLongStateOf(0L)
     var endMs by mutableLongStateOf(Long.MAX_VALUE)
@@ -385,7 +455,7 @@ private class Layer(
         val s = shape
         picture = when {
             s != null -> drawShape(s, ratio)
-            fx == 1 -> createBitmap(16, maxOf(1, (16 * ratio).toInt()), Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLACK) }
+            fx == 1 -> drawBar(fxColor, fxCorner, ratio)
             fx >= 2 -> createBitmap(16, maxOf(1, (16 * ratio).toInt()), Bitmap.Config.ARGB_8888)
             else -> picture
         }
@@ -483,7 +553,6 @@ private fun bubbleLook(kind: Int): TextLook = TextLook(
  * 3 a thought cloud with small circles, 4 a spiky shout. [look].tail says which corner it points to.
  * The same picture is used on screen and in the saved file, like all text.
  */
-@SuppressLint("UseKtx")
 private fun drawBubble(look: TextLook, layout: StaticLayout, outlineLayout: StaticLayout?, width: Int): Bitmap {
     val kind = look.bubble
     val k = when (kind) { 2, 3 -> 1.3f; 4 -> 1.4f; else -> 1f }
@@ -491,10 +560,12 @@ private fun drawBubble(look: TextLook, layout: StaticLayout, outlineLayout: Stat
     val padY = if (kind == 4) 44f else 38f
     val bodyW = (width + 2 * padX) * k
     val bodyH = (layout.height + 2 * padY) * k
-    val spike = if (kind == 4) 46f else 0f
-    val tailLen = if (kind == 3) 130f else 78f
+    val reach = 0.5f + look.tailSize
+    val spike = if (kind == 4) 46f * reach else 0f
+    val tailLen = (if (kind == 3) 130f else 78f) * reach
     val pointsDown = look.tail < 2
-    val margin = 24f + spike
+    val stroke = 4f + 24f * look.bubbleLine
+    val margin = stroke + 10f + spike
     val extraTop = if (kind in 1..3 && !pointsDown) tailLen else 0f
     val extraBottom = if (kind in 1..3 && pointsDown) tailLen else 0f
     val bmp = createBitmap((bodyW + 2 * margin).toInt(), (bodyH + 2 * margin + extraTop + extraBottom).toInt(), Bitmap.Config.ARGB_8888)
@@ -507,7 +578,7 @@ private fun drawBubble(look: TextLook, layout: StaticLayout, outlineLayout: Stat
     val onRight = look.tail % 2 == 1
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = look.bubbleColor; style = Paint.Style.FILL }
     val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.BLACK; style = Paint.Style.STROKE; strokeWidth = 14f
+        color = android.graphics.Color.BLACK; style = Paint.Style.STROKE; strokeWidth = stroke
         strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
     }
     val body = android.graphics.Path()
@@ -540,7 +611,8 @@ private fun drawBubble(look: TextLook, layout: StaticLayout, outlineLayout: Stat
                 tail.close()
             } else {
                 // three little circles, smaller and smaller, leading away from the cloud
-                listOf(34f to 24f, 84f to 16f, 124f to 10f).forEach { (away, radius) ->
+                listOf(34f to 24f, 84f to 16f, 124f to 10f).forEach { (away0, radius) ->
+                    val away = away0 * reach
                     dots.add(Triple(cx + (a + away * 0.6f) * cos(tm), cy + (b + away) * sin(tm), radius))
                 }
             }
@@ -758,7 +830,10 @@ private fun drawSticker(kind: Int, px: Int): Bitmap {
 }
 
 /** What "Copy style" holds: the look of a text, the look of a shape, and the opacity. */
-private data class StyleClip(val isText: Boolean, val look: TextLook, val shape: ShapeLook?, val alpha: Float)
+private data class StyleClip(
+    val isText: Boolean, val look: TextLook, val shape: ShapeLook?, val alpha: Float,
+    val fx: Int = 0, val fxStrength: Float = 0.5f, val fxCorner: Float = 0f, val fxColor: Int = android.graphics.Color.BLACK
+)
 
 /**
  * Gives [target] the copied style. Text takes text style (font, colour, outline, shadow, box, bubble), a shape takes
@@ -770,12 +845,21 @@ private fun pasteStyle(target: Layer, clip: StyleClip): Boolean {
     val own = target.shape
     val copied = clip.shape
     when {
+        target.fx != 0 && clip.fx != 0 -> {
+            // censor boxes: the roundness always, the strength between boxes of the same kind, the colour between bars
+            target.fxCorner = clip.fxCorner
+            if (target.fx == clip.fx && target.fx != 1) target.fxStrength = clip.fxStrength
+            if (target.fx == 1 && clip.fx == 1) target.fxColor = clip.fxColor
+            target.refresh()
+            changed = true
+        }
         target.picture == null && clip.isText -> {
             val c = clip.look
             target.look = target.look.copy(
                 font = c.font, color = c.color, bold = c.bold, italic = c.italic, underline = c.underline, strike = c.strike,
                 align = c.align, outline = c.outline, outlineColor = c.outlineColor, box = c.box, boxColor = c.boxColor,
-                shadow = c.shadow, bubble = c.bubble, tail = c.tail, bubbleColor = c.bubbleColor
+                shadow = c.shadow, bubble = c.bubble, tail = c.tail, bubbleColor = c.bubbleColor,
+                bubbleLine = c.bubbleLine, tailSize = c.tailSize
             )
             changed = true
         }
@@ -784,7 +868,9 @@ private fun pasteStyle(target: Layer, clip: StyleClip): Boolean {
             changed = true
         }
         own != null && copied != null -> {
-            target.shape = own.copy(color = copied.color, width = copied.width, filled = copied.filled && own.type != 3 && own.type != 4)
+            val base = own.copy(color = copied.color, width = copied.width, filled = copied.filled && own.type != 3 && own.type != 4, dash = copied.dash)
+            // the settings of one kind of shape only go to the same kind
+            target.shape = if (own.type == copied.type) base.copy(corner = copied.corner, points = copied.points, inner = copied.inner, head = copied.head) else base
             target.refresh()
             changed = true
         }
@@ -834,16 +920,19 @@ private data class LayerState(
     val id: Long, val picture: Bitmap?, val look: TextLook, val x: Float, val y: Float, val w: Float, val gif: LoadedGif?,
     val alpha: Float, val rot: Float, val shape: ShapeLook?, val fx: Int, val ratio: Float,
     val startMs: Long, val endMs: Long,
-    val clipUri: Uri?, val clipHasAudio: Boolean, val clipSound: Boolean, val clipVolume: Float
+    val clipUri: Uri?, val clipHasAudio: Boolean, val clipSound: Boolean, val clipVolume: Float,
+    val fxStrength: Float, val fxCorner: Float, val fxColor: Int
 )
 
 private fun Layer.snapshot() = LayerState(
-    id, picture, look, x, y, w, gif, alpha, rot, shape, fx, ratio, startMs, endMs, clipUri, clipHasAudio, clipSound, clipVolume
+    id, picture, look, x, y, w, gif, alpha, rot, shape, fx, ratio, startMs, endMs, clipUri, clipHasAudio, clipSound, clipVolume,
+    fxStrength, fxCorner, fxColor
 )
 
 private fun LayerState.toLayer() = Layer(id, picture, look, x, y, w, gif).also {
     it.alpha = alpha; it.rot = rot; it.shape = shape; it.fx = fx; it.ratio = ratio; it.startMs = startMs; it.endMs = endMs
     it.clipUri = clipUri; it.clipHasAudio = clipHasAudio; it.clipSound = clipSound; it.clipVolume = clipVolume
+    it.fxStrength = fxStrength; it.fxCorner = fxCorner; it.fxColor = fxColor
 }
 
 /** [target] is the picture being drawn on; pixelate and blur boxes read it, so they only work when it is given. */
@@ -851,7 +940,7 @@ private fun drawLayers(context: Context, canvas: Canvas, w: Int, h: Int, layers:
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     layers.forEach {
         if (!ignoreTiming && (timeMs < it.startMs || timeMs > it.endMs)) return@forEach
-        val picture = (if (it.fx >= 2) target?.let { t -> regionEffect(t, it.x, it.y, it.w, it.ratio, it.fx) }
+        val picture = (if (it.fx >= 2) target?.let { t -> regionEffect(t, it.x, it.y, it.w, it.ratio, it.fx, it.fxStrength, it.fxCorner) }
         else it.frameAt(timeMs) ?: drawText(context, it.look)) ?: return@forEach
         val pw = it.w * w
         val ph = pw * picture.height / picture.width
@@ -1210,6 +1299,10 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var ink by remember { mutableIntStateOf(0xFFFFD60A.toInt()) }
     var penWidth by remember { mutableFloatStateOf(0.3f) }
     var filled by remember { mutableStateOf(false) }
+    // what the next censor box starts with: the last settings used
+    var censorStrength by remember { mutableFloatStateOf(0.5f) }
+    var censorCorner by remember { mutableFloatStateOf(0f) }
+    var censorColor by remember { mutableIntStateOf(android.graphics.Color.BLACK) }
     var drawing by remember { mutableIntStateOf(0) }
     var live by remember { mutableStateOf<List<Offset>>(emptyList()) }
 
@@ -1241,6 +1334,9 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
         val layer = add(createBitmap(16, 5, Bitmap.Config.ARGB_8888), TextLook(), 0.5f, 0.5f, 0.4f)
         layer.fx = kind
         layer.ratio = 0.3f
+        layer.fxStrength = censorStrength
+        layer.fxCorner = censorCorner
+        layer.fxColor = censorColor
         layer.refresh()
     }
 
@@ -1356,7 +1452,9 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             layers.forEach { layer ->
                                 key(layer.id) {
                                     val picture = if (layer.fx >= 2) {
-                                        remember(layer.x, layer.y, layer.w, layer.ratio, layer.fx, photo) { regionEffect(photo, layer.x, layer.y, layer.w, layer.ratio, layer.fx) }
+                                        remember(layer.x, layer.y, layer.w, layer.ratio, layer.fx, layer.fxStrength, layer.fxCorner, photo) {
+                                            regionEffect(photo, layer.x, layer.y, layer.w, layer.ratio, layer.fx, layer.fxStrength, layer.fxCorner)
+                                        }
                                     } else layer.frameAt(posMs) ?: remember(layer.look) { drawText(context, layer.look) }
                                     val w = layer.w * boxW
                                     val h = w * picture.height / picture.width
@@ -1528,6 +1626,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                         ).also {
                                             it.shape = layer.shape; it.fx = layer.fx; it.ratio =
                                             layer.ratio; it.alpha = layer.alpha; it.rot = layer.rot
+                                            it.fxStrength = layer.fxStrength; it.fxCorner = layer.fxCorner; it.fxColor = layer.fxColor
                                             it.startMs = layer.startMs; it.endMs = layer.endMs
                                             // a copy of a clip is silent, so the sound is not played twice
                                             it.clipUri = layer.clipUri; it.clipHasAudio = layer.clipHasAudio
@@ -1548,7 +1647,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 }
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     SoftButton("Copy style", {
-                                        styleClip = StyleClip(layer.picture == null, layer.look, layer.shape, layer.alpha)
+                                        styleClip = StyleClip(layer.picture == null, layer.look, layer.shape, layer.alpha, layer.fx, layer.fxStrength, layer.fxCorner, layer.fxColor)
                                         Toast.makeText(context, "Style copied. Select another overlay and tap Paste style.", Toast.LENGTH_SHORT).show()
                                     }, Modifier.weight(1f))
                                     SoftButton("Paste style", {
@@ -1691,6 +1790,34 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 Text("Line weight", fontSize = 12.sp)
                                 SoftSlider(penWidth, { penWidth = it; restyle() })
                                 ColorSelector(ink, { ink = it; restyle() })
+                                // settings that only some shapes have, for the selected shape
+                                val shapeLayer = selected?.takeIf { it.shape != null }
+                                val shapeNow = shapeLayer?.shape
+                                if (shapeLayer != null && shapeNow != null) {
+                                    fun change(next: ShapeLook) { shapeLayer.shape = next; shapeLayer.refresh() }
+                                    if (shapeNow.type == 1) {
+                                        Text("Corner roundness", fontSize = 12.sp)
+                                        SoftSlider(shapeNow.corner, { change(shapeNow.copy(corner = it)) })
+                                    }
+                                    if (shapeNow.type == 4) {
+                                        Text("Arrow head size", fontSize = 12.sp)
+                                        SoftSlider((shapeNow.head - 0.5f) / 1.5f, { change(shapeNow.copy(head = 0.5f + 1.5f * it)) })
+                                    }
+                                    if (shapeNow.type == 6) {
+                                        Text("Points: ${shapeNow.points}", fontSize = 12.sp)
+                                        SoftSlider((shapeNow.points - 3) / 9f, { change(shapeNow.copy(points = 3 + (it * 9f).roundToInt())) })
+                                        Text("Pointiness", fontSize = 12.sp)
+                                        SoftSlider((0.8f - shapeNow.inner) / 0.6f, { change(shapeNow.copy(inner = 0.8f - 0.6f * it)) })
+                                    }
+                                    if (!shapeNow.filled || shapeNow.type == 3 || shapeNow.type == 4) {
+                                        Text("Line style", fontSize = 12.sp)
+                                        ChoiceRow(
+                                            options = listOf("0" to "Solid", "1" to "Dashed", "2" to "Dotted"),
+                                            selected = shapeNow.dash.toString(),
+                                            onSelect = { change(shapeNow.copy(dash = it.toInt())) }
+                                        )
+                                    }
+                                }
                             }
                             Card {
                                 Text("Brush", fontWeight = FontWeight.SemiBold)
@@ -1710,6 +1837,21 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     }
                                 }
                                 if (item.isVideo) Text("Pixelate and blur work on photos and GIFs. On a video, use the black bar.", fontSize = 11.sp)
+                                val censor = selected?.takeIf { it.fx != 0 }
+                                if (censor == null) {
+                                    Text("Tap a censor box on the picture to adjust it. The next one you add starts with the last settings.", fontSize = 11.sp)
+                                } else {
+                                    if (censor.fx == 1) {
+                                        Text("Bar colour", fontSize = 12.sp)
+                                        Swatches(BarSwatches, censor.fxColor) { censor.fxColor = it; censorColor = it; censor.refresh() }
+                                    } else {
+                                        Text(if (censor.fx == 2) "Block size" else "Blur strength", fontSize = 12.sp)
+                                        SoftSlider(censor.fxStrength, { censor.fxStrength = it; censorStrength = it })
+                                    }
+                                    Text("Corner roundness", fontSize = 12.sp)
+                                    SoftSlider(censor.fxCorner, { censor.fxCorner = it; censorCorner = it; censor.refresh() })
+                                    Text("Opacity is on the Media tab.", fontSize = 11.sp)
+                                }
                             }
                         }
                         5 -> {
@@ -1772,6 +1914,10 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     }
                                     Text("Bubble colour", fontSize = 12.sp)
                                     Swatches(BubbleSwatches, bubble.look.bubbleColor) { bubble.look = bubble.look.copy(bubbleColor = it) }
+                                    Text("Outline thickness", fontSize = 12.sp)
+                                    SoftSlider(bubble.look.bubbleLine, { bubble.look = bubble.look.copy(bubbleLine = it) })
+                                    Text(if (bubble.look.bubble == 4) "Spike length" else "Pointer size", fontSize = 12.sp)
+                                    SoftSlider(bubble.look.tailSize, { bubble.look = bubble.look.copy(tailSize = it) })
                                     Text("Type the words on the Format tab.", fontSize = 11.sp)
                                 } else {
                                     Text("Tap a shape to add a bubble, then type the words on the Format tab.", fontSize = 11.sp)
@@ -1896,7 +2042,7 @@ private fun layerLabel(layer: Layer): String {
 @Composable
 private fun LayerRow(
     layer: Layer,
-    @SuppressLint("ModifierParameter") handle: Modifier,
+    handle: Modifier,
     chosen: Boolean,
     position: Int,
     count: Int,
