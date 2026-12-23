@@ -35,6 +35,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +69,9 @@ import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
@@ -126,6 +130,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -134,11 +140,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -160,12 +170,14 @@ import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ColorSelector
 import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.DragHandle
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorTabStrip
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuTextField
+import com.astrix.gallerix.ui.components.ReorderableColumn
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SaveMode
 import com.astrix.gallerix.ui.components.SaveModeSheet
@@ -471,6 +483,7 @@ private fun bubbleLook(kind: Int): TextLook = TextLook(
  * 3 a thought cloud with small circles, 4 a spiky shout. [look].tail says which corner it points to.
  * The same picture is used on screen and in the saved file, like all text.
  */
+@SuppressLint("UseKtx")
 private fun drawBubble(look: TextLook, layout: StaticLayout, outlineLayout: StaticLayout?, width: Int): Bitmap {
     val kind = look.bubble
     val k = when (kind) { 2, 3 -> 1.3f; 4 -> 1.4f; else -> 1f }
@@ -1190,6 +1203,9 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
     var nextId by remember { mutableLongStateOf(0L) }
     var emojiGroup by remember { mutableIntStateOf(0) }
     var styleClip by remember { mutableStateOf<StyleClip?>(null) }
+    // the options panel: its scroll state and where it is on the screen (the Layers list scrolls it while a row is dragged)
+    val panelScroll = rememberScrollState()
+    val panelBounds = remember { floatArrayOf(0f, Float.MAX_VALUE) }
 
     var ink by remember { mutableIntStateOf(0xFFFFD60A.toInt()) }
     var penWidth by remember { mutableFloatStateOf(0.3f) }
@@ -1386,6 +1402,24 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                             },
                                             contentScale = ContentScale.FillBounds
                                         )
+                                        // The x in the top right corner deletes the overlay (Undo brings it back)
+                                        if (chosen) Box(
+                                            Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(24.dp)
+                                                .background(Color.White, CircleShape)
+                                                .border(2.dp, Color.Black, CircleShape)
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    layers.remove(layer)
+                                                    selected = null
+                                                    guideX = null
+                                                    guideY = null
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Filled.Close, "Delete overlay", tint = Color.Black, modifier = Modifier.size(14.dp))
+                                        }
                                         if (chosen) Box(
                                             Modifier
                                                 .align(Alignment.BottomEnd)
@@ -1450,13 +1484,15 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                     listOf(
                         TabSpec("Media", Icons.Outlined.AddPhotoAlternate), TabSpec("Format", Icons.Outlined.TextFormat),
                         TabSpec("Fonts", Icons.Outlined.FontDownload), TabSpec("Snap", Icons.Outlined.GridOn), TabSpec("Draw", Icons.Outlined.Brush),
-                        TabSpec("Stickers", Icons.Outlined.FavoriteBorder)
+                        TabSpec("Stickers", Icons.Outlined.FavoriteBorder), TabSpec("Layers", Icons.Outlined.FlipToFront)
                     ),
                     tab
                 ) { tab = it }
                 val layer = selected
                 Column(
-                    Modifier.fillMaxWidth().height(290.dp).verticalScroll(rememberScrollState())
+                    Modifier.fillMaxWidth().height(290.dp)
+                        .onGloballyPositioned { c -> val b = c.boundsInWindow(); panelBounds[0] = b.top; panelBounds[1] = b.bottom }
+                        .verticalScroll(panelScroll)
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -1742,6 +1778,38 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                 }
                             }
                         }
+                        6 -> Card {
+                            Text("Layers", fontWeight = FontWeight.SemiBold)
+                            if (layers.isEmpty()) {
+                                Text("No overlays yet. Add some on the Media or Stickers tab.", fontSize = 12.sp)
+                            } else {
+                                Text("The top of the list is in front. Hold the grip and drag a row, or use the arrows.", fontSize = 11.sp)
+                                // front first. The list only changes when the order or the overlays change, so a drag is not interrupted.
+                                val ids = layers.map { it.id }
+                                val frontFirst = remember(ids) { layers.reversed() }
+                                ReorderableColumn(
+                                    items = frontFirst,
+                                    key = { it.id },
+                                    onReorder = { newOrder ->
+                                        layers.clear()
+                                        layers.addAll(newOrder.reversed())
+                                    },
+                                    spacing = 8.dp,
+                                    scrollBy = { delta -> panelScroll.scrollBy(delta) },
+                                    viewport = { panelBounds[0] to panelBounds[1] }
+                                ) { row, handle, _ ->
+                                    val place = layers.indexOf(row)
+                                    val position = layers.size - 1 - place          // 0 = in front
+                                    LayerRow(
+                                        layer = row, handle = handle, chosen = selected === row,
+                                        position = position, count = layers.size,
+                                        onSelect = { selected = row },
+                                        onForward = { if (place < layers.size - 1) layers.add(place + 1, layers.removeAt(place)) },
+                                        onBackward = { if (place > 0) layers.add(place - 1, layers.removeAt(place)) }
+                                    )
+                                }
+                            }
+                        }
                         else -> Card {
                             Key(if (snap) "Snapping is on" else "Snapping is off", snap) { snap = !snap }
                             Text(if (layer == null) "Tap an overlay, then pick a place." else "Place the selected overlay")
@@ -1799,6 +1867,90 @@ private fun AlignSwitch(selected: Int, onSelect: (Int) -> Unit) {
                     Icon(icon, null, Modifier.size(20.dp), tint = if (n == selected) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurface)
                 }
             }
+        }
+    }
+}
+
+/** What a layer is called in the Layers list. */
+private fun layerLabel(layer: Layer): String {
+    val shape = layer.shape
+    val words = layer.look.text.trim().replace('\n', ' ')
+    val excerpt = if (words.length > 16) words.take(16) + "\u2026" else words
+    return when {
+        shape != null -> ShapeNames.getOrElse(shape.type) { "Shape" }
+        layer.fx == 1 -> "Black bar"
+        layer.fx == 2 -> "Pixelate"
+        layer.fx == 3 -> "Blur"
+        layer.picture == null && layer.look.bubble != 0 -> if (excerpt.isEmpty()) "Bubble" else "Bubble: $excerpt"
+        layer.picture == null -> if (excerpt.isEmpty()) "Text" else "Text: $excerpt"
+        layer.clipUri != null -> "Video clip"
+        layer.gif != null -> "GIF"
+        else -> "Image"
+    }
+}
+
+/**
+ * One row of the Layers list: a grip to drag by, a small picture of the overlay, its name, and two arrows.
+ * [position] 0 is the front. The row of the selected overlay is sunken, like a chosen key.
+ */
+@Composable
+private fun LayerRow(
+    layer: Layer,
+    @SuppressLint("ModifierParameter") handle: Modifier,
+    chosen: Boolean,
+    position: Int,
+    count: Int,
+    onSelect: () -> Unit,
+    onForward: () -> Unit,
+    onBackward: () -> Unit
+) {
+    val context = LocalContext.current
+    val accent = MaterialTheme.gallerix.accent
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .then(
+                if (chosen) Modifier.neuInset(16.dp).border(1.dp, accent, RoundedCornerShape(16.dp))
+                else Modifier.neuRaised(16.dp, NeuDepth.Button)
+            )
+            .clickable(onClick = onSelect)
+            .padding(start = 2.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        DragHandle(handle)
+        // a grey tile, so white text and white stickers can be seen
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF6B7280)).padding(4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (layer.fx != 0) {
+                Icon(
+                    when (layer.fx) { 1 -> Icons.Outlined.VisibilityOff; 2 -> Icons.Outlined.GridView; else -> Icons.Outlined.BlurOn },
+                    null, tint = Color.White, modifier = Modifier.size(20.dp)
+                )
+            } else {
+                val bitmap = layer.picture ?: remember(layer.look) { drawText(context, layer.look) }
+                Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(layerLabel(layer), fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val where = when {
+                count < 2 -> ""
+                position == 0 -> "In front"
+                position == count - 1 -> "At the back"
+                else -> ""
+            }
+            if (where.isNotEmpty()) Text(where, fontSize = 10.sp, lineHeight = 13.sp, color = MaterialTheme.gallerix.textTertiary)
+        }
+        // up = towards the front. An arrow that cannot move any further is faded.
+        Box(Modifier.alpha(if (position > 0) 1f else 0.35f)) {
+            IconKey(Icons.Filled.KeyboardArrowUp, false) { if (position > 0) onForward() }
+        }
+        Box(Modifier.alpha(if (position < count - 1) 1f else 0.35f)) {
+            IconKey(Icons.Filled.KeyboardArrowDown, false) { if (position < count - 1) onBackward() }
         }
     }
 }
@@ -1875,10 +2027,23 @@ internal fun Pill(text: String, modifier: Modifier, onClick: () -> Unit) {
     )
 }
 
+/**
+ * A row of keys that scrolls sideways. The first key lines up exactly with everything else in the card (like the Filled key
+ * under it), and the last one lines up with the right edge when scrolled to the end. The scrolling area is wider than the card's
+ * text area by the card's own padding, so the shadows of the keys are not cut off at the sides.
+ */
 @Composable
 private fun Chips(content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
+        Modifier
+            .layout { measurable, constraints ->
+                val bleed = 14.dp.roundToPx()   // the padding of a Card
+                val wide = constraints.maxWidth + 2 * bleed
+                val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+                layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+            }
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content
