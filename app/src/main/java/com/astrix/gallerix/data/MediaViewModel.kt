@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
-import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +24,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
+import androidx.core.content.edit
 
 /** One cell in the Recent grid: either a date header or a photo/video. */
 sealed interface GridEntry {
@@ -372,6 +372,10 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
     private val _repairing = MutableStateFlow(false)
     val repairing: StateFlow<Boolean> = _repairing
 
+    // Where the check is, for the count on the Settings screen (null when nothing is running)
+    private val _repairProgress = MutableStateFlow<RepairProgress?>(null)
+    val repairProgress: StateFlow<RepairProgress?> = _repairProgress
+
     /**
      * "Fix missing thumbnails": checks every file, hides entries whose file is gone, asks Android to re-read
      * the folders (so files moved by other apps are found at their new place), then checks again.
@@ -382,18 +386,31 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val app = getApplication<Application>()
             val message = try {
+                _repairProgress.value = RepairProgress("Reading the library", 0, 0)
                 val all = repo.load()
-                val broken = LibraryRepair.findUnreadable(app, all)
+                var shown = 0
+                val broken = LibraryRepair.findUnreadable(app, all) { done ->
+                    // the count moves every couple of hundred files, not at every little step
+                    if (done - shown >= 200 || done == all.size) {
+                        shown = done
+                        _repairProgress.value = RepairProgress("Checking files", done, all.size)
+                    }
+                }
                 ghostIds.clear()
                 ghostIds.addAll(broken.map { it.id })
                 publish(all)
 
+                _repairProgress.value = RepairProgress("Asking Android to read the folders again", 0, 0)
                 val paths = broken.map { LibraryRepair.absolutePath(it) } + LibraryRepair.rootFolders(all)
                 LibraryRepair.scan(app, paths.distinct())
                 delay(1000.milliseconds)
 
                 val after = repo.load()
-                val stillBroken = LibraryRepair.findUnreadable(app, after.filter { it.id in ghostIds })
+                val suspects = after.filter { it.id in ghostIds }
+                if (suspects.isNotEmpty()) _repairProgress.value = RepairProgress("Checking the missing ones again", 0, suspects.size)
+                val stillBroken = LibraryRepair.findUnreadable(app, suspects) { done ->
+                    _repairProgress.value = RepairProgress("Checking the missing ones again", done, suspects.size)
+                }
                 ghostIds.clear()
                 ghostIds.addAll(stillBroken.map { it.id })
                 publish(after)
@@ -413,6 +430,7 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
                 "Could not check the library"
             }
             _repairing.value = false
+            _repairProgress.value = null
             onDone(message)
         }
     }

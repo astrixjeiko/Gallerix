@@ -44,6 +44,7 @@ import com.astrix.gallerix.data.PinnedAlbums
 import com.astrix.gallerix.data.filterEmptyText
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
+import com.astrix.gallerix.ui.components.PrefetchThumbs
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.Thumb
@@ -156,6 +157,9 @@ fun AlbumDetailScreen(
                     modifier = Modifier.align(Alignment.Center).padding(32.dp)
                 )
             }
+            // The grid starts with the album tiles and a title; the pictures come after them
+            val photosFrom = if (subAlbums.isNotEmpty()) subAlbums.size + (if (list.isNotEmpty()) 1 else 0) else 0
+            PrefetchThumbs(gridState, columns * 6) { list.getOrNull(it - photosFrom) }
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(columns * 2),

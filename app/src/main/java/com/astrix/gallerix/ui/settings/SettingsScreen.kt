@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.R
 import com.astrix.gallerix.data.GroupBy
+import com.astrix.gallerix.data.RepairProgress
 import com.astrix.gallerix.data.SettingsViewModel
 import com.astrix.gallerix.data.SlideshowEffect
 import com.astrix.gallerix.data.SortBy
@@ -67,6 +69,7 @@ fun SettingsScreen(
     settingsVm: SettingsViewModel,
     onOpenVault: () -> Unit,
     repairing: Boolean = false,
+    repairProgress: RepairProgress? = null,
     onRepairLibrary: () -> Unit = {}
 ) {
     val s by settingsVm.settings.collectAsStateWithLifecycle()
@@ -309,6 +312,28 @@ fun SettingsScreen(
                     enabled = !repairing,
                     onClick = onRepairLibrary
                 )
+                if (repairProgress != null) {
+                    // what the check is doing and how far it is: "Checking files: 1,200 of 5,000"
+                    val count = java.text.NumberFormat.getIntegerInstance()
+                    Column(Modifier.padding(top = 14.dp)) {
+                        if (repairProgress.total > 0) {
+                            LinearProgressIndicator(
+                                progress = { repairProgress.done.toFloat() / repairProgress.total },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        }
+                        Text(
+                            if (repairProgress.total > 0)
+                                "${repairProgress.step}: ${count.format(repairProgress.done)} of ${count.format(repairProgress.total)}"
+                            else repairProgress.step,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
             }
 
             SettingsGroup("About") {

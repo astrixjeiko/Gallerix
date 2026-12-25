@@ -25,13 +25,17 @@ class DateFilter(val key: String = "any") {
             key == "today" -> { lo = start(today); hi = start(today.plusDays(1)) - 1 }
             key == "7d" -> { lo = start(today.minusDays(6)); hi = start(today.plusDays(1)) - 1 }
             key == "30d" -> { lo = start(today.minusDays(29)); hi = start(today.plusDays(1)) - 1 }
-            key.startsWith("y:") -> runCatching {
+            key.startsWith("y:") -> try {
                 val y = Year.of(key.removePrefix("y:").toInt())
                 lo = start(y.atDay(1)); hi = start(y.plusYears(1).atDay(1)) - 1
+            } catch (_: Exception) {
+                // not a year: no filter
             }
-            key.startsWith("m:") -> runCatching {
+            key.startsWith("m:") -> try {
                 val m = YearMonth.parse(key.removePrefix("m:"))
                 lo = start(m.atDay(1)); hi = start(m.plusMonths(1).atDay(1)) - 1
+            } catch (_: Exception) {
+                // not a month: no filter
             }
         }
     }

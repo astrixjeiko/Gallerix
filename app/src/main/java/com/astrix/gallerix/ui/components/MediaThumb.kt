@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.components
 
+import android.content.Context
 import android.media.MediaMetadataRetriever
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -40,10 +41,34 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Scale
 import coil3.video.videoFrameMillis
 import coil3.video.videoFrameOption
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.VideoThumbnails
+
+/**
+ * The request for a grid thumbnail. The grid and [PrefetchThumbs] both use it, so a thumbnail loaded in advance is
+ * exactly the one the grid asks for later and is found in the memory cache. (The crop and the "about this size is
+ * enough" are what the grid's picture would set by itself; they are named here so both agree.)
+ */
+internal fun thumbRequest(context: Context, item: GalleryItem, frame: Long?, fast: Boolean): ImageRequest =
+    ImageRequest.Builder(context)
+        .data(if (fast && frame == null) FastThumb(item.uri, 256) else item.uri)
+        .size(256)
+        .scale(Scale.FILL)
+        .precision(Precision.INEXACT)
+        .apply { if (item.isGif) decoderFactory(BitmapFactoryDecoder.Factory()) }
+        .apply {
+            if (frame != null) {
+                videoFrameMillis(frame)
+                // the exact frame, not the nearest key frame (which is often the very first picture)
+                videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST)
+                memoryCacheKey("${item.uri}|f$frame|256")
+            }
+        }
+        .build()
 
 /**
  * The ids (as text) of the pictures marked as favorites. The app provides it once at the top, so every grid can show
@@ -77,21 +102,7 @@ fun Thumb(
     // Android's own saved thumbnail is much quicker than opening the photo or video. If it cannot make one,
     // the normal way (below) takes over by itself.
     var fast by remember(item.uri) { mutableStateOf(fastThumbEligible(item.uri)) }
-    val request = remember(item.uri, frame, fast) {
-        ImageRequest.Builder(context)
-            .data(if (fast && frame == null) FastThumb(item.uri, 256) else item.uri)
-            .size(256)
-            .apply { if (item.isGif) decoderFactory(BitmapFactoryDecoder.Factory()) }
-            .apply {
-                if (frame != null) {
-                    videoFrameMillis(frame)
-                    // the exact frame, not the nearest key frame (which is often the very first picture)
-                    videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST)
-                    memoryCacheKey("${item.uri}|f$frame|256")
-                }
-            }
-            .build()
-    }
+    val request = remember(item.uri, frame, fast) { thumbRequest(context, item, frame, fast) }
     // A selected photo shrinks a little, like in most gallery apps
     val inset by animateDpAsState(if (selected) 10.dp else 0.dp, label = "thumbInset")
 

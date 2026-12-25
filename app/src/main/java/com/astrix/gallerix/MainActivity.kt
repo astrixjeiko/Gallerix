@@ -287,10 +287,12 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     }
                     val settingsPage: @Composable () -> Unit = {
                         val repairing by vm.repairing.collectAsStateWithLifecycle()
+                        val repairProgress by vm.repairProgress.collectAsStateWithLifecycle()
                         SettingsScreen(
                             settingsVm,
                             onOpenVault = { nav.navigate(VAULT_ROUTE) },
                             repairing = repairing,
+                            repairProgress = repairProgress,
                             onRepairLibrary = {
                                 vm.repairLibrary { message ->
                                     Toast.makeText(context, message, Toast.LENGTH_LONG).show()

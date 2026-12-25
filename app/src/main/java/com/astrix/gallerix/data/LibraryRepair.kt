@@ -15,6 +15,9 @@ import java.io.FileNotFoundException
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 
+/** What the library check is doing right now: the step, and how many files are done of how many ([total] 0 = not countable). */
+class RepairProgress(val step: String, val done: Int, val total: Int)
+
 /**
  * Helps when Android's photo database (MediaStore) disagrees with the real files, for example after another
  * app moved a file without telling the database. The database then still lists the old file, which no longer
@@ -36,14 +39,20 @@ object LibraryRepair {
         }
     }
 
-    /** The items whose files cannot be opened. Checks a few at a time. */
-    suspend fun findUnreadable(context: Context, items: List<GalleryItem>): List<GalleryItem> {
+    /**
+     * The items whose files cannot be opened. Checks a few at a time. [onProgress] is told how many have been checked
+     * so far (after each few), for the progress count on the Settings screen.
+     */
+    suspend fun findUnreadable(context: Context, items: List<GalleryItem>, onProgress: (Int) -> Unit = {}): List<GalleryItem> {
         val broken = ArrayList<GalleryItem>()
+        var done = 0
         for (chunk in items.chunked(16)) {
             val results = coroutineScope {
                 chunk.map { item -> async { item to isReadable(context, item.uri) } }.awaitAll()
             }
             for ((item, ok) in results) if (!ok) broken.add(item)
+            done += chunk.size
+            onProgress(done)
         }
         return broken
     }

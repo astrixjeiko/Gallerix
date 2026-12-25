@@ -37,6 +37,7 @@ import com.astrix.gallerix.data.filterEmptyText
 import com.astrix.gallerix.ui.components.DateLabel
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
+import com.astrix.gallerix.ui.components.PrefetchThumbs
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.ScrollToTopPill
@@ -126,6 +127,8 @@ fun RecentScreen(
                 )
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
+                // The thumbnails a few rows ahead are loaded before you get to them
+                PrefetchThumbs(gridState, columns * 6) { (entries.getOrNull(it) as? GridEntry.Media)?.item }
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(columns),
