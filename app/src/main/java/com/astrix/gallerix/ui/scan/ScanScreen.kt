@@ -174,6 +174,7 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
         ScanCamera(
             count = pages.size,
             limit = MaxPages,
+            last = pages.lastOrNull()?.uri,
             onShot = { uri, seen ->
                 scan.add(uri, camera = true, hint = seen)
                 scan.show(scan.all.size - 1)

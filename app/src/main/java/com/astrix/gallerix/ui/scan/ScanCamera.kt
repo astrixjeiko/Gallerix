@@ -1,5 +1,33 @@
 package com.astrix.gallerix.ui.scan
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import android.Manifest
 import android.content.ContentValues
 import android.content.Intent
@@ -47,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,9 +96,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.RoundIconButton
+import com.astrix.gallerix.ui.components.SegmentedControl
+import com.astrix.gallerix.ui.components.neuRaised
+import com.astrix.gallerix.ui.theme.gallerix
 import com.astrix.gallerix.ui.components.SoftButton
 import java.util.concurrent.Executors
 import kotlin.math.hypot
+import kotlin.time.Duration.Companion.milliseconds
 
 /** How far the corner that moved most has gone, as a fraction of the picture. */
 private fun moved(a: List<Pt>, b: List<Pt>): Float = a.indices.maxOf { hypot(a[it].x - b[it].x, a[it].y - b[it].y) }
@@ -104,6 +139,13 @@ private class PageTracker {
             SystemClock.elapsedRealtime() - stillSince > 1200
 
     fun shot() { lastShot = box }
+
+    /** True after a shot, until that page has gone or moved. */
+    fun waitingForNext() = box != null && lastShot != null
+
+    /** 0 to 1: how far the wait for a steady page has got. */
+    fun held(): Float = if (box == null || lastShot != null || misses > 0) 0f
+    else ((SystemClock.elapsedRealtime() - stillSince) / 1200f).coerceIn(0f, 1f)
 }
 
 /**
@@ -111,7 +153,7 @@ private class PageTracker {
  * Stays open so that page after page can be taken.
  */
 @Composable
-fun ScanCamera(count: Int, limit: Int, onShot: (Uri, List<Pt>?) -> Unit, onDone: () -> Unit) {
+fun ScanCamera(count: Int, limit: Int, last: Uri?, onShot: (Uri, List<Pt>?) -> Unit, onDone: () -> Unit) {
     val context = LocalContext.current
     BackHandler { onDone() }
 
@@ -140,7 +182,7 @@ fun ScanCamera(count: Int, limit: Int, onShot: (Uri, List<Pt>?) -> Unit, onDone:
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (allowed) LiveCamera(count, limit, onShot, onDone, Modifier.weight(1f))
+        if (allowed) LiveCamera(count, limit, last, onShot, onDone, Modifier.weight(1f))
         else Column(
             Modifier.weight(1f),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -162,7 +204,7 @@ fun ScanCamera(count: Int, limit: Int, onShot: (Uri, List<Pt>?) -> Unit, onDone:
 
 @Composable
 private fun LiveCamera(
-    count: Int, limit: Int, onShot: (Uri, List<Pt>?) -> Unit, onDone: () -> Unit, modifier: Modifier
+    count: Int, limit: Int, last: Uri?, onShot: (Uri, List<Pt>?) -> Unit, onDone: () -> Unit, modifier: Modifier
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -171,6 +213,8 @@ private fun LiveCamera(
     var auto by rememberSaveable { mutableStateOf(true) }
     var torch by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var hold by remember { mutableFloatStateOf(0f) }
+    var waiting by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     val previewView = remember {
         PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
@@ -240,6 +284,8 @@ private fun LiveCamera(
                 if (!closed) {
                     tracker.see(found)
                     box = tracker.box
+                    hold = tracker.held()
+                    waiting = tracker.waitingForNext()
                     if (latestAuto && tracker.readyToShoot()) latestShoot()
                 }
             }
@@ -285,48 +331,172 @@ private fun LiveCamera(
     }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = MaterialTheme.gallerix.accent
+    val ring by animateFloatAsState(if (auto && !busy) hold else 0f, label = "hold")
+    var flash by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        if (busy) { flash = true; delay(120.milliseconds); flash = false }
+    }
+    val hasTorch = camera?.cameraInfo?.hasFlashUnit() == true
+    val message = when {
+        busy -> "Capturing"
+        count >= limit -> "Page limit reached"
+        box == null -> "Point at a page"
+        auto && waiting -> "Captured. Show the next page"
+        auto -> "Hold still"
+        else -> "Page found"
+    }
 
-    Text(
-        when {
-            busy -> "Taking the picture..."
-            box == null -> "Looking for a page..."
-            auto -> "Page found. Hold still."
-            else -> "Page found."
-        },
-        fontSize = 14.sp
-    )
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.aspectRatio(if (landscape) 4f / 3f else 3f / 4f)) {
-            AndroidView({ previewView }, Modifier.fillMaxSize())
-            Canvas(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTapGestures { at ->
-                        val point = previewView.meteringPointFactory.createPoint(at.x, at.y)
-                        camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+    val topBar: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIconButton(Icons.Filled.Close, "Close camera", onDone)
+            Text(
+                "Scanner", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f)
+            )
+            if (hasTorch) RoundIconButton(
+                if (torch) Icons.Filled.FlashOn else Icons.Filled.FlashOff,
+                if (torch) "Turn torch off" else "Turn torch on",
+                onClick = {
+                    torch = !torch
+                    camera?.cameraControl?.enableTorch(torch)
+                },
+                tint = if (torch) accent else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            else Spacer(Modifier.size(38.dp))   // keeps the title in the middle
+        }
+    }
+
+    // the viewfinder, set into a raised bezel like the app's other cards
+    val finder: @Composable (Modifier) -> Unit = { place ->
+        Box(place, contentAlignment = Alignment.Center) {
+            Box(Modifier.neuRaised(30.dp, NeuDepth.Card).padding(8.dp)) {
+                Box(
+                    Modifier.aspectRatio(if (landscape) 4f / 3f else 3f / 4f)
+                        .clip(RoundedCornerShape(22.dp)).background(Color.Black)
+                ) {
+                    AndroidView({ previewView }, Modifier.fillMaxSize())
+                    Canvas(
+                        Modifier.fillMaxSize().pointerInput(Unit) {
+                            detectTapGestures { at ->
+                                val point = previewView.meteringPointFactory.createPoint(at.x, at.y)
+                                camera?.cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+                            }
+                        }
+                    ) {
+                        val shade = Color(0x66000000)
+                        val found = box
+                        if (found == null) {
+                            // framing marks in the four corners
+                            val inset = 22.dp.toPx()
+                            val arm = 28.dp.toPx()
+                            for ((x, dx) in listOf(inset to 1f, size.width - inset to -1f)) {
+                                for ((y, dy) in listOf(inset to 1f, size.height - inset to -1f)) {
+                                    val corner = Offset(x, y)
+                                    drawLine(Color.White, corner, Offset(x + arm * dx, y), 3.dp.toPx(), StrokeCap.Round)
+                                    drawLine(Color.White, corner, Offset(x, y + arm * dy), 3.dp.toPx(), StrokeCap.Round)
+                                }
+                            }
+                        } else {
+                            val q = found.map { Offset(it.x * size.width, it.y * size.height) }
+                            val outline = Path().apply {
+                                moveTo(q[0].x, q[0].y); for (i in 1 until 4) lineTo(q[i].x, q[i].y); close()
+                            }
+                            // everything outside the page is dimmed
+                            val outside = Path().apply {
+                                fillType = PathFillType.EvenOdd
+                                addRect(Rect(Offset.Zero, size))
+                                addPath(outline)
+                            }
+                            drawPath(outside, shade)
+                            drawPath(outline, shade, style = Stroke(5.dp.toPx()))
+                            drawPath(outline, Color.White, style = Stroke(2.dp.toPx()))
+                            q.forEach {
+                                drawCircle(shade, 10.dp.toPx(), it)
+                                drawCircle(Color.White, 7.dp.toPx(), it)
+                            }
+                        }
+                        if (flash) drawRect(Color.White.copy(alpha = .7f))
                     }
+                    Text(
+                        message, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                            .background(Color(0x99000000), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp)
+                    )
                 }
-            ) {
-                val q = box?.map { Offset(it.x * size.width, it.y * size.height) } ?: return@Canvas
-                val outline = Path().apply {
-                    moveTo(q[0].x, q[0].y); for (i in 1 until 4) lineTo(q[i].x, q[i].y); close()
-                }
-                drawPath(outline, accent.copy(alpha = .2f))
-                drawPath(outline, accent, style = Stroke(3.dp.toPx()))
-                q.forEach { drawCircle(accent, 6.dp.toPx(), it) }
             }
         }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SoftButton(if (auto) "Auto: on" else "Auto: off", onClick = { auto = !auto })
-        if (camera?.cameraInfo?.hasFlashUnit() == true) SoftButton(if (torch) "Torch: on" else "Torch: off", onClick = {
-            torch = !torch
-            camera!!.cameraControl.enableTorch(torch)
-        })
+
+    // last picture, shutter, done
+    val lastShot: @Composable () -> Unit = {
+        Box(
+            Modifier.size(56.dp).neuRaised(16.dp, NeuDepth.Button).padding(4.dp)
+                .clip(RoundedCornerShape(12.dp)).clickable(enabled = count > 0, onClick = onDone),
+            contentAlignment = Alignment.Center
+        ) {
+            if (last != null) AsyncImage(last, "Review pages", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (count > 0) Text(
+                "$count", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.background(Color(0x99000000), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        GradientButton("Capture", onClick = { shoot() })
-        SoftButton(if (count == 0) "Cancel" else "Done ($count)", onClick = onDone)
+    val shutter: @Composable () -> Unit = {
+        val touch = remember { MutableInteractionSource() }
+        val pressed by touch.collectIsPressedAsState()
+        Box(
+            Modifier.size(84.dp).neuRaised(999.dp, NeuDepth.Card).clip(CircleShape)
+                .clickable(interactionSource = touch, indication = null, enabled = !busy, onClick = { shoot() }),
+            contentAlignment = Alignment.Center
+        ) {
+            // fills up while auto capture waits for a steady page
+            Canvas(Modifier.size(74.dp)) {
+                drawCircle(accent.copy(alpha = .25f), style = Stroke(3.dp.toPx()))
+                drawArc(accent, -90f, 360f * ring, useCenter = false, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+            }
+            Box(Modifier.size(if (pressed || busy) 54.dp else 62.dp).background(accent, CircleShape))
+        }
+    }
+    val done: @Composable () -> Unit = {
+        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+            if (count > 0) Box(
+                Modifier.size(56.dp).neuRaised(999.dp, NeuDepth.Button).clip(CircleShape).clickable(onClick = onDone),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Filled.Check, "Done", tint = accent) }
+        }
+    }
+    val mode: @Composable (Modifier) -> Unit = { place ->
+        Box(place) {
+            SegmentedControl(listOf("auto" to "Auto", "manual" to "Manual"), if (auto) "auto" else "manual", {
+                auto = it == "auto"
+            })
+        }
+    }
+
+    if (landscape) Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        finder(Modifier.weight(1f).fillMaxHeight())
+        Column(
+            Modifier.width(180.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            topBar()
+            mode(Modifier.fillMaxWidth())
+            shutter()
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { lastShot(); done() }
+        }
+    } else Column(
+        modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        topBar()
+        finder(Modifier.weight(1f).fillMaxWidth())
+        mode(Modifier.width(220.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically
+        ) { lastShot(); shutter(); done() }
     }
 }
 
