@@ -96,6 +96,7 @@ import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SoftButton
 import com.astrix.gallerix.ui.components.SoftCard
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.dragToSelect
 import com.astrix.gallerix.ui.components.formatDuration
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.components.neuInset
@@ -178,6 +179,11 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
     val trash by vm.trash.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf(setOf<Long>()) }
     val selecting = selected.isNotEmpty()
+    // The filter row and the info card hide while selecting. They wait until the finger is lifted, so the
+    // pictures do not jump away from under it in the middle of a drag.
+    var touching by remember { mutableStateOf(false) }
+    var showExtras by remember { mutableStateOf(true) }
+    LaunchedEffect(selecting, touching) { if (!touching) showExtras = !selecting }
     var confirmEmpty by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<GalleryItem?>(null) }
@@ -325,7 +331,7 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                 }
             } else {
                 // ---------------------------------------------------------------- filter
-                if (!selecting) {
+                if (showExtras) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.Top
@@ -361,9 +367,14 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 110.dp + navBottom),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().dragToSelect(
+                            gridState, visible, gridKey = { it.id }, id = { it.id },
+                            selected = selected, onSelect = { selected = it },
+                            bottomCovered = 110.dp + navBottom,
+                            onTouch = { touching = it }
+                        )
                     ) {
-                        if (!selecting) {
+                        if (showExtras) {
                             item(span = { GridItemSpan(maxLineSpan) }, key = "info") {
                                 TrashInfoCard(
                                     photos = photoCount,

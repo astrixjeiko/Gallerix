@@ -43,6 +43,7 @@ import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.TabBarClearance
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.dragToSelect
 import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
 import com.astrix.gallerix.ui.selection.SelectionOverlay
@@ -102,6 +103,8 @@ fun RecentScreen(
         map
     }
     LaunchedEffect(Unit) { vm.refresh() }
+    // The pictures without the date headers, for drag-to-select
+    val mediaEntries = remember(entries) { entries.filterIsInstance<GridEntry.Media>() }
     // Choosing a different filter starts again from the top. The first run (when the screen opens, including
     // coming back from the viewer) must NOT scroll, or the position would be lost.
     val firstRun = remember { booleanArrayOf(true) }
@@ -142,6 +145,11 @@ fun RecentScreen(
                         .fillMaxSize()
                         .hideBarOnScroll(onHideBar)
                         .pinchToChangeColumns(columns, onChange = onColumnsChange)
+                        .dragToSelect(
+                            gridState, mediaEntries, gridKey = { it.key }, id = { it.item.id },
+                            selected = selected, onSelect = { vm.setSelection(it) },
+                            bottomCovered = TabBarClearance
+                        )
                 ) {
                     items(
                         items = entries,

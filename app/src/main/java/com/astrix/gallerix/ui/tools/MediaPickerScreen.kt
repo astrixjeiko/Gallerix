@@ -47,6 +47,7 @@ import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.albumSections
+import com.astrix.gallerix.ui.components.dragToSelect
 import com.astrix.gallerix.ui.components.groupIntoAlbums
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.components.neuRaised
@@ -145,6 +146,23 @@ fun MediaPickerScreen(
                             cols = it
                             onColumnsChange(it)
                         }
+                        .dragToSelect(
+                            gridState,
+                            // in the order the grid shows them
+                            albums.firstOrNull { it.key == activeKey }?.items ?: albums.flatMap { it.items },
+                            gridKey = { it.id }, id = { it.id },
+                            selected = pickedSet,
+                            onSelect = { wanted ->
+                                // keep the numbers already given, and add the new ones after them
+                                val all = picked.filter { it in wanted } + wanted.filter { it !in pickedSet }
+                                val next = all.take(limit)
+                                if (next != picked) {
+                                    if (all.size > limit) Toast.makeText(context, "Up to $limit $noun", Toast.LENGTH_SHORT).show()
+                                    picked = next
+                                }
+                            },
+                            enabled = !single
+                        )
                 ) {
                     albumSections(albums, activeKey) { item ->
                         val index = picked.indexOf(item.id)
@@ -156,6 +174,15 @@ fun MediaPickerScreen(
                                 onOpen = {
                                     when {
                                         single -> onConfirm(listOf(item))
+                                        index >= 0 -> picked = picked - item.id
+                                        picked.size >= limit ->
+                                            Toast.makeText(context, "Up to $limit $noun", Toast.LENGTH_SHORT).show()
+                                        else -> picked = picked + item.id
+                                    }
+                                },
+                                onLongClick = {
+                                    when {
+                                        single -> {}
                                         index >= 0 -> picked = picked - item.id
                                         picked.size >= limit ->
                                             Toast.makeText(context, "Up to $limit $noun", Toast.LENGTH_SHORT).show()

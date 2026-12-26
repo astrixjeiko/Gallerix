@@ -48,6 +48,7 @@ import com.astrix.gallerix.ui.components.PrefetchThumbs
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.dragToSelect
 import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
 import com.astrix.gallerix.ui.components.slideshowPool
@@ -178,6 +179,17 @@ fun AlbumDetailScreen(
                     .fillMaxSize()
                     .pinchToChangeColumns(columns, onChange = onColumnsChange)
                     .hideBarOnScroll(onHideBar)
+                    // one for the pictures and one for the folder tiles: the two are never selected together
+                    .dragToSelect(
+                        gridState, list, gridKey = { it.id }, id = { it.id },
+                        selected = selected, onSelect = { vm.setSelection(it) },
+                        enabled = !albumSelecting, bottomCovered = 120.dp
+                    )
+                    .dragToSelect(
+                        gridState, subAlbums, gridKey = { "album_${it.id}" }, id = { it.path.lowercase() },
+                        selected = albumSelection, onSelect = { vm.setAlbumSelection(it) },
+                        enabled = !selecting, bottomCovered = 120.dp
+                    )
             ) {
                 if (subAlbums.isNotEmpty()) {
                     // Two album tiles per row. Same margins as the Albums tab: 16 dp at the screen edge and 16 dp

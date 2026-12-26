@@ -57,6 +57,7 @@ import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.albumSections
+import com.astrix.gallerix.ui.components.dragToSelect
 import com.astrix.gallerix.ui.components.groupIntoAlbums
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.components.neuRaised
@@ -168,7 +169,13 @@ fun VaultHideScreen(
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().dragToSelect(
+                        gridState,
+                        // in the order the grid shows them
+                        albums.firstOrNull { it.key == activeKey }?.items ?: albums.flatMap { it.items },
+                        gridKey = { it.id }, id = { it.id },
+                        selected = picked, onSelect = { picked = it }
+                    )
                 ) {
                     albumSections(albums, activeKey) { item ->
                         val on = item.id in picked
@@ -177,7 +184,8 @@ fun VaultHideScreen(
                                 item = item,
                                 selectionMode = true,
                                 selected = on,
-                                onOpen = { picked = if (on) picked - item.id else picked + item.id }
+                                onOpen = { picked = if (on) picked - item.id else picked + item.id },
+                                onLongClick = { picked = if (on) picked - item.id else picked + item.id }
                             )
                             if (on) {
                                 Box(

@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +25,6 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.core.content.edit
 
 /** One cell in the Recent grid: either a date header or a photo/video. */
 sealed interface GridEntry {
@@ -208,6 +208,11 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleSelect(id: Long) {
         _selected.update { if (id in it) it - id else it + id }
+    }
+
+    /** Used by drag-to-select, which works out the whole selection itself. */
+    fun setSelection(ids: Set<Long>) {
+        _selected.value = ids
     }
 
     fun selectAll(items: List<GalleryItem>) {

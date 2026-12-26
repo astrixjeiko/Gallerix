@@ -88,6 +88,7 @@ import com.astrix.gallerix.ui.components.ReorderableColumn
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SafeThumbnail
 import com.astrix.gallerix.ui.components.ScreenHeader
+import com.astrix.gallerix.ui.components.dragToSelect
 import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.components.neuInset
@@ -224,7 +225,14 @@ fun AlbumsScreen(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.fillMaxSize().hideBarOnScroll(onHideBar)
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hideBarOnScroll(onHideBar)
+                        .dragToSelect(
+                            gridState, albums, gridKey = { it.id }, id = { it.path.lowercase() },
+                            selected = selection, onSelect = { vm.setAlbumSelection(it) },
+                            bottomCovered = 100.dp + navBottom
+                        )
                 ) {
                     item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
                         FavoritesCard(

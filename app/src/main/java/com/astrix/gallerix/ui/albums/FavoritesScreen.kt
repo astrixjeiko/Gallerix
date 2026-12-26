@@ -43,6 +43,7 @@ import com.astrix.gallerix.ui.components.NeuIconWell
 import com.astrix.gallerix.ui.components.PrefetchThumbs
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
+import com.astrix.gallerix.ui.components.dragToSelect
 import com.astrix.gallerix.ui.components.itemsLabel
 import com.astrix.gallerix.ui.selection.SelectionOverlay
 
@@ -114,7 +115,11 @@ fun FavoritesScreen(
                         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 110.dp + navBottom),   // room for the selection bar
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().dragToSelect(
+                            gridState, favorites, gridKey = { it.id }, id = { it.id },
+                            selected = selected, onSelect = { vm.setSelection(it) },
+                            bottomCovered = 110.dp + navBottom
+                        )
                     ) {
                         itemsIndexed(favorites, key = { _, item -> item.id }) { index, item ->
                             Thumb(
