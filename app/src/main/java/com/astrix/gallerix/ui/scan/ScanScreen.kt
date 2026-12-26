@@ -1,15 +1,11 @@
 package com.astrix.gallerix.ui.scan
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -107,7 +103,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
-internal class ScanPage(val id: Int, val uri: Uri, val fromCamera: Boolean) {
+internal class ScanPage(val id: Int, val uri: Uri, val fromCamera: Boolean, val hint: List<Pt>? = null) {
     var setup by mutableStateOf(PageSetup())
     var found: List<Pt>? = null
     var looking by mutableStateOf(true)
@@ -121,8 +117,8 @@ class ScanViewModel : ViewModel() {
 
     internal fun index(): Int = current.coerceIn(0, max(0, all.size - 1))
     internal fun show(i: Int) { current = i }
-    internal fun add(uri: Uri, camera: Boolean) {
-        all.add(ScanPage(nextId++, uri, camera))
+    internal fun add(uri: Uri, camera: Boolean, hint: List<Pt>? = null) {
+        all.add(ScanPage(nextId++, uri, camera, hint))
     }
     internal fun remove(i: Int) {
         all.removeAt(i)
@@ -147,7 +143,7 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
     val page = pages.getOrNull(scan.index())
 
     var picking by remember { mutableStateOf(false) }
-    var pendingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
+    var shooting by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var confirmLeave by remember { mutableStateOf(false) }
     var saveDialog by remember { mutableStateOf(false) }
@@ -156,27 +152,8 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val uri = pendingPhoto?.let(Uri::parse)
-        pendingPhoto = null
-        if (uri != null) {
-            if (taken) {
-                scan.add(uri, camera = true)
-                scan.show(scan.all.size - 1)
-                vm.refresh()
-            } else runCatching { context.contentResolver.delete(uri, null, null) }
-        }
-    }
-
     fun takePhoto() {
-        if (pages.size >= MaxPages) return toast("Up to $MaxPages pages")
-        val uri = newCameraFile(context) ?: return toast("Couldn't start the camera")
-        pendingPhoto = uri.toString()
-        runCatching { camera.launch(uri) }.onFailure {
-            pendingPhoto = null
-            runCatching { context.contentResolver.delete(uri, null, null) }
-            toast("No camera app found")
-        }
+        if (pages.size >= MaxPages) toast("Up to $MaxPages pages") else shooting = true
     }
 
     // find the page in each new photo, one at a time
@@ -186,9 +163,27 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
         val corners = withContext(Dispatchers.Default) {
             runCatching { loadPhoto(context, target.uri, 1000)?.let(::findCorners) }.getOrNull()
         }
-        target.found = corners
-        if (corners != null) target.setup = target.setup.copy(quad = corners)
+        // if the photo itself shows no clear page, use the box the camera had drawn
+        val best = corners ?: target.hint
+        target.found = best
+        if (best != null) target.setup = target.setup.copy(quad = best)
         target.looking = false
+    }
+
+    if (shooting) {
+        ScanCamera(
+            count = pages.size,
+            limit = MaxPages,
+            onShot = { uri, seen ->
+                scan.add(uri, camera = true, hint = seen)
+                scan.show(scan.all.size - 1)
+            },
+            onDone = {
+                shooting = false
+                vm.refresh()
+            }
+        )
+        return
     }
 
     if (picking) {
@@ -603,16 +598,6 @@ private fun SaveScanDialog(
         dismissButton = { DialogTextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }
-
-/** An empty picture in the gallery for the camera app to write into. */
-private fun newCameraFile(context: Context): Uri? = runCatching {
-    val values = ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, "page_${System.currentTimeMillis()}.jpg")
-        put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-        put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Gallerix Scans")
-    }
-    context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-}.getOrNull()
 
 private fun sendPdf(context: Context, uri: Uri, share: Boolean) {
     val intent = if (share) {
