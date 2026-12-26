@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Gif
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
@@ -115,6 +116,10 @@ enum class ToolKind(
     OVERLAY(
         "Add Overlay", "Put text and pictures on photos, videos and GIFs",
         Icons.Outlined.TextFields, PillOcean, setOf(FileKind.PHOTO, FileKind.VIDEO, FileKind.GIF), 1, 1, "Choose a photo, video or GIF", ""
+    ),
+    SCAN(
+        "Scan Document", "Straighten pages, fix the lighting, save as PDF",
+        Icons.Outlined.DocumentScanner, PillCyan, setOf(FileKind.PHOTO), 1, 30, "Choose pages", "Add pages"
     ),
     COLLAGE(
         "Collage", "Arrange multi-photo frames & layouts",

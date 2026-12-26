@@ -81,6 +81,7 @@ import com.astrix.gallerix.ui.overlay.OverlayScreen
 import com.astrix.gallerix.ui.recent.RecentScreen
 import com.astrix.gallerix.ui.resize.ResizeScreen
 import com.astrix.gallerix.ui.reverse.ReverseScreen
+import com.astrix.gallerix.ui.scan.ScanScreen
 import com.astrix.gallerix.ui.search.SearchScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
@@ -283,7 +284,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         }
                     }
                     val toolsPage: @Composable () -> Unit = {
-                        ToolsScreen(onOpenTool = { tool -> nav.navigate("picker/${tool.name}") })
+                        ToolsScreen(onOpenTool = { tool ->
+                            nav.navigate(if (tool == ToolKind.SCAN) "scan" else "picker/${tool.name}")
+                        })
                     }
                     val settingsPage: @Composable () -> Unit = {
                         val repairing by vm.repairing.collectAsStateWithLifecycle()
@@ -369,6 +372,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                                             ToolKind.OVERLAY -> { vm.openEditor(chosen.first()); "overlay" }
                                             ToolKind.ENHANCE -> { vm.openEditor(chosen.first()); "enhance" }
                                             ToolKind.REVERSE -> { vm.openEditor(chosen.first()); "reverse" }
+                                            ToolKind.SCAN -> "scan"
                                             ToolKind.BATCH_LOOK -> { vm.openCompress(chosen); "looks" }
                                         }
                                         // Back from the tool returns to the Tools tab, not to the picker
@@ -395,6 +399,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     }
                     composable("enhance") {
                         EnhanceScreen(vm, onClose = { nav.popBackStack() })
+                    }
+                    composable("scan") {
+                        ScanScreen(vm, columns = settings.gridColumns, onClose = { nav.popBackStack() })
                     }
                     composable("reverse") {
                         ReverseScreen(vm, onClose = { nav.popBackStack() })
