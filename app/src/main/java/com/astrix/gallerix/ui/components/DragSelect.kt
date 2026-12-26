@@ -37,6 +37,7 @@ private class DragRun {
  * The long press itself (selecting the first one) is still done by the cell's own onLongClick.
  * [items] are the things that can be selected, in the order the grid shows them.
  * [bottomCovered] is how much of the bottom of the grid is hidden behind floating bars.
+ * [cellAt] is for things the grid does not lay out itself (the Pinned tiles): the key at a point, or null.
  * [onTouch] says when a finger is down, so a screen can wait before it moves things around.
  */
 @Composable
@@ -50,7 +51,8 @@ fun <I, K> Modifier.dragToSelect(
     enabled: Boolean = true,
     sidePadding: Dp = 20.dp,
     bottomCovered: Dp = 0.dp,
-    onTouch: (Boolean) -> Unit = {}
+    onTouch: (Boolean) -> Unit = {},
+    cellAt: ((Offset) -> Any?)? = null
 ): Modifier {
     val latestItems by rememberUpdatedState(items)
     val latestKey by rememberUpdatedState(gridKey)
@@ -61,6 +63,7 @@ fun <I, K> Modifier.dragToSelect(
     val latestSide by rememberUpdatedState(sidePadding)
     val latestBottom by rememberUpdatedState(bottomCovered)
     val latestTouch by rememberUpdatedState(onTouch)
+    val latestCellAt by rememberUpdatedState(cellAt)
     val haptic = LocalHapticFeedback.current
     val run = remember { DragRun() }
     var dragging by remember { mutableStateOf(false) }
@@ -79,6 +82,7 @@ fun <I, K> Modifier.dragToSelect(
     return this.pointerInput(gridState) {
         // The grid key of the cell at this point, or null between cells
         fun keyAt(p: Offset): Any? {
+            latestCellAt?.let { return it(p) }
             val info = gridState.layoutInfo
             val cells = info.visibleItemsInfo
             if (cells.isEmpty()) return null

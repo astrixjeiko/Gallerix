@@ -1,5 +1,11 @@
 package com.astrix.gallerix.ui.scan
 
+import kotlinx.coroutines.flow.collectLatest
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.DisposableEffect
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -115,6 +121,25 @@ class ScanViewModel : ViewModel() {
     private var nextId = 0
     private var current by mutableIntStateOf(0)
 
+    /** False until the saved draft has been read; nothing is written before that. */
+    internal var restored by mutableStateOf(false)
+
+    internal fun draft() = Draft(
+        all.map { DraftPage(it.uri, it.fromCamera, it.hint, it.found, it.looking, it.setup) }, index()
+    )
+
+    internal fun restore(draft: Draft) {
+        draft.pages.forEach { saved ->
+            add(saved.uri, saved.fromCamera, saved.hint)
+            all.last().let {
+                it.setup = saved.setup
+                it.found = saved.found
+                it.looking = saved.looking
+            }
+        }
+        current = draft.current
+    }
+
     internal fun index(): Int = current.coerceIn(0, max(0, all.size - 1))
     internal fun show(i: Int) { current = i }
     internal fun add(uri: Uri, camera: Boolean, hint: List<Pt>? = null) {
@@ -156,6 +181,38 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
         if (pages.size >= MaxPages) toast("Up to $MaxPages pages") else shooting = true
     }
 
+    // bring back a scan that was never finished
+    LaunchedEffect(Unit) {
+        if (scan.restored) return@LaunchedEffect
+        val draft = withContext(Dispatchers.IO) { readDraft(context) }
+        if (draft != null && pages.isEmpty()) {
+            scan.restore(draft)
+            toast("Your unfinished scan is back")
+        }
+        scan.restored = true
+    }
+    // then keep it up to date: shortly after each change, and at once when you leave the app
+    LaunchedEffect(scan.restored) {
+        if (!scan.restored) return@LaunchedEffect
+        snapshotFlow { scan.draft() }.collectLatest {
+            delay(250.milliseconds)
+            withContext(Dispatchers.IO) { writeDraft(context, it) }
+        }
+    }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val watcher = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && scan.restored) writeDraft(context, scan.draft())
+        }
+        owner.lifecycle.addObserver(watcher)
+        onDispose { owner.lifecycle.removeObserver(watcher) }
+    }
+    /** Empties the scan, and forgets the draft at once because the screen may be closing. */
+    fun discard() {
+        scan.clear()
+        writeDraft(context, scan.draft())
+    }
+
     // find the page in each new photo, one at a time
     val waiting = pages.firstOrNull { it.looking }
     LaunchedEffect(waiting?.id) {
@@ -168,6 +225,13 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
         target.found = best
         if (best != null) target.setup = target.setup.copy(quad = best)
         target.looking = false
+    }
+
+    if (!scan.restored) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        return
     }
 
     if (shooting) {
@@ -310,7 +374,7 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
         title = { Text("Discard this scan?") },
         text = { Text("Edits you have not saved will be lost. Saved scans and photos in your gallery stay there.") },
         confirmButton = {
-            DialogButton(onClick = { confirmLeave = false; scan.clear(); onClose() }, danger = true) { Text("Discard") }
+            DialogButton(onClick = { confirmLeave = false; discard(); onClose() }, danger = true) { Text("Discard") }
         },
         dismissButton = { DialogTextButton(onClick = { confirmLeave = false }) { Text("Keep editing") } }
     )
@@ -339,7 +403,7 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
                     if (output.asPdf) savedPdf = saved.first()
                     else toast("Saved to Pictures/Gallerix")
                     if (deletePhotos || !output.asPdf) {
-                        scan.clear()
+                        discard()
                         if (!output.asPdf) onClose()
                     }
                 }

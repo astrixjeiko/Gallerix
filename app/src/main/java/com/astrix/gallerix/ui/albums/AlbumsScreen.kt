@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -49,7 +50,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -57,10 +60,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -205,6 +211,9 @@ fun AlbumsScreen(
             }
             // where the grid is on screen, so dragging a pinned album near its top or bottom edge scrolls it
             var gridBounds by remember { mutableStateOf(0f to 0f) }
+            var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+            // where each Pinned tile is on screen, for drag-to-select
+            val pinnedBounds = remember { HashMap<String, Rect>() }
             Box(
                 Modifier
                     .weight(1f)
@@ -212,6 +221,7 @@ fun AlbumsScreen(
                     .onGloballyPositioned {
                         val top = it.positionInWindow().y
                         gridBounds = top to (top + it.size.height)
+                        gridOrigin = it.positionInWindow()
                     }
             ) {
                 val gridState = rememberLazyGridState()
@@ -233,6 +243,16 @@ fun AlbumsScreen(
                             selected = selection, onSelect = { vm.setAlbumSelection(it) },
                             bottomCovered = 100.dp + navBottom
                         )
+                        // the Pinned tiles share one grid cell, so they are found by their own positions
+                        .dragToSelect(
+                            gridState, pinned, gridKey = { it.path.lowercase() }, id = { it.path.lowercase() },
+                            selected = selection, onSelect = { vm.setAlbumSelection(it) },
+                            bottomCovered = 100.dp + navBottom,
+                            cellAt = { point ->
+                                val at = point + gridOrigin
+                                pinnedBounds.entries.firstOrNull { it.value.contains(at) }?.key
+                            }
+                        )
                 ) {
                     item(key = "favorites_card", span = { GridItemSpan(maxLineSpan) }) {
                         FavoritesCard(
@@ -244,6 +264,7 @@ fun AlbumsScreen(
                         item(key = "pinned_section", span = { GridItemSpan(maxLineSpan) }) {
                             PinnedSection(
                                 pinned = pinned,
+                                tileBounds = pinnedBounds,
                                 selection = selection,
                                 selecting = selecting,
                                 hintFor = { if (it.name.lowercase() in sameName) parentOf(it) else null },
@@ -396,6 +417,7 @@ private fun FavoritesCard(
 @Composable
 private fun PinnedSection(
     pinned: List<Album>,
+    tileBounds: MutableMap<String, Rect>,
     selection: Set<String>,
     selecting: Boolean,
     hintFor: (Album) -> String?,
@@ -419,7 +441,10 @@ private fun PinnedSection(
     val visible = if (collapsed) rows.take(3) else rows
 
     Column {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = if (pinned.size >= 2) 32.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(Modifier.weight(1f)) { SectionHeader("Pinned", "${pinned.size} pinned") }
             if (pinned.size >= 2 && !selecting) {
                 Spacer(Modifier.width(12.dp))
@@ -450,15 +475,20 @@ private fun PinnedSection(
                 visible.forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         pair.forEach { album ->
-                            PinnedTile(
-                                album, onClick, onLongClick,
-                                modifier = Modifier.weight(1f),
-                                hint = hintFor(album),
-                                selectionMode = selecting,
-                                selected = album.path.lowercase() in selection,
-                                slideshow = slideshow,
-                                pool = poolFor(album)
-                            )
+                            key(album.path) {
+                                val id = album.path.lowercase()
+                                DisposableEffect(id) { onDispose { tileBounds.remove(id) } }
+                                PinnedTile(
+                                    album, onClick, onLongClick,
+                                    modifier = Modifier.weight(1f)
+                                        .onGloballyPositioned { tileBounds[id] = it.boundsInWindow() },
+                                    hint = hintFor(album),
+                                    selectionMode = selecting,
+                                    selected = id in selection,
+                                    slideshow = slideshow,
+                                    pool = poolFor(album)
+                                )
+                            }
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
