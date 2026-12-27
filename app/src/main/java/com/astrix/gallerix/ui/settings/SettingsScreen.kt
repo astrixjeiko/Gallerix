@@ -70,7 +70,9 @@ fun SettingsScreen(
     onOpenVault: () -> Unit,
     repairing: Boolean = false,
     repairProgress: RepairProgress? = null,
-    onRepairLibrary: () -> Unit = {}
+    onRepairLibrary: () -> Unit = {},
+    onFindDuplicates: () -> Unit = {},
+    library: () -> List<com.astrix.gallerix.data.GalleryItem> = { emptyList() }
 ) {
     val s by settingsVm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -301,6 +303,13 @@ fun SettingsScreen(
             }
 
             SettingsGroup("Library") {
+                SettingLabel("Find duplicates")
+                SettingHint(
+                    "Finds repeated files and burst shots, so you can free up space. Nothing is removed until you choose it.",
+                    Modifier.padding(top = 4.dp, bottom = 12.dp)
+                )
+                com.astrix.gallerix.ui.duplicates.DuplicateScanControls(library, onShowResults = onFindDuplicates)
+                SettingDivider()
                 SettingLabel("Fix missing thumbnails")
                 SettingHint(
                     "If photos moved by another app show a blank picture, this checks every file, hides leftover " +

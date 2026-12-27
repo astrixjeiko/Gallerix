@@ -72,6 +72,7 @@ import com.astrix.gallerix.ui.components.TabSpec
 import com.astrix.gallerix.ui.components.UndoHost
 import com.astrix.gallerix.ui.components.rememberUndoController
 import com.astrix.gallerix.ui.compress.CompressScreen
+import com.astrix.gallerix.ui.duplicates.DuplicatesScreen
 import com.astrix.gallerix.ui.editor.EditorScreen
 import com.astrix.gallerix.ui.editor.ImageFormat
 import com.astrix.gallerix.ui.enhance.BatchLooksScreen
@@ -285,7 +286,10 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     }
                     val toolsPage: @Composable () -> Unit = {
                         ToolsScreen(onOpenTool = { tool ->
-                            nav.navigate(if (tool == ToolKind.SCAN) "scan" else "picker/${tool.name}")
+                            nav.navigate(when (tool) {
+                                ToolKind.SCAN -> "scan"
+                                else -> "picker/${tool.name}"
+                            })
                         })
                     }
                     val settingsPage: @Composable () -> Unit = {
@@ -294,6 +298,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                         SettingsScreen(
                             settingsVm,
                             onOpenVault = { nav.navigate(VAULT_ROUTE) },
+                            onFindDuplicates = { nav.navigate("duplicates") },
+                            library = { vm.items.value },
                             repairing = repairing,
                             repairProgress = repairProgress,
                             onRepairLibrary = {
@@ -399,6 +405,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     }
                     composable("enhance") {
                         EnhanceScreen(vm, onClose = { nav.popBackStack() })
+                    }
+                    composable("duplicates") {
+                        DuplicatesScreen(vm, favouriteIds = settings.favoriteIds, onClose = { nav.popBackStack() })
                     }
                     composable("scan") {
                         ScanScreen(vm, columns = settings.gridColumns, onClose = { nav.popBackStack() })
