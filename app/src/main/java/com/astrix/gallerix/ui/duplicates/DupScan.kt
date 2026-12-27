@@ -182,7 +182,9 @@ suspend fun scanFiles(
 }
 
 /** Exact copies first, then look-alikes among what is left. Biggest savings at the top. */
-fun findGroups(files: List<Scanned>, favourites: Set<String>, level: Likeness): List<DupGroup> {
+fun findGroups(
+    files: List<Scanned>, favourites: Set<String>, level: Likeness, onStep: (Float) -> Unit = {}
+): List<DupGroup> {
     fun favourite(f: Scanned) = f.item.id.toString() in favourites
     // identical files: keep a favourite, else the one that has been on the phone longest
     val exact = files.filter { it.exact != null }
@@ -195,7 +197,7 @@ fun findGroups(files: List<Scanned>, favourites: Set<String>, level: Likeness): 
     val candidates = files.filter { it.signature != null && it.item.id !in spare }
         .map { Candidate(it.item.id, it.signature!!, it.item.dateCreated, it.shape) }
     // look-alikes: keep a favourite, else the most detailed, then the sharpest
-    val similar = groupAlike(candidates, level).map { ids ->
+    val similar = groupAlike(candidates, level) { onStep(it.toFloat() / candidates.size.coerceAtLeast(1)) }.map { ids ->
         DupGroup(
             false,
             ids.mapNotNull { byId[it] }.sortedWith(

@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,6 +76,7 @@ import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -84,6 +86,8 @@ class DuplicatesViewModel : ViewModel() {
     var groups by mutableStateOf<List<DupGroup>>(emptyList())
         private set
     var grouping by mutableStateOf(false)
+        private set
+    var sorted by mutableFloatStateOf(0f)   // 0 to 1 while grouping
         private set
     var level by mutableStateOf(Likeness.NORMAL)
         private set
@@ -119,8 +123,14 @@ class DuplicatesViewModel : ViewModel() {
     private suspend fun group(context: Context) {
         val list = files
         grouping = true
+        sorted = 0f
         val ignored = prefs(context).getStringSet("ignored", emptySet()).orEmpty()
-        groups = withContext(Dispatchers.Default) { findGroups(list, favourites, level) }.filter { it.key !in ignored }
+        groups = withContext(Dispatchers.Default) {
+            findGroups(list, favourites, level) {
+                ensureActive()   // a newer request stops this one
+                sorted = it
+            }
+        }.filter { it.key !in ignored }
         grouping = false
     }
 
@@ -209,7 +219,7 @@ fun DuplicatesScreen(vm: MediaViewModel, favouriteIds: Set<String>, onClose: () 
                 { finder.changeLevel(context, Likeness.valueOf(it)) }
             )
             Text(
-                if (finder.grouping) "Sorting..."
+                if (finder.grouping) "Sorting... ${(finder.sorted * 100).toInt()}%"
                 else "${shown.size} ${if (shown.size == 1) "group" else "groups"} \u00B7 up to ${size(shown.sumOf { it.extra })} in extras",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
