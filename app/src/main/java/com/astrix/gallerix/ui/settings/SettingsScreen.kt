@@ -72,6 +72,7 @@ fun SettingsScreen(
     repairProgress: RepairProgress? = null,
     onRepairLibrary: () -> Unit = {},
     onFindDuplicates: () -> Unit = {},
+    onOpenStorage: () -> Unit = {},
     library: () -> List<com.astrix.gallerix.data.GalleryItem> = { emptyList() }
 ) {
     val s by settingsVm.settings.collectAsStateWithLifecycle()
@@ -303,6 +304,13 @@ fun SettingsScreen(
             }
 
             SettingsGroup("Library") {
+                SettingLabel("Storage overview")
+                SettingHint(
+                    "See what takes up space, find large files and big folders, and compress them.",
+                    Modifier.padding(top = 4.dp, bottom = 12.dp)
+                )
+                GradientButton(text = "Open storage overview", onClick = onOpenStorage)
+                SettingDivider()
                 SettingLabel("Find duplicates")
                 SettingHint(
                     "Finds repeated files and burst shots, so you can free up space. Nothing is removed until you choose it.",

@@ -85,6 +85,7 @@ import com.astrix.gallerix.ui.reverse.ReverseScreen
 import com.astrix.gallerix.ui.scan.ScanScreen
 import com.astrix.gallerix.ui.search.SearchScreen
 import com.astrix.gallerix.ui.settings.SettingsScreen
+import com.astrix.gallerix.ui.storage.StorageScreen
 import com.astrix.gallerix.ui.theme.GallerixTheme
 import com.astrix.gallerix.ui.theme.PillCyan
 import com.astrix.gallerix.ui.theme.PillOrchid
@@ -300,6 +301,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onOpenVault = { nav.navigate(VAULT_ROUTE) },
                             onFindDuplicates = { nav.navigate("duplicates") },
                             library = { vm.items.value },
+                            onOpenStorage = { nav.navigate("storage") },
                             repairing = repairing,
                             repairProgress = repairProgress,
                             onRepairLibrary = {
@@ -405,6 +407,9 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                     }
                     composable("enhance") {
                         EnhanceScreen(vm, onClose = { nav.popBackStack() })
+                    }
+                    composable("storage") {
+                        StorageScreen(vm, onOpen = { nav.navigate(it) }, onClose = { nav.popBackStack() })
                     }
                     composable("duplicates") {
                         DuplicatesScreen(vm, favouriteIds = settings.favoriteIds, onClose = { nav.popBackStack() })
