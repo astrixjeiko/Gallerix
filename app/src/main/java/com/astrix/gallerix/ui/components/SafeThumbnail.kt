@@ -80,8 +80,11 @@ fun SafeThumbnail(
 
     // The app came back from the background: a thumbnail that failed (or gave up) starts over
     val reloadTick = LocalMediaReloadTick.current
+    var loaded by remember(version) { mutableStateOf(false) }
+    val firstTick = remember(version) { reloadTick }
     LaunchedEffect(reloadTick) {
-        if (failed) {
+        // also one that is still waiting for its picture, but not one that has only just appeared
+        if (failed || (!loaded && reloadTick != firstTick)) {
             attempt = 0
             epoch++
         }
@@ -126,6 +129,7 @@ fun SafeThumbnail(
                 contentDescription = contentDescription,
                 contentScale = contentScale,
                 onError = { failed = true },
+                onSuccess = { loaded = true },
                 modifier = Modifier.fillMaxSize()
             )
         }

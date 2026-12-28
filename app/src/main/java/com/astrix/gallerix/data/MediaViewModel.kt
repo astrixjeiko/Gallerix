@@ -2,6 +2,7 @@ package com.astrix.gallerix.data
 
 import android.app.Application
 import android.database.ContentObserver
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -335,6 +337,49 @@ class MediaViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             running?.join()               // wait until the fresh list is in place
             _reloadTick.value += 1
+        }
+    }
+
+    private val _pulling = MutableStateFlow(false)
+    /** True while a pull-to-refresh is under way. */
+    val pulling: StateFlow<Boolean> = _pulling
+
+    private var folderCheck: Job? = null
+
+    /**
+     * Pull to refresh: has unfinished or failed thumbnails start over and reads the library again. The spinner
+     * only lasts a moment; asking Android to look through the folders is slow, so that carries on unseen.
+     */
+    fun forceRefresh() {
+        if (_pulling.value) return
+        _pulling.value = true
+        viewModelScope.launch {
+            try {
+                ghostIds.clear()          // pictures hidden as "missing" are checked again
+                lastLoaded = null
+                _reloadTick.value += 1    // thumbnails start over at once
+                refresh()
+                // long enough to be seen, never long enough to be in the way: a big library keeps loading after
+                val reading = job
+                delay(400L.milliseconds)
+                withTimeoutOrNull(800L.milliseconds) { reading?.join() }
+                checkFolders()
+            } finally {
+                _pulling.value = false
+            }
+        }
+    }
+
+    /** Finds files Android has not listed yet. The list is only rebuilt if something turns up. */
+    private fun checkFolders() {
+        if (folderCheck?.isActive == true) return
+        folderCheck = viewModelScope.launch {
+            val standard = listOf(
+                Environment.DIRECTORY_DCIM, Environment.DIRECTORY_PICTURES,
+                Environment.DIRECTORY_DOWNLOADS, Environment.DIRECTORY_MOVIES
+            ).map { Environment.getExternalStoragePublicDirectory(it).absolutePath }
+            LibraryRepair.scan(getApplication(), (LibraryRepair.rootFolders(rawItems) + standard).distinct())
+            refresh()
         }
     }
 

@@ -16,8 +16,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,7 +51,9 @@ import com.astrix.gallerix.ui.components.dragToSelect
 import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
 import com.astrix.gallerix.ui.selection.SelectionOverlay
+import com.astrix.gallerix.ui.theme.gallerix
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecentScreen(
     vm: MediaViewModel,
@@ -103,6 +109,8 @@ fun RecentScreen(
         map
     }
     LaunchedEffect(Unit) { vm.refresh() }
+    val refreshing by vm.pulling.collectAsStateWithLifecycle()
+    val pull = rememberPullToRefreshState()
     // The pictures without the date headers, for drag-to-select
     val mediaEntries = remember(entries) { entries.filterIsInstance<GridEntry.Media>() }
     // Choosing a different filter starts again from the top. The first run (when the screen opens, including
@@ -129,7 +137,13 @@ fun RecentScreen(
                     scope = allItems
                 )
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            // Pull down from the top of the list to refresh
+            Box(
+                Modifier.weight(1f).fillMaxWidth().pullToRefresh(
+                    isRefreshing = refreshing, state = pull, enabled = !selecting,
+                    onRefresh = { vm.forceRefresh() }
+                )
+            ) {
                 // The thumbnails a few rows ahead are loaded before you get to them
                 PrefetchThumbs(gridState, columns * 6) { (entries.getOrNull(it) as? GridEntry.Media)?.item }
                 LazyVerticalGrid(
@@ -198,6 +212,13 @@ fun RecentScreen(
                     state = gridState,
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
                     onJumped = { onHideBar(false) }   // bring the tab bar back
+                )
+
+                PullToRefreshDefaults.Indicator(
+                    state = pull, isRefreshing = refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    containerColor = MaterialTheme.colorScheme.background,
+                    color = MaterialTheme.gallerix.accent
                 )
 
                 // Fast-scroll handle. The bubble shows the date section you are passing.
