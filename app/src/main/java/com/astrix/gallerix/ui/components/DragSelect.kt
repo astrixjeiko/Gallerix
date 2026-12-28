@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.components
 
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -42,7 +43,7 @@ private class DragRun {
  */
 @Composable
 fun <I, K> Modifier.dragToSelect(
-    gridState: LazyGridState,
+    gridState: ScrollableState,
     items: List<I>,
     gridKey: (I) -> Any,
     id: (I) -> K,
@@ -83,7 +84,7 @@ fun <I, K> Modifier.dragToSelect(
         // The grid key of the cell at this point, or null between cells
         fun keyAt(p: Offset): Any? {
             latestCellAt?.let { return it(p) }
-            val info = gridState.layoutInfo
+            val info = (gridState as? LazyGridState)?.layoutInfo ?: return null
             val cells = info.visibleItemsInfo
             if (cells.isEmpty()) return null
             val x = p.x - (latestSide.toPx() - cells.minOf { it.offset.x })

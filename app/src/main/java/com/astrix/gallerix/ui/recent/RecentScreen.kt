@@ -3,7 +3,6 @@ package com.astrix.gallerix.ui.recent
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +15,11 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Delete
@@ -29,13 +33,17 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
@@ -60,6 +68,8 @@ import com.astrix.gallerix.ui.components.hideBarOnScroll
 import com.astrix.gallerix.ui.components.pinchToChangeColumns
 import com.astrix.gallerix.ui.selection.SelectionOverlay
 import com.astrix.gallerix.ui.theme.gallerix
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,8 +100,20 @@ fun RecentScreen(
         initialFirstVisibleItemIndex = vm.recentScrollIndex,
         initialFirstVisibleItemScrollOffset = vm.recentScrollOffset
     )
-    LaunchedEffect(gridState) {
-        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+    // the masonry view ("original shapes") has its own grid
+    val masonryState = rememberLazyStaggeredGridState(
+        initialFirstVisibleItemIndex = vm.recentScrollIndex,
+        initialFirstVisibleItemScrollOffset = vm.recentScrollOffset
+    )
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("recent_view", Context.MODE_PRIVATE) }
+    var originalShapes by remember { mutableStateOf(prefs.getBoolean("original_shapes", false)) }
+    LaunchedEffect(gridState, masonryState, originalShapes) {
+        snapshotFlow {
+            if (originalShapes) masonryState.firstVisibleItemIndex to masonryState.firstVisibleItemScrollOffset
+            else gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        }
             .collect { (index, offset) ->
                 vm.recentScrollIndex = index
                 vm.recentScrollOffset = offset
@@ -121,17 +143,19 @@ fun RecentScreen(
     val pull = rememberPullToRefreshState()
     // The pictures without the date headers, for drag-to-select
     val mediaEntries = remember(entries) { entries.filterIsInstance<GridEntry.Media>() }
-    // "Original shapes": pictures keep their own proportions. Remembered for next time.
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("recent_view", Context.MODE_PRIVATE) }
-    var originalShapes by remember { mutableStateOf(prefs.getBoolean("original_shapes", false)) }
     // wider cells need a little more detail than the small squares
     val thumbSize = if (originalShapes) 384 else 256
+    // Android's size information is missing or wrong for a few files: the loaded picture tells the truth
+    val realShapes = remember { mutableStateMapOf<Long, Float>() }
     // Choosing a different filter starts again from the top. The first run (when the screen opens, including
     // coming back from the viewer) must NOT scroll, or the position would be lost.
     val firstRun = remember { booleanArrayOf(true) }
     LaunchedEffect(filter, date) {
-        if (firstRun[0]) firstRun[0] = false else gridState.scrollToItem(0)
+        if (firstRun[0]) firstRun[0] = false
+        else {
+            gridState.scrollToItem(0)
+            masonryState.scrollToItem(0)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -149,7 +173,12 @@ fun RecentScreen(
                     icon = if (originalShapes) Icons.Outlined.GridView else Icons.Outlined.Dashboard,
                     description = if (originalShapes) "Show as squares" else "Show original shapes",
                     onClick = {
+                        // stay at the same pictures in the other view
+                        val at = if (originalShapes) masonryState.firstVisibleItemIndex else gridState.firstVisibleItemIndex
                         originalShapes = !originalShapes
+                        scope.launch {
+                            if (originalShapes) masonryState.scrollToItem(at) else gridState.scrollToItem(at)
+                        }
                         prefs.edit { putBoolean("original_shapes", originalShapes) }
                     }
                 )
@@ -161,89 +190,112 @@ fun RecentScreen(
                 )
             }
             // Pull down from the top of the list to refresh
-            BoxWithConstraints(
+            Box(
                 Modifier.weight(1f).fillMaxWidth().pullToRefresh(
                     isRefreshing = refreshing, state = pull, enabled = !selecting,
                     onRefresh = { vm.forceRefresh() }
                 )
             ) {
-                // The thumbnails a few rows ahead are loaded before you get to them
-                // In original shapes every picture gets its own width and row height, worked out once per change.
-                // Pinching still works: more columns means lower rows.
-                val rowWidth = (maxWidth - 34.dp).value
-                val tiles = remember(entries, columns, rowWidth, originalShapes) {
-                    if (!originalShapes) null else {
-                        val map = HashMap<Any, Tile>(entries.size)
-                        val group = ArrayList<GridEntry.Media>()
-                        fun layOut() {
-                            ratioRows(group.map { it.item.shape }, rowWidth, rowWidth / columns * 1.3f)
-                                .forEachIndexed { i, tile -> map[group[i].key] = tile }
-                            group.clear()
-                        }
-                        for (e in entries) if (e is GridEntry.Media) group.add(e) else layOut()
-                        layOut()
-                        map
-                    }
+                // one date label and one picture, shared by both views
+                val header: @Composable (GridEntry.Header) -> Unit = { entry ->
+                    val group = sections[entry.key].orEmpty()
+                    DateLabel(
+                        entry.label, entry.count,
+                        first = entry === entries.firstOrNull(),
+                        selected = group.isNotEmpty() && group.all { it.id in selected },
+                        onSelect = { vm.toggleGroup(group) }
+                    )
                 }
-                // the square grid puts its gaps between cells; this one puts them inside, around each picture
-                val side = if (tiles == null) 20.dp else 17.dp
-                val gap = if (tiles == null) 6.dp else 0.dp
-                PrefetchThumbs(gridState, columns * 6, thumbSize) { (entries.getOrNull(it) as? GridEntry.Media)?.item }
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(if (tiles == null) columns else RatioSlots),
-                    // Extra room at the bottom so the floating bars never hide the last row
-                    contentPadding = PaddingValues(
-                        start = side, end = side, top = 0.dp, bottom = TabBarClearance
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalArrangement = Arrangement.spacedBy(gap),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .hideBarOnScroll(onHideBar)
-                        .pinchToChangeColumns(columns, onChange = onColumnsChange)
-                        .dragToSelect(
+                val picture: @Composable (GalleryItem) -> Unit = { item ->
+                    Thumb(
+                        item = item,
+                        // While selecting, a tap adds or removes instead of opening
+                        onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(item) },
+                        selectionMode = selecting,
+                        selected = item.id in selected,
+                        onLongClick = { vm.toggleSelect(item.id) },
+                        shape = if (originalShapes) realShapes[item.id] ?: item.shape else null,
+                        thumbSize = thumbSize,
+                        onShape = if (!originalShapes) null else { real ->
+                            val used = realShapes[item.id] ?: item.shape
+                            if (abs(real / used - 1f) > .05f) realShapes[item.id] = real
+                        }
+                    )
+                }
+                // The thumbnails a few rows ahead are loaded before you get to them
+                val itemAt = { index: Int -> (entries.getOrNull(index) as? GridEntry.Media)?.item }
+                // Extra room at the bottom so the floating bars never hide the last row
+                val padding = PaddingValues(start = 20.dp, end = 20.dp, top = 0.dp, bottom = TabBarClearance)
+                val gestures = Modifier
+                    .fillMaxSize()
+                    .hideBarOnScroll(onHideBar)
+                    .pinchToChangeColumns(columns, onChange = onColumnsChange)
+
+                if (originalShapes) {
+                    PrefetchThumbs(masonryState, columns * 6, thumbSize, itemAt)
+                    // where a point falls among the masonry cells, for drag-to-select
+                    val density = LocalDensity.current
+                    val cellAt: (Offset) -> Any? = { point ->
+                        val info = masonryState.layoutInfo
+                        val cells = info.visibleItemsInfo
+                        val left = with(density) { 20.dp.toPx() } - (cells.minOfOrNull { it.offset.x } ?: 0)
+                        val x = point.x - left
+                        val y = point.y + info.viewportStartOffset
+                        cells.firstOrNull {
+                            x >= it.offset.x && x < it.offset.x + it.size.width &&
+                                    y >= it.offset.y && y < it.offset.y + it.size.height
+                        }?.key
+                    }
+                    LazyVerticalStaggeredGrid(
+                        state = masonryState,
+                        columns = StaggeredGridCells.Fixed(columns),
+                        contentPadding = padding,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalItemSpacing = 6.dp,
+                        modifier = gestures.dragToSelect(
+                            masonryState, mediaEntries, gridKey = { it.key }, id = { it.item.id },
+                            selected = selected, onSelect = { vm.setSelection(it) },
+                            bottomCovered = TabBarClearance, cellAt = cellAt
+                        )
+                    ) {
+                        items(
+                            items = entries,
+                            key = { it.key },
+                            span = {
+                                if (it is GridEntry.Header) StaggeredGridItemSpan.FullLine
+                                else StaggeredGridItemSpan.SingleLane
+                            },
+                            contentType = { if (it is GridEntry.Header) 0 else 1 }
+                        ) { entry ->
+                            when (entry) {
+                                is GridEntry.Header -> header(entry)
+                                is GridEntry.Media -> picture(entry.item)
+                            }
+                        }
+                    }
+                } else {
+                    PrefetchThumbs(gridState, columns * 6, thumbSize, itemAt)
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(columns),
+                        contentPadding = padding,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = gestures.dragToSelect(
                             gridState, mediaEntries, gridKey = { it.key }, id = { it.item.id },
                             selected = selected, onSelect = { vm.setSelection(it) },
-                            sidePadding = side, bottomCovered = TabBarClearance
+                            bottomCovered = TabBarClearance
                         )
-                ) {
-                    items(
-                        items = entries,
-                        key = { it.key },
-                        span = { e ->
-                            if (e is GridEntry.Header) GridItemSpan(maxLineSpan)
-                            else GridItemSpan((tiles?.get(e.key)?.span ?: 1).coerceAtMost(maxLineSpan))
-                        },
-                        contentType = { if (it is GridEntry.Header) 0 else 1 }
-                    ) { entry ->
-                        when (entry) {
-                            is GridEntry.Header -> {
-                                val group = sections[entry.key].orEmpty()
-                                Box(Modifier.padding(horizontal = if (tiles == null) 0.dp else 3.dp)) {
-                                    DateLabel(
-                                        entry.label, entry.count,
-                                        first = entry === entries.firstOrNull(),
-                                        selected = group.isNotEmpty() && group.all { it.id in selected },
-                                        onSelect = { vm.toggleGroup(group) }
-                                    )
-                                }
-                            }
-                            is GridEntry.Media -> {
-                                val item = entry.item
-                                val tile = tiles?.get(entry.key)
-                                Box(Modifier.padding(if (tile == null) 0.dp else 3.dp)) {
-                                    Thumb(
-                                        item = item,
-                                        // While selecting, a tap adds or removes instead of opening
-                                        onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(item) },
-                                        selectionMode = selecting,
-                                        selected = item.id in selected,
-                                        onLongClick = { vm.toggleSelect(item.id) },
-                                        height = tile?.let { (it.height - 6f).dp },
-                                        thumbSize = thumbSize
-                                    )
-                                }
+                    ) {
+                        items(
+                            items = entries,
+                            key = { it.key },
+                            span = { e -> if (e is GridEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                            contentType = { if (it is GridEntry.Header) 0 else 1 }
+                        ) { entry ->
+                            when (entry) {
+                                is GridEntry.Header -> header(entry)
+                                is GridEntry.Media -> picture(entry.item)
                             }
                         }
                     }
@@ -259,11 +311,9 @@ fun RecentScreen(
                     )
                 }
 
-                ScrollToTopPill(
-                    state = gridState,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-                    onJumped = { onHideBar(false) }   // bring the tab bar back
-                )
+                val pillPlace = Modifier.align(Alignment.TopCenter).padding(top = 8.dp)
+                if (originalShapes) ScrollToTopPill(masonryState, pillPlace) { onHideBar(false) }   // bring the tab bar back
+                else ScrollToTopPill(gridState, pillPlace) { onHideBar(false) }
 
                 PullToRefreshDefaults.Indicator(
                     state = pull, isRefreshing = refreshing,
@@ -273,22 +323,19 @@ fun RecentScreen(
                 )
 
                 // Fast-scroll handle. The bubble shows the date section you are passing.
-                FastScrollbar(
-                    state = gridState,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 4.dp, bottom = TabBarClearance),
-                    label = { index ->
-                        // The nearest date header at or above this position
-                        var i = index.coerceAtMost(entries.lastIndex)
-                        var found: String? = null
-                        while (i >= 0 && found == null) {
-                            (entries[i] as? GridEntry.Header)?.let { found = it.label }
-                            i--
-                        }
-                        found
+                val barPlace = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, bottom = TabBarClearance)
+                // The nearest date header at or above this position
+                val dateAt = { index: Int ->
+                    var i = index.coerceAtMost(entries.lastIndex)
+                    var found: String? = null
+                    while (i >= 0 && found == null) {
+                        (entries[i] as? GridEntry.Header)?.let { found = it.label }
+                        i--
                     }
-                )
+                    found
+                }
+                if (originalShapes) FastScrollbar(state = masonryState, modifier = barPlace, label = dateAt)
+                else FastScrollbar(state = gridState, modifier = barPlace, label = dateAt)
             }
         }
 

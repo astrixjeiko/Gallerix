@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -74,6 +75,28 @@ import kotlin.time.Duration.Companion.milliseconds
 @Composable
 fun FastScrollbar(
     state: LazyGridState,
+    modifier: Modifier = Modifier,
+    label: (Int) -> String? = { null }
+) {
+    val scope = rememberCoroutineScope()
+    ScrollbarCore(
+        modifier = modifier,
+        isScrolling = { state.isScrollInProgress },
+        canBack = { state.canScrollBackward },
+        canForward = { state.canScrollForward },
+        totalItems = { state.layoutInfo.totalItemsCount },
+        visibleItems = { state.layoutInfo.visibleItemsInfo.size },
+        firstIndex = { state.firstVisibleItemIndex },
+        jumpTo = { index -> scope.launch { state.scrollToItem(index) } },
+        label = label
+    )
+}
+
+/** The same handle for a masonry (staggered) grid. */
+@SuppressLint("FrequentlyChangingValue")
+@Composable
+fun FastScrollbar(
+    state: LazyStaggeredGridState,
     modifier: Modifier = Modifier,
     label: (Int) -> String? = { null }
 ) {
@@ -272,28 +295,48 @@ fun Modifier.hideBarOnScroll(onHidden: (Boolean) -> Unit): Modifier {
  * Place it inside the same Box as the grid, aligned to the top center.
  */
 @Composable
-fun ScrollToTopPill(
-    state: LazyGridState,
-    modifier: Modifier = Modifier,
-    onJumped: () -> Unit = {}
+fun ScrollToTopPill(state: LazyGridState, modifier: Modifier = Modifier, onJumped: () -> Unit = {}) {
+    TopPill(
+        modifier, { state.layoutInfo.visibleItemsInfo.size }, { state.firstVisibleItemIndex },
+        { state.isScrollInProgress }, { state.animateScrollToItem(0) }, onJumped
+    )
+}
+
+@Composable
+fun ScrollToTopPill(state: LazyStaggeredGridState, modifier: Modifier = Modifier, onJumped: () -> Unit = {}) {
+    TopPill(
+        modifier, { state.layoutInfo.visibleItemsInfo.size }, { state.firstVisibleItemIndex },
+        { state.isScrollInProgress }, { state.animateScrollToItem(0) }, onJumped
+    )
+}
+
+@Composable
+private fun TopPill(
+    modifier: Modifier,
+    visibleCount: () -> Int,
+    firstIndex: () -> Int,
+    scrolling: () -> Boolean,
+    toTop: suspend () -> Unit,
+    onJumped: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val x = MaterialTheme.gallerix
     // "Far" means more than about three screens down
     val far by remember {
         derivedStateOf {
-            val onScreen = state.layoutInfo.visibleItemsInfo.size
-            onScreen > 0 && state.firstVisibleItemIndex > onScreen * 3
+            val onScreen = visibleCount()
+            onScreen > 0 && firstIndex() > onScreen * 3
         }
     }
     var show by remember { mutableStateOf(false) }
     var tapped by remember { mutableStateOf(false) }   // so it stays away while the jump animates
 
-    LaunchedEffect(far, state.isScrollInProgress, tapped) {
+    val moving = scrolling()
+    LaunchedEffect(far, moving, tapped) {
         when {
             !far -> { show = false; tapped = false }
             tapped -> show = false
-            state.isScrollInProgress -> show = true
+            moving -> show = true
             else -> { delay(3500.milliseconds); show = false }
         }
     }
@@ -311,7 +354,7 @@ fun ScrollToTopPill(
                 .clip(CircleShape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                     tapped = true
-                    scope.launch { state.animateScrollToItem(0) }
+                    scope.launch { toTop() }
                     onJumped()
                 }
                 .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
