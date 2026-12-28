@@ -9,8 +9,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -38,7 +36,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -95,8 +92,9 @@ fun Thumb(
     onLongClick: () -> Unit = {},
     badge: String? = null,
     showFavorite: Boolean = true,
-    height: Dp? = null,       // null gives the usual square; otherwise the cell is this tall and as wide as its place
-    thumbSize: Int = 256
+    shape: Float? = null,     // null gives the usual square; otherwise width divided by height
+    thumbSize: Int = 256,
+    onShape: ((Float) -> Unit)? = null   // told the picture's real width divided by height once it has loaded
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -113,7 +111,7 @@ fun Thumb(
 
     Box(
         Modifier
-            .then(if (height == null) Modifier.aspectRatio(1f) else Modifier.fillMaxWidth().height(height))
+            .aspectRatio(shape ?: 1f)
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(
@@ -127,7 +125,12 @@ fun Thumb(
         AsyncImage(
             model = request,
             contentDescription = null,
+            // the cell has the picture's own shape in that view, so this cuts nothing off there
             contentScale = ContentScale.Crop,
+            onSuccess = {
+                val picture = it.result.image
+                if (picture.width > 0 && picture.height > 0) onShape?.invoke(picture.width.toFloat() / picture.height)
+            },
             onError = { if (fast) fast = false },
             modifier = Modifier
                 .fillMaxSize()

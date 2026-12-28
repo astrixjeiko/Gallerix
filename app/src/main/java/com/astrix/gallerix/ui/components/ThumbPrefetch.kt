@@ -1,6 +1,7 @@
 package com.astrix.gallerix.ui.components
 
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,15 +24,34 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  */
 @Composable
 fun PrefetchThumbs(state: LazyGridState, ahead: Int, size: Int = 256, itemAt: (Int) -> GalleryItem?) {
+    Prefetch(
+        state, { state.firstVisibleItemIndex },
+        { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }, ahead, size, itemAt
+    )
+}
+
+/** The same for a masonry (staggered) grid. */
+@Composable
+fun PrefetchThumbs(state: LazyStaggeredGridState, ahead: Int, size: Int = 256, itemAt: (Int) -> GalleryItem?) {
+    Prefetch(
+        state, { state.firstVisibleItemIndex },
+        { state.layoutInfo.visibleItemsInfo.maxOfOrNull { it.index } ?: -1 }, ahead, size, itemAt
+    )
+}
+
+@Composable
+private fun Prefetch(
+    state: Any, firstIndex: () -> Int, lastIndex: () -> Int, ahead: Int, size: Int, itemAt: (Int) -> GalleryItem?
+) {
     val context = LocalContext.current
     val latestItemAt by rememberUpdatedState(itemAt)
     val latestAhead by rememberUpdatedState(ahead)
     LaunchedEffect(state, size) {
         val loader = SingletonImageLoader.get(context)
         val started = HashMap<Int, Disposable>()
-        var lastFirst = state.firstVisibleItemIndex
+        var lastFirst = firstIndex()
         snapshotFlow {
-            state.firstVisibleItemIndex to (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1)
+            firstIndex() to lastIndex()
         }
             .distinctUntilChanged()
             .collect { (first, last) ->
