@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,7 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.albums.MoreButton
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.RoundIconButton
@@ -65,6 +71,9 @@ import com.astrix.gallerix.ui.theme.gallerix
 /** Compress takes this many files at once. */
 private const val CompressLimit = 30
 private const val Largest = 100
+/** Large files shown at first, and how many each "See more" adds. */
+private const val FirstShown = 8
+private const val MoreShown = 12
 
 private class Folder(val path: String, val files: List<GalleryItem>) {
     val bytes = files.sumOf { it.size }
@@ -110,6 +119,8 @@ fun StorageScreen(vm: MediaViewModel, onOpen: (String) -> Unit, onClose: () -> U
             .take(Largest)
             .toList()
     }
+    // starts short again when you change the filter or folder
+    var shown by rememberSaveable(kind, folderPath) { mutableStateOf(FirstShown) }
     // in the order of the list, and without anything that has since gone
     val selected = remember(library, chosen) {
         val ids = chosen.toHashSet()
@@ -124,6 +135,46 @@ fun StorageScreen(vm: MediaViewModel, onOpen: (String) -> Unit, onClose: () -> U
                 chosen
             }
             else -> chosen + id
+        }
+    }
+
+    // one large file
+    val fileRow: @Composable (GalleryItem) -> Unit = { file ->
+        val picked = file.id in chosen
+        Row(
+            Modifier.fillMaxWidth().neuRaised(18.dp, NeuDepth.Card)
+                .clip(RoundedCornerShape(18.dp)).clickable { toggle(file.id) }.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).clickable {
+                    vm.openViewer(files, files.indexOf(file))
+                    onOpen("viewer")
+                }
+            ) {
+                SafeThumbnail(item = file, size = 180, contentDescription = file.displayName, modifier = Modifier.fillMaxSize())
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(file.displayName, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(if (file.isVideo) "Video" else if (file.isGif) "GIF" else "Photo", file.folderPath)
+                        .joinToString(" \u00B7 "),
+                    fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(size(file.size), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Box(
+                Modifier.size(24.dp)
+                    .background(if (picked) MaterialTheme.gallerix.accent else Color.Transparent, CircleShape)
+                    .border(1.5.dp, MaterialTheme.gallerix.accent, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (picked) Icon(
+                    Icons.Filled.Check, "Selected", Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.background
+                )
+            }
         }
     }
 
@@ -229,42 +280,32 @@ fun StorageScreen(vm: MediaViewModel, onOpen: (String) -> Unit, onClose: () -> U
                         fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                items(files, key = { it.id }) { file ->
-                    val picked = file.id in chosen
-                    Row(
-                        Modifier.fillMaxWidth().neuRaised(18.dp, NeuDepth.Card)
-                            .clip(RoundedCornerShape(18.dp)).clickable { toggle(file.id) }.padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                items(files.take(shown), key = { it.id }) { file -> fileRow(file) }
+                if (files.size > shown) item(key = "more") {
+                    val background = MaterialTheme.colorScheme.background
+                    // the next file shows through a fade, like the Pinned albums
+                    Box {
+                        Box(Modifier.padding(bottom = 20.dp)) { fileRow(files[shown]) }
                         Box(
-                            Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).clickable {
-                                vm.openViewer(files, files.indexOf(file))
-                                onOpen("viewer")
-                            }
-                        ) {
-                            SafeThumbnail(item = file, size = 180, contentDescription = file.displayName, modifier = Modifier.fillMaxSize())
-                        }
-                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                            Text(file.displayName, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                listOf(if (file.isVideo) "Video" else if (file.isGif) "GIF" else "Photo", file.folderPath)
-                                    .joinToString(" \u00B7 "),
-                                fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Modifier.matchParentSize().background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.15f to Color.Transparent,
+                                    0.78f to background,
+                                    1f to background
+                                )
                             )
-                            Text(size(file.size), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Box(
-                            Modifier.size(24.dp)
-                                .background(if (picked) MaterialTheme.gallerix.accent else Color.Transparent, CircleShape)
-                                .border(1.5.dp, MaterialTheme.gallerix.accent, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (picked) Icon(
-                                Icons.Filled.Check, "Selected", Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.background
-                            )
-                        }
+                                // taps on the faded row do nothing
+                                .pointerInput(Unit) { detectTapGestures { } }
+                        )
+                        MoreButton(
+                            "See more", Icons.Filled.KeyboardArrowDown,
+                            Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+                        ) { shown += MoreShown }
+                    }
+                } else if (files.size > FirstShown) item(key = "less") {
+                    Box(Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
+                        MoreButton("Show less", Icons.Filled.KeyboardArrowUp) { shown = FirstShown }
                     }
                 }
             }

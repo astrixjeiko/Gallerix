@@ -575,7 +575,7 @@ private fun ArrangeRow(
 }
 
 @Composable
-private fun MoreButton(
+internal fun MoreButton(
     text: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier,
