@@ -1,7 +1,9 @@
 package com.astrix.gallerix.ui.recent
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +17,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,12 +29,16 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.GridEntry
@@ -113,6 +121,12 @@ fun RecentScreen(
     val pull = rememberPullToRefreshState()
     // The pictures without the date headers, for drag-to-select
     val mediaEntries = remember(entries) { entries.filterIsInstance<GridEntry.Media>() }
+    // "Original shapes": pictures keep their own proportions. Remembered for next time.
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("recent_view", Context.MODE_PRIVATE) }
+    var originalShapes by remember { mutableStateOf(prefs.getBoolean("original_shapes", false)) }
+    // wider cells need a little more detail than the small squares
+    val thumbSize = if (originalShapes) 384 else 256
     // Choosing a different filter starts again from the top. The first run (when the screen opens, including
     // coming back from the viewer) must NOT scroll, or the position would be lost.
     val firstRun = remember { booleanArrayOf(true) }
@@ -131,6 +145,15 @@ fun RecentScreen(
                     badge = trash.size
                 )
                 Spacer(Modifier.width(8.dp))
+                RoundIconButton(
+                    icon = if (originalShapes) Icons.Outlined.GridView else Icons.Outlined.Dashboard,
+                    description = if (originalShapes) "Show as squares" else "Show original shapes",
+                    onClick = {
+                        originalShapes = !originalShapes
+                        prefs.edit { putBoolean("original_shapes", originalShapes) }
+                    }
+                )
+                Spacer(Modifier.width(8.dp))
                 MediaFilterButton(
                     filter = filter, onPick = { vm.setFilter(it) },
                     dateFilter = date, onPickDate = { vm.setDateFilter(it) },
@@ -138,23 +161,43 @@ fun RecentScreen(
                 )
             }
             // Pull down from the top of the list to refresh
-            Box(
+            BoxWithConstraints(
                 Modifier.weight(1f).fillMaxWidth().pullToRefresh(
                     isRefreshing = refreshing, state = pull, enabled = !selecting,
                     onRefresh = { vm.forceRefresh() }
                 )
             ) {
                 // The thumbnails a few rows ahead are loaded before you get to them
-                PrefetchThumbs(gridState, columns * 6) { (entries.getOrNull(it) as? GridEntry.Media)?.item }
+                // In original shapes every picture gets its own width and row height, worked out once per change.
+                // Pinching still works: more columns means lower rows.
+                val rowWidth = (maxWidth - 34.dp).value
+                val tiles = remember(entries, columns, rowWidth, originalShapes) {
+                    if (!originalShapes) null else {
+                        val map = HashMap<Any, Tile>(entries.size)
+                        val group = ArrayList<GridEntry.Media>()
+                        fun layOut() {
+                            ratioRows(group.map { it.item.shape }, rowWidth, rowWidth / columns * 1.3f)
+                                .forEachIndexed { i, tile -> map[group[i].key] = tile }
+                            group.clear()
+                        }
+                        for (e in entries) if (e is GridEntry.Media) group.add(e) else layOut()
+                        layOut()
+                        map
+                    }
+                }
+                // the square grid puts its gaps between cells; this one puts them inside, around each picture
+                val side = if (tiles == null) 20.dp else 17.dp
+                val gap = if (tiles == null) 6.dp else 0.dp
+                PrefetchThumbs(gridState, columns * 6, thumbSize) { (entries.getOrNull(it) as? GridEntry.Media)?.item }
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Fixed(columns),
+                    columns = GridCells.Fixed(if (tiles == null) columns else RatioSlots),
                     // Extra room at the bottom so the floating bars never hide the last row
                     contentPadding = PaddingValues(
-                        start = 20.dp, end = 20.dp, top = 0.dp, bottom = TabBarClearance
+                        start = side, end = side, top = 0.dp, bottom = TabBarClearance
                     ),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalArrangement = Arrangement.spacedBy(gap),
                     modifier = Modifier
                         .fillMaxSize()
                         .hideBarOnScroll(onHideBar)
@@ -162,37 +205,45 @@ fun RecentScreen(
                         .dragToSelect(
                             gridState, mediaEntries, gridKey = { it.key }, id = { it.item.id },
                             selected = selected, onSelect = { vm.setSelection(it) },
-                            bottomCovered = TabBarClearance
+                            sidePadding = side, bottomCovered = TabBarClearance
                         )
                 ) {
                     items(
                         items = entries,
                         key = { it.key },
                         span = { e ->
-                            if (e is GridEntry.Header) GridItemSpan(maxLineSpan) else GridItemSpan(1)
+                            if (e is GridEntry.Header) GridItemSpan(maxLineSpan)
+                            else GridItemSpan((tiles?.get(e.key)?.span ?: 1).coerceAtMost(maxLineSpan))
                         },
                         contentType = { if (it is GridEntry.Header) 0 else 1 }
                     ) { entry ->
                         when (entry) {
                             is GridEntry.Header -> {
                                 val group = sections[entry.key].orEmpty()
-                                DateLabel(
-                                    entry.label, entry.count,
-                                    first = entry === entries.firstOrNull(),
-                                    selected = group.isNotEmpty() && group.all { it.id in selected },
-                                    onSelect = { vm.toggleGroup(group) }
-                                )
+                                Box(Modifier.padding(horizontal = if (tiles == null) 0.dp else 3.dp)) {
+                                    DateLabel(
+                                        entry.label, entry.count,
+                                        first = entry === entries.firstOrNull(),
+                                        selected = group.isNotEmpty() && group.all { it.id in selected },
+                                        onSelect = { vm.toggleGroup(group) }
+                                    )
+                                }
                             }
                             is GridEntry.Media -> {
                                 val item = entry.item
-                                Thumb(
-                                    item = item,
-                                    // While selecting, a tap adds or removes instead of opening
-                                    onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(item) },
-                                    selectionMode = selecting,
-                                    selected = item.id in selected,
-                                    onLongClick = { vm.toggleSelect(item.id) }
-                                )
+                                val tile = tiles?.get(entry.key)
+                                Box(Modifier.padding(if (tile == null) 0.dp else 3.dp)) {
+                                    Thumb(
+                                        item = item,
+                                        // While selecting, a tap adds or removes instead of opening
+                                        onOpen = { if (selecting) vm.toggleSelect(item.id) else onOpen(item) },
+                                        selectionMode = selecting,
+                                        selected = item.id in selected,
+                                        onLongClick = { vm.toggleSelect(item.id) },
+                                        height = tile?.let { (it.height - 6f).dp },
+                                        thumbSize = thumbSize
+                                    )
+                                }
                             }
                         }
                     }

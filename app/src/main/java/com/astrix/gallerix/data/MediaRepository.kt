@@ -27,7 +27,10 @@ class MediaRepository(private val context: Context) {
             FileColumns.DISPLAY_NAME,
             FileColumns.BUCKET_ID,
             FileColumns.BUCKET_DISPLAY_NAME,
-            FileColumns.RELATIVE_PATH
+            FileColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.WIDTH,
+            MediaStore.MediaColumns.HEIGHT,
+            MediaStore.MediaColumns.ORIENTATION
         )
         val query = Bundle().apply {
             putString(
@@ -67,6 +70,10 @@ class MediaRepository(private val context: Context) {
             val nameCol = c.getColumnIndexOrThrow(FileColumns.BUCKET_DISPLAY_NAME)
             val pathCol = c.getColumnIndexOrThrow(FileColumns.RELATIVE_PATH)
 
+            val widthCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.WIDTH)
+            val heightCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.HEIGHT)
+            val turnCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.ORIENTATION)
+
             val out = ArrayList<GalleryItem>(c.count)
             // The same few words ("image/jpeg", "DCIM/Camera/") repeat on thousands of items: keep one copy of each
             val words = HashMap<String, String>()
@@ -78,6 +85,10 @@ class MediaRepository(private val context: Context) {
                 else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
                 val added = c.getLong(addedCol)
                 val taken = c.getLong(takenCol)   // milliseconds, 0 when the file has none
+                // a quarter turn swaps the sides
+                val turned = c.getInt(turnCol).let { it == 90 || it == 270 }
+                val wide = c.getInt(if (turned) heightCol else widthCol)
+                val high = c.getInt(if (turned) widthCol else heightCol)
                 out.add(
                     GalleryItem(
                         id = id,
@@ -93,7 +104,9 @@ class MediaRepository(private val context: Context) {
                         displayName = c.getString(fileNameCol) ?: "",
                         bucketId = c.getLong(bucketCol),
                         bucketName = same(c.getString(nameCol) ?: "Unknown"),
-                        relativePath = same(c.getString(pathCol) ?: "")
+                        relativePath = same(c.getString(pathCol) ?: ""),
+                        width = wide,
+                        height = high
                     )
                 )
             }

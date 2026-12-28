@@ -22,11 +22,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  * so what is loaded here is found again later. Requests that are far behind by now are stopped.
  */
 @Composable
-fun PrefetchThumbs(state: LazyGridState, ahead: Int, itemAt: (Int) -> GalleryItem?) {
+fun PrefetchThumbs(state: LazyGridState, ahead: Int, size: Int = 256, itemAt: (Int) -> GalleryItem?) {
     val context = LocalContext.current
     val latestItemAt by rememberUpdatedState(itemAt)
     val latestAhead by rememberUpdatedState(ahead)
-    LaunchedEffect(state) {
+    LaunchedEffect(state, size) {
         val loader = SingletonImageLoader.get(context)
         val started = HashMap<Int, Disposable>()
         var lastFirst = state.firstVisibleItemIndex
@@ -51,7 +51,7 @@ fun PrefetchThumbs(state: LazyGridState, ahead: Int, itemAt: (Int) -> GalleryIte
                     if (i in started) continue
                     val item = latestItemAt(i) ?: continue
                     val frame = if (item.isVideo) VideoThumbnails.frameFor(context, item.id) else null
-                    started[i] = loader.enqueue(thumbRequest(context, item, frame, fastThumbEligible(item.uri)))
+                    started[i] = loader.enqueue(thumbRequest(context, item, frame, fastThumbEligible(item.uri), size))
                 }
                 if (started.size > 400) started.entries.removeAll { it.value.job.isCompleted }
             }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -53,10 +56,10 @@ import com.astrix.gallerix.data.VideoThumbnails
  * exactly the one the grid asks for later and is found in the memory cache. (The crop and the "about this size is
  * enough" are what the grid's picture would set by itself; they are named here so both agree.)
  */
-internal fun thumbRequest(context: Context, item: GalleryItem, frame: Long?, fast: Boolean): ImageRequest =
+internal fun thumbRequest(context: Context, item: GalleryItem, frame: Long?, fast: Boolean, size: Int = 256): ImageRequest =
     ImageRequest.Builder(context)
-        .data(if (fast && frame == null) FastThumb(item.uri, 256) else item.uri)
-        .size(256)
+        .data(if (fast && frame == null) FastThumb(item.uri, size) else item.uri)
+        .size(size)
         .scale(Scale.FILL)
         .precision(Precision.INEXACT)
         .apply { if (item.isGif) decoderFactory(BitmapFactoryDecoder.Factory()) }
@@ -65,7 +68,7 @@ internal fun thumbRequest(context: Context, item: GalleryItem, frame: Long?, fas
                 videoFrameMillis(frame)
                 // the exact frame, not the nearest key frame (which is often the very first picture)
                 videoFrameOption(MediaMetadataRetriever.OPTION_CLOSEST)
-                memoryCacheKey("${item.uri}|f$frame|256")
+                memoryCacheKey("${item.uri}|f$frame|$size")
             }
         }
         .build()
@@ -91,7 +94,9 @@ fun Thumb(
     selected: Boolean = false,
     onLongClick: () -> Unit = {},
     badge: String? = null,
-    showFavorite: Boolean = true
+    showFavorite: Boolean = true,
+    height: Dp? = null,       // null gives the usual square; otherwise the cell is this tall and as wide as its place
+    thumbSize: Int = 256
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -102,13 +107,13 @@ fun Thumb(
     // Android's own saved thumbnail is much quicker than opening the photo or video. If it cannot make one,
     // the normal way (below) takes over by itself.
     var fast by remember(item.uri) { mutableStateOf(fastThumbEligible(item.uri)) }
-    val request = remember(item.uri, frame, fast) { thumbRequest(context, item, frame, fast) }
+    val request = remember(item.uri, frame, fast, thumbSize) { thumbRequest(context, item, frame, fast, thumbSize) }
     // A selected photo shrinks a little, like in most gallery apps
     val inset by animateDpAsState(if (selected) 10.dp else 0.dp, label = "thumbInset")
 
     Box(
         Modifier
-            .aspectRatio(1f)
+            .then(if (height == null) Modifier.aspectRatio(1f) else Modifier.fillMaxWidth().height(height))
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(
