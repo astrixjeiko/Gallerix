@@ -438,7 +438,8 @@ fun SegmentedControl(
     options: List<Pair<String, String>>,
     selected: String,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    icons: Map<String, SegmentIcon> = emptyMap()   // drawn left of the word, by option value
 ) {
     val x = MaterialTheme.gallerix
     val density = LocalDensity.current
@@ -483,12 +484,33 @@ fun SegmentedControl(
                         .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(label, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = tint)
+                    val icon = icons[value]
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (icon != null) {
+                            // the chosen one fills in, takes its colour and grows a little
+                            val on = i == index
+                            val colour by animateColorAsState(
+                                if (on) icon.colour else x.textTertiary, tween(250), label = "segIcon"
+                            )
+                            val scale by animateFloatAsState(
+                                if (on) 1.15f else 1f, spring(dampingRatio = 0.6f), label = "segIconSize"
+                            )
+                            Icon(
+                                if (on) icon.active else icon.idle, null,
+                                Modifier.size(16.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+                                tint = colour
+                            )
+                        }
+                        Text(label, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = tint)
+                    }
                 }
             }
         }
     }
 }
+
+/** The picture beside one choice of a [SegmentedControl]: [idle] when not chosen, [active] and coloured when it is. */
+class SegmentIcon(val idle: ImageVector, val active: ImageVector, val colour: Color)
 
 /**
  * A sunken capsule with [count] equal slots and a raised capsule that slides under the chosen one. [content] draws
