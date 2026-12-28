@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Flip
@@ -152,7 +153,7 @@ fun GifEditorScreen(vm: MediaViewModel, onClose: () -> Unit) {
         ) {
             Text("This GIF could not be opened", textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
-            SoftButton("Close", onClose)
+            SoftButton("Close", onClose, icon = Icons.Outlined.Close)
         }
         else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     }

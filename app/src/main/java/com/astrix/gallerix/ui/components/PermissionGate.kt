@@ -1,5 +1,6 @@
 package com.astrix.gallerix.ui.components
 
+import androidx.compose.material.icons.outlined.LockOpen
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -85,7 +86,7 @@ fun PermissionGate(content: @Composable () -> Unit) {
                 accent = PillViolet
             ) {
                 Spacer(Modifier.height(20.dp))
-                GradientButton("Allow access", onClick = { launcher.launch(MediaPermissions.required()) })
+                GradientButton("Allow access", onClick = { launcher.launch(MediaPermissions.required()) }, icon = Icons.Outlined.LockOpen)
             }
         }
     }

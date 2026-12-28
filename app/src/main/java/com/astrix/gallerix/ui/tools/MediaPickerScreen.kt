@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -228,7 +229,7 @@ fun MediaPickerScreen(
                 GradientButton(
                     text = confirmLabel ?: tool.actionLabel,
                     enabled = picked.size >= minPicks,
-                    onClick = { onConfirm(picked.mapNotNull { byId[it] }) }
+                    onClick = { onConfirm(picked.mapNotNull { byId[it] }) }, icon = Icons.Outlined.Check
                 )
             }
         }

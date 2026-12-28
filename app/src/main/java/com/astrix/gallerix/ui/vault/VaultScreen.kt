@@ -39,8 +39,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -156,9 +158,9 @@ fun VaultScreen(
                             Toast.makeText(context, "Unhid $n item(s)", Toast.LENGTH_SHORT).show()
                             media.refresh()
                         }
-                    })
+                    }, icon = Icons.Outlined.Visibility)
                     Spacer(Modifier.width(10.dp))
-                    GradientButton("Delete", onClick = { confirmDelete = true })
+                    GradientButton("Delete", onClick = { confirmDelete = true }, icon = Icons.Outlined.Delete)
                 }
             }
 
@@ -217,51 +219,51 @@ fun VaultScreen(
                 }
             } else {
                 Box(Modifier.fillMaxSize()) {
-                    val gridState = rememberLazyGridState()
-                    val dragBottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(cols),
-                        contentPadding = PaddingValues(
-                            start = 20.dp, end = 20.dp, top = 0.dp,
-                            bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxSize()
-                            .pinchToChangeColumns(cols) {
-                                cols = it
-                                onColumnsChange(it)
-                            }
-                            .dragToSelect(
-                                gridState, items, gridKey = { it.id }, id = { it.id },
-                                selected = selected, onSelect = { selected = it },
-                                bottomCovered = dragBottom
-                            )
-                    ) {
-                        itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
-                            VaultThumb(
-                                vault = vault, item = item,
-                                selected = item.id in selected,
-                                onClick = {
-                                    if (selected.isNotEmpty()) selected = selected.toggle(item.id)
-                                    else onOpen(index)
-                                },
-                                onLongClick = { selected = selected + item.id }
-                            )
+ val gridState = rememberLazyGridState()
+ val dragBottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+LazyVerticalGrid(
+ state = gridState,
+                    columns = GridCells.Fixed(cols),
+                    contentPadding = PaddingValues(
+                        start = 20.dp, end = 20.dp, top = 0.dp,
+                        bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxSize()
+                        .pinchToChangeColumns(cols) {
+                            cols = it
+                            onColumnsChange(it)
                         }
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "note") {
-                            Text(
-                                "Uninstalling Gallerix or clearing its data permanently deletes the Vault. " +
-                                        "Use Unhide first to keep a file.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(16.dp)
-                            )
-                        }
+                        .dragToSelect(
+                            gridState, items, gridKey = { it.id }, id = { it.id },
+                            selected = selected, onSelect = { selected = it },
+                            bottomCovered = dragBottom
+                        )
+                ) {
+                    itemsIndexed(items, key = { _, it -> it.id }) { index, item ->
+                        VaultThumb(
+                            vault = vault, item = item,
+                            selected = item.id in selected,
+                            onClick = {
+                                if (selected.isNotEmpty()) selected = selected.toggle(item.id)
+                                else onOpen(index)
+                            },
+                            onLongClick = { selected = selected + item.id }
+                        )
                     }
-                    FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "note") {
+                        Text(
+                            "Uninstalling Gallerix or clearing its data permanently deletes the Vault. " +
+                                    "Use Unhide first to keep a file.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
                 }
+ FastScrollbar(state = gridState, modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, bottom = 110.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()))
+}
             }
         }
 

@@ -35,6 +35,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -62,12 +63,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.outlined.FormatAlignRight
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
@@ -79,10 +83,11 @@ import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.FlipToFront
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material.icons.outlined.FormatAlignJustify
@@ -126,6 +131,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -134,32 +141,24 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import com.astrix.gallerix.ui.components.ReorderableColumn
-import com.astrix.gallerix.ui.components.ChoiceRow
-import com.astrix.gallerix.ui.components.DragHandle
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.core.graphics.withRotation
+import androidx.core.graphics.withTranslation
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -171,14 +170,17 @@ import androidx.media3.ui.PlayerView
 import com.astrix.gallerix.R
 import com.astrix.gallerix.data.GalleryItem
 import com.astrix.gallerix.data.MediaViewModel
+import com.astrix.gallerix.ui.components.ChoiceRow
 import com.astrix.gallerix.ui.components.ColorSelector
 import com.astrix.gallerix.ui.components.DialogTextButton
+import com.astrix.gallerix.ui.components.DragHandle
 import com.astrix.gallerix.ui.components.EditorFrame
 import com.astrix.gallerix.ui.components.EditorTabStrip
 import com.astrix.gallerix.ui.components.EditorTopBar
 import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuTextField
+import com.astrix.gallerix.ui.components.ReorderableColumn
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SaveMode
 import com.astrix.gallerix.ui.components.SaveModeSheet
@@ -214,7 +216,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import com.astrix.gallerix.ui.gif.GifFiles as GifLoader
-import androidx.core.graphics.withTranslation
 
 private data class TextLook(
     val text: String = "Your text",
@@ -1597,7 +1598,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                     val words = layer?.takeIf { it.picture == null }
                     if ((tab == 1 || tab == 2) && words == null) {
                         Card { Text("Add or tap a text to style it.") }
-                        SoftButton("+ Text", { add(null, TextLook(), 0.5f, 0.5f, 0.5f) })
+                        SoftButton("Text", { add(null, TextLook(), 0.5f, 0.5f, 0.5f) }, icon = Icons.Outlined.Add)
                     }
                     when (tab) {
                         0 -> {
@@ -1649,12 +1650,12 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                     SoftButton("Copy style", {
                                         styleClip = StyleClip(layer.picture == null, layer.look, layer.shape, layer.alpha, layer.fx, layer.fxStrength, layer.fxCorner, layer.fxColor)
                                         Toast.makeText(context, "Style copied. Select another overlay and tap Paste style.", Toast.LENGTH_SHORT).show()
-                                    }, Modifier.weight(1f))
+                                    }, Modifier.weight(1f), icon = Icons.Outlined.ContentCopy)
                                     SoftButton("Paste style", {
                                         val copied = styleClip
                                         if (copied == null) Toast.makeText(context, "Copy a style first", Toast.LENGTH_SHORT).show()
                                         else if (!pasteStyle(layer, copied)) Toast.makeText(context, "Only the opacity fits this overlay", Toast.LENGTH_SHORT).show()
-                                    }, Modifier.weight(1f))
+                                    }, Modifier.weight(1f), icon = Icons.Outlined.ContentPaste)
                                 }
                                 if (layer.clipUri != null) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1904,7 +1905,7 @@ fun OverlayScreen(vm: MediaViewModel, onClose: () -> Unit) {
                                         ) { Image(preview.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                                     }
                                 }
-                                SoftButton("+ New bubble", { add(null, bubbleLook(1), 0.5f, 0.5f, 0.55f); tab = 1 })
+                                SoftButton("New bubble", { add(null, bubbleLook(1), 0.5f, 0.5f, 0.55f); tab = 1 }, icon = Icons.Outlined.Add)
                                 if (bubble != null) {
                                     Text("Pointer", fontSize = 12.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2042,7 +2043,7 @@ private fun layerLabel(layer: Layer): String {
 @Composable
 private fun LayerRow(
     layer: Layer,
-    handle: Modifier,
+    @SuppressLint("ModifierParameter") handle: Modifier,
     chosen: Boolean,
     position: Int,
     count: Int,

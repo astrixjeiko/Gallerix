@@ -25,8 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -132,7 +134,7 @@ fun ReverseScreen(vm: MediaViewModel, onClose: () -> Unit) {
         ) {
             Text("This video could not be opened", textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
-            SoftButton("Close", onClose)
+            SoftButton("Close", onClose, icon = Icons.Outlined.Close)
         }
         else -> ReverseContent(vm, item, info, onClose)
     }
@@ -381,7 +383,7 @@ private fun ReverseContent(vm: MediaViewModel, item: GalleryItem, info: ReverseS
                     SettingHint("Drag the handles to choose the part to reverse. The new video is only this part.", Modifier.padding(top = 10.dp))
                     if (trim.start > 0f || trim.endInclusive < duration - 50f) {
                         Spacer(Modifier.height(8.dp))
-                        SoftButton("Use the whole video", { trim = 0f..duration }, Modifier.fillMaxWidth())
+                        SoftButton("Use the whole video", { trim = 0f..duration }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Fullscreen)
                     }
                 }
 

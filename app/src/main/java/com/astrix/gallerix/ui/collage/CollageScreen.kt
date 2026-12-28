@@ -33,6 +33,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.ViewColumn
 import androidx.compose.material.icons.outlined.ViewStream
 import androidx.compose.material3.CircularProgressIndicator
@@ -698,10 +702,10 @@ private fun PhotoPanel(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SoftButton(if (swapping) "Cancel swap" else "Swap", onClick = onSwap)
-            if (!swapping) SoftButton("Reset", onClick = onReset)
+            SoftButton(if (swapping) "Cancel swap" else "Swap", onClick = onSwap, icon = if (swapping) Icons.Outlined.Close else Icons.Outlined.SwapHoriz)
+            if (!swapping) SoftButton("Reset", onClick = onReset, icon = Icons.Outlined.RestartAlt)
             Spacer(Modifier.weight(1f))
-            GradientButton("Done", onClick = onDone)
+            GradientButton("Done", onClick = onDone, icon = Icons.Outlined.Check)
         }
     }
 }

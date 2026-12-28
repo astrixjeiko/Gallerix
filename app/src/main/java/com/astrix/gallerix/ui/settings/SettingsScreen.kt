@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.Handyman
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -309,7 +311,7 @@ fun SettingsScreen(
                     "See what takes up space, find large files and big folders, and compress them.",
                     Modifier.padding(top = 4.dp, bottom = 12.dp)
                 )
-                GradientButton(text = "Open storage overview", onClick = onOpenStorage)
+                GradientButton(text = "Open storage overview", onClick = onOpenStorage, icon = Icons.Outlined.PieChart)
                 SettingDivider()
                 SettingLabel("Find duplicates")
                 SettingHint(
@@ -327,7 +329,7 @@ fun SettingsScreen(
                 GradientButton(
                     text = if (repairing) "Checking..." else "Check and fix now",
                     enabled = !repairing,
-                    onClick = onRepairLibrary
+                    onClick = onRepairLibrary, icon = Icons.Outlined.Handyman
                 )
                 if (repairProgress != null) {
                     // what the check is doing and how far it is: "Checking files: 1,200 of 5,000"

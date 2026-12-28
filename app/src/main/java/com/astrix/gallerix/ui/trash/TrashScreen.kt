@@ -581,7 +581,7 @@ private fun TrashInfoCard(
             NeuChip(sizeText)
         }
         Spacer(Modifier.height(14.dp))
-        SoftButton(restoreLabel, onRestoreAll, Modifier.fillMaxWidth())
+        SoftButton(restoreLabel, onRestoreAll, Modifier.fillMaxWidth(), icon = Icons.Outlined.Restore)
     }
 }
 

@@ -32,11 +32,16 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Compress
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -120,7 +125,7 @@ fun StorageScreen(vm: MediaViewModel, onOpen: (String) -> Unit, onClose: () -> U
             .toList()
     }
     // starts short again when you change the filter or folder
-    var shown by rememberSaveable(kind, folderPath) { mutableStateOf(FirstShown) }
+    var shown by rememberSaveable(kind, folderPath) { mutableIntStateOf(FirstShown) }
     // in the order of the list, and without anything that has since gone
     val selected = remember(library, chosen) {
         val ids = chosen.toHashSet()
@@ -226,7 +231,7 @@ fun StorageScreen(vm: MediaViewModel, onOpen: (String) -> Unit, onClose: () -> U
                         }
                     }
                     if (trashed > 0) Box(Modifier.padding(top = 12.dp)) {
-                        SoftButton("Open Trash to free ${size(trashed)}", onClick = { onOpen("trash") })
+                        SoftButton("Open Trash to free ${size(trashed)}", onClick = { onOpen("trash") }, icon = Icons.Outlined.Delete)
                     }
                 }
             }
@@ -238,7 +243,7 @@ fun StorageScreen(vm: MediaViewModel, onOpen: (String) -> Unit, onClose: () -> U
                         folders.firstOrNull { it.path == path }?.name ?: "Folder",
                         fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                     )
-                    SoftButton("All folders", onClick = { folderPath = null })
+                    SoftButton("All folders", onClick = { folderPath = null }, icon = Icons.Outlined.FolderOpen)
                 } else SegmentedControl(listOf("files" to "Large files", "folders" to "Big folders"), view, { view = it })
             }
 
@@ -295,8 +300,8 @@ fun StorageScreen(vm: MediaViewModel, onOpen: (String) -> Unit, onClose: () -> U
                                     1f to background
                                 )
                             )
-                                // taps on the faded row do nothing
-                                .pointerInput(Unit) { detectTapGestures { } }
+                            // taps on the faded row do nothing
+                            .pointerInput(Unit) { detectTapGestures { } }
                         )
                         MoreButton(
                             "See more", Icons.Filled.KeyboardArrowDown,
@@ -316,14 +321,14 @@ fun StorageScreen(vm: MediaViewModel, onOpen: (String) -> Unit, onClose: () -> U
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SoftButton("Clear", onClick = { chosen = longArrayOf() })
+            SoftButton("Clear", onClick = { chosen = longArrayOf() }, icon = Icons.Outlined.Close)
             GradientButton(
                 "Compress ${selected.size} \u00B7 ${size(selected.sumOf { it.size })}",
                 onClick = {
                     vm.openCompress(selected.sortedByDescending { it.size })
                     chosen = longArrayOf()
                     onOpen("compress")
-                }
+                }, icon = Icons.Outlined.Compress
             )
         } else Spacer(Modifier.navigationBarsPadding())
     }

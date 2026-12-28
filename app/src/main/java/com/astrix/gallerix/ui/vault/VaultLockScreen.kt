@@ -28,7 +28,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Dialpad
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -139,10 +142,10 @@ private fun ChooseLock(onChosen: (String) -> Unit) {
         GradientButton(
             "Phone lock (fingerprint, face, PIN or pattern)",
             onClick = { onChosen("device") },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(), icon = Icons.Outlined.Fingerprint
         )
         Spacer(Modifier.height(10.dp))
-        SoftButton("Gallerix PIN", onClick = { onChosen("pin") }, modifier = Modifier.fillMaxWidth())
+        SoftButton("Gallerix PIN", onClick = { onChosen("pin") }, modifier = Modifier.fillMaxWidth(), icon = Icons.Outlined.Dialpad)
     }
 }
 
@@ -180,7 +183,7 @@ private fun DeviceLock(vault: VaultViewModel) {
     ) {
         Spacer(Modifier.height(18.dp))
         if (canAuth) {
-            GradientButton("Unlock", onClick = { prompt() })
+            GradientButton("Unlock", onClick = { prompt() }, icon = Icons.Outlined.LockOpen)
         } else {
             Text(
                 "Your phone has no screen lock yet. Set a PIN, pattern or fingerprint in the phone's " +

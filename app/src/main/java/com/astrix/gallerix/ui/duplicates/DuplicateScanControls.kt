@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,11 +72,11 @@ fun DuplicateScanControls(library: () -> List<GalleryItem>, onShowResults: () ->
                 "Checked ${progress.first} of ${progress.second}. You can use other apps meanwhile.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            SoftButton("Cancel", onClick = { DuplicateScanner.cancel(context) })
+            SoftButton("Cancel", onClick = { DuplicateScanner.cancel(context) }, icon = Icons.Outlined.Close)
         } else if (state.files != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GradientButton("View results", onClick = onShowResults)
-            SoftButton("Scan again", onClick = { start() })
-        } else GradientButton("Find duplicates", onClick = { start() })
+            GradientButton("View results", onClick = onShowResults, icon = Icons.Outlined.Visibility)
+            SoftButton("Scan again", onClick = { start() }, icon = Icons.Outlined.Refresh)
+        } else GradientButton("Find duplicates", onClick = { start() }, icon = Icons.Outlined.Search)
 
         if (state.failed) Text("The scan didn't finish. Try again.", fontSize = 12.sp)
     }

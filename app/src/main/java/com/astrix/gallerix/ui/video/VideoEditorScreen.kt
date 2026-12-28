@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material3.CircularProgressIndicator
@@ -165,7 +166,7 @@ fun VideoEditorScreen(vm: MediaViewModel, onClose: () -> Unit) {
         ) {
             Text("This video could not be opened", textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
-            SoftButton("Close", onClose)
+            SoftButton("Close", onClose, icon = Icons.Outlined.Close)
         }
         else -> VideoEditorContent(vm, item, info, onClose)
     }

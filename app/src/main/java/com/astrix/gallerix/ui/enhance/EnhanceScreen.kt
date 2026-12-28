@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.BookmarkAdd
@@ -1013,7 +1014,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 GradientButton("Auto Enhance", {
                                     e.exposure = 0.1f; e.contrast = 0.2f; e.saturation = 0.15f; e.vibrance = 0.2f; e.fade = 0f
-                                }, Modifier.weight(1f))
+                                }, Modifier.weight(1f), icon = Icons.Outlined.AutoFixHigh)
                                 IconKey(Icons.Outlined.RestartAlt, false) { e.reset() }
                             }
                             Card {
@@ -1224,7 +1225,7 @@ fun EnhanceScreen(vm: MediaViewModel, onClose: () -> Unit) {
                             }
                         }
                     }
-                    if (history.isNotEmpty()) SoftButton("Reset all", { e.reset(); showHistory = false })
+                    if (history.isNotEmpty()) SoftButton("Reset all", { e.reset(); showHistory = false }, icon = Icons.Outlined.RestartAlt)
                 }
             }
         }

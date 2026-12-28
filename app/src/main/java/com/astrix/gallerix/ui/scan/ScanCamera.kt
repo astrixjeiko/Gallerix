@@ -59,6 +59,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,7 +68,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -196,8 +197,8 @@ fun ScanCamera(count: Int, limit: Int, last: Uri?, onShot: (Uri, List<Pt>?) -> U
                         Uri.fromParts("package", context.packageName, null)
                     )
                 )
-            })
-            SoftButton("Back", onClick = onDone)
+            }, icon = Icons.Outlined.Tune)
+            SoftButton("Back", onClick = onDone, icon = Icons.Outlined.ChevronLeft)
         }
     }
 }
@@ -213,7 +214,7 @@ private fun LiveCamera(
     var auto by rememberSaveable { mutableStateOf(true) }
     var torch by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var hold by remember { mutableFloatStateOf(0f) }
+    var hold by remember { mutableStateOf(0f) }
     var waiting by remember { mutableStateOf(false) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     val previewView = remember {

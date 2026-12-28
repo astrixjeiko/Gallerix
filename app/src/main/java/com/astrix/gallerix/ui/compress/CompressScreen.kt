@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -484,7 +485,7 @@ private fun CompressFrame(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GradientButton("Start", onClick = onCompress, enabled = compressEnabled)
+            GradientButton("Start", onClick = onCompress, enabled = compressEnabled, icon = Icons.Outlined.Compress)
             Spacer(Modifier.width(14.dp))
             Text(
                 "Compress", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold,

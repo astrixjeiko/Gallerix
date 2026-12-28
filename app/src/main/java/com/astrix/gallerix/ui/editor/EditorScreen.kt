@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.RotateLeft
 import androidx.compose.material.icons.automirrored.outlined.RotateRight
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Crop
 import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material.icons.outlined.Straighten
@@ -356,12 +358,12 @@ fun EditorScreen(
                         Modifier.fillMaxWidth().padding(top = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)
                     ) {
-                        SoftButton("Cancel", onClick = { angle = 0f })
+                        SoftButton("Cancel", onClick = { angle = 0f }, icon = Icons.Outlined.Close)
                         GradientButton("Apply", enabled = abs(angle) > 0.05f && !busy, onClick = {
                             val a = angle
                             angle = 0f
                             edit { BitmapOps.straighten(it, a) }
-                        })
+                        }, icon = Icons.Outlined.Check)
                     }
                 }
             }

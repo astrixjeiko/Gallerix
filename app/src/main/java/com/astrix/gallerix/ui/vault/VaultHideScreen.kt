@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -230,7 +231,7 @@ fun VaultHideScreen(
                 onClick = {
                     batch = all.filter { it.id in picked }
                     if (batch.isNotEmpty()) showConfirm = true
-                }
+                }, icon = Icons.Outlined.VisibilityOff
             )
         }
     }

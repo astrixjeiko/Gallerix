@@ -649,7 +649,8 @@ fun GradientButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    icon: ImageVector? = null
 ) {
     Box(
         modifier
@@ -664,15 +665,12 @@ fun GradientButton(
             .padding(horizontal = 22.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text, color = MaterialTheme.gallerix.accent, fontSize = 13.sp, lineHeight = 16.sp,
-            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-        )
+        ButtonLabel(text, icon, MaterialTheme.gallerix.accent, FontWeight.Bold)
     }
 }
 
 @Composable
-fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     Box(
         modifier
             .neuRaised(999.dp, NeuDepth.Button)
@@ -681,9 +679,19 @@ fun SoftButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier)
             .padding(horizontal = 22.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
+        ButtonLabel(text, icon, androidx.compose.material3.LocalContentColor.current, FontWeight.SemiBold)
+    }
+}
+
+/** The words on a pill button, with its icon to the left when it has one. */
+@Composable
+private fun ButtonLabel(text: String, icon: ImageVector?, color: Color, weight: FontWeight) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // the words say what it does, so the icon needs no description
+        if (icon != null) Icon(icon, null, Modifier.size(16.dp), tint = color)
         Text(
-            text, fontSize = 13.sp, lineHeight = 16.sp,
-            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
+            text, color = color, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = weight,
+            textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false)
         )
     }
 }

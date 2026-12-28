@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -347,7 +348,7 @@ fun BackgroundRemoverScreen(
                             }
                         )
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            SoftButton("Reset tilt", onClick = { tilt = 0f })
+                            SoftButton("Reset tilt", onClick = { tilt = 0f }, icon = Icons.Outlined.RestartAlt)
                         }
                         Text(
                             "Slide to turn the subject. You can still drag it to move it and pinch to resize it.",
@@ -371,7 +372,7 @@ fun BackgroundRemoverScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
                             )
-                            SoftButton("Reset position", onClick = { resetPlacement() })
+                            SoftButton("Reset position", onClick = { resetPlacement() }, icon = Icons.Outlined.RestartAlt)
                         }
                         OptionGrid(
                             listOf("free", "orig") + presets.map { it.first } + "swap",

@@ -32,13 +32,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -87,7 +94,7 @@ class DuplicatesViewModel : ViewModel() {
         private set
     var grouping by mutableStateOf(false)
         private set
-    var sorted by mutableFloatStateOf(0f)   // 0 to 1 while grouping
+    var sorted by mutableStateOf(0f)   // 0 to 1 while grouping
         private set
     var level by mutableStateOf(Likeness.NORMAL)
         private set
@@ -207,7 +214,7 @@ fun DuplicatesScreen(vm: MediaViewModel, favouriteIds: Set<String>, onClose: () 
             SoftButton("Scan again", onClick = {
                 DuplicateScanner.start(context, library)
                 onClose()
-            })
+            }, icon = Icons.Outlined.Refresh)
             Spacer(Modifier.width(10.dp))
             RoundIconButton(Icons.Filled.Close, "Close", onClose)
         }
@@ -226,8 +233,8 @@ fun DuplicatesScreen(vm: MediaViewModel, favouriteIds: Set<String>, onClose: () 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (shown.any { it.exact }) SoftButton("Select exact copies", onClick = {
                     finder.selected += shown.filter { it.exact }.flatMap { extras(it) }
-                })
-                if (finder.selected.isNotEmpty()) SoftButton("Clear", onClick = { finder.selected = emptySet() })
+                }, icon = Icons.Outlined.DoneAll)
+                if (finder.selected.isNotEmpty()) SoftButton("Clear", onClick = { finder.selected = emptySet() }, icon = Icons.Outlined.Close)
             }
         }
 
@@ -292,8 +299,8 @@ fun DuplicatesScreen(vm: MediaViewModel, favouriteIds: Set<String>, onClose: () 
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SoftButton("Select extras", onClick = { finder.selected += extras(group) })
-                        SoftButton("Not duplicates", onClick = { finder.ignore(context, group) })
+                        SoftButton("Select extras", onClick = { finder.selected += extras(group) }, icon = Icons.Outlined.DoneAll)
+                        SoftButton("Not duplicates", onClick = { finder.ignore(context, group) }, icon = Icons.Outlined.Block)
                     }
                 }
             }
@@ -304,7 +311,7 @@ fun DuplicatesScreen(vm: MediaViewModel, favouriteIds: Set<String>, onClose: () 
         ) {
             GradientButton(
                 "Move ${chosen.size} to Trash \u00B7 ${size(chosen.sumOf { it.item.size })}",
-                onClick = { confirm = true }, enabled = waiting.isEmpty()
+                onClick = { confirm = true }, enabled = waiting.isEmpty(), icon = Icons.Outlined.Delete
             )
         } else Spacer(Modifier.navigationBarsPadding())
     }
@@ -354,14 +361,14 @@ fun DuplicatesScreen(vm: MediaViewModel, favouriteIds: Set<String>, onClose: () 
                     color = Color(0xFFBBBBBB), fontSize = 12.sp, textAlign = TextAlign.Center
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SoftButton("Previous", onClick = { viewing = key to (at - 1 + group.files.size) % group.files.size })
+                    SoftButton("Previous", onClick = { viewing = key to (at - 1 + group.files.size) % group.files.size }, icon = Icons.Outlined.ChevronLeft)
                     GradientButton(
                         if (file.item.id in finder.selected) "Unselect" else "Select",
-                        onClick = { toggle(file.item.id) }
+                        onClick = { toggle(file.item.id) }, icon = Icons.Outlined.CheckCircle
                     )
-                    SoftButton("Next", onClick = { viewing = key to (at + 1) % group.files.size })
+                    SoftButton("Next", onClick = { viewing = key to (at + 1) % group.files.size }, icon = Icons.Outlined.ChevronRight)
                 }
-                SoftButton("Close", onClick = { viewing = null })
+                SoftButton("Close", onClick = { viewing = null }, icon = Icons.Outlined.Close)
             }
         }
     }

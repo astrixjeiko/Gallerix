@@ -1,5 +1,8 @@
 package com.astrix.gallerix.ui.components
 
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.Icons
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
@@ -216,7 +219,7 @@ fun SaveModeSheet(
                 extra(mode)
                 GradientButton(
                     if (mode == SaveMode.REPLACE) "Replace original" else "Save a copy",
-                    { onConfirm(mode) }, Modifier.fillMaxWidth()
+                    { onConfirm(mode) }, Modifier.fillMaxWidth(), icon = if (mode == SaveMode.REPLACE) Icons.Outlined.SwapHoriz else Icons.Outlined.ContentCopy
                 )
             }
         }

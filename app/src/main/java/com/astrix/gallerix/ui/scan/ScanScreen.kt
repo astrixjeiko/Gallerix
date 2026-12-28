@@ -1,11 +1,5 @@
 package com.astrix.gallerix.ui.scan
 
-import kotlinx.coroutines.flow.collectLatest
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.Lifecycle
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.DisposableEffect
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -42,12 +36,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Crop
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Rotate90DegreesCw
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,7 +82,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import com.astrix.gallerix.data.GalleryItem
@@ -100,6 +108,7 @@ import com.astrix.gallerix.ui.tools.MediaPickerScreen
 import com.astrix.gallerix.ui.tools.ToolKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -299,8 +308,8 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
                     fontSize = 13.sp, textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                GradientButton("Take a photo", onClick = { takePhoto() })
-                SoftButton("Choose from gallery", onClick = { picking = true })
+                GradientButton("Take a photo", onClick = { takePhoto() }, icon = Icons.Outlined.PhotoCamera)
+                SoftButton("Choose from gallery", onClick = { picking = true }, icon = Icons.Outlined.PhotoLibrary)
             }
             Spacer(Modifier.navigationBarsPadding())
         } else {
@@ -333,11 +342,11 @@ fun ScanScreen(vm: MediaViewModel, columns: Int, onClose: () -> Unit) {
                         )
                     }
                 }
-                item { SoftButton("+ Camera", onClick = { takePhoto() }) }
+                item { SoftButton("Camera", onClick = { takePhoto() }, icon = Icons.Outlined.PhotoCamera) }
                 item {
-                    SoftButton("+ Gallery", onClick = {
+                    SoftButton("Gallery", onClick = {
                         if (pages.size >= MaxPages) toast("Up to $MaxPages pages") else picking = true
-                    })
+                    }, icon = Icons.Outlined.PhotoLibrary)
                 }
             }
             EditorPanel(Modifier.heightIn(max = 270.dp)) {
@@ -583,8 +592,8 @@ private fun LookPanel(page: ScanPage, onAll: () -> Unit) {
             page.setup = page.setup.copy(
                 look = ScanLook.AUTO, strength = .5f, brightness = 0f, contrast = 0f, sharpen = false
             )
-        })
-        SoftButton("Apply to all pages", onClick = onAll)
+        }, icon = Icons.Outlined.RestartAlt)
+        SoftButton("Apply to all pages", onClick = onAll, icon = Icons.Outlined.DoneAll)
     }
 }
 
@@ -594,9 +603,9 @@ private fun CropPanel(page: ScanPage, toast: (String) -> Unit) {
         SoftButton("Auto find", onClick = {
             val found = page.found
             if (found != null) page.setup = page.setup.copy(quad = found) else toast("No page edges found. Drag the corners.")
-        })
-        SoftButton("Whole photo", onClick = { page.setup = page.setup.copy(quad = FullPage) })
-        SoftButton("Rotate", onClick = { page.setup = page.setup.copy(rotation = (page.setup.rotation + 1) % 4) })
+        }, icon = Icons.Outlined.AutoFixHigh)
+        SoftButton("Whole photo", onClick = { page.setup = page.setup.copy(quad = FullPage) }, icon = Icons.Outlined.Fullscreen)
+        SoftButton("Rotate", onClick = { page.setup = page.setup.copy(rotation = (page.setup.rotation + 1) % 4) }, icon = Icons.Outlined.Rotate90DegreesCw)
     }
     PanelTitle("Page shape")
     SegmentedControl(
@@ -614,9 +623,9 @@ private fun PagePanel(scan: ScanViewModel, page: ScanPage) {
     val i = scan.index()
     PanelTitle("Page ${i + 1} of ${scan.all.size}")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SoftButton("Move earlier", onClick = { scan.move(i, i - 1) })
-        SoftButton("Move later", onClick = { scan.move(i, i + 1) })
-        SoftButton("Remove", onClick = { scan.remove(i) })
+        SoftButton("Move earlier", onClick = { scan.move(i, i - 1) }, icon = Icons.Outlined.ChevronLeft)
+        SoftButton("Move later", onClick = { scan.move(i, i + 1) }, icon = Icons.Outlined.ChevronRight)
+        SoftButton("Remove", onClick = { scan.remove(i) }, icon = Icons.Outlined.Delete)
     }
     Text(
         if (page.fromCamera) "Removing a page keeps its photo in Pictures/Gallerix Scans."
