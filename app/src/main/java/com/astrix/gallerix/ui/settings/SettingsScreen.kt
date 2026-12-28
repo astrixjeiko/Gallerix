@@ -3,8 +3,8 @@ package com.astrix.gallerix.ui.settings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,11 +20,16 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Handyman
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,9 +42,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +63,7 @@ import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuRadio
 import com.astrix.gallerix.ui.components.NeuSwitch
 import com.astrix.gallerix.ui.components.ScreenHeader
+import com.astrix.gallerix.ui.components.SegmentIcon
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SettingDivider
 import com.astrix.gallerix.ui.components.SettingHint
@@ -105,7 +113,14 @@ fun SettingsScreen(
             SettingsGroup("Appearance", card = false) {
                 SegmentedControl(
                     listOf("system" to "System", "light" to "Light", "dark" to "Dark"),
-                    selected = s.theme, onSelect = settingsVm::setTheme
+                    selected = s.theme, onSelect = settingsVm::setTheme,
+                    icons = mapOf(
+                        "system" to SegmentIcon(
+                            Icons.Outlined.BrightnessAuto, Icons.Filled.BrightnessAuto, Color(0xFF2E9E8F)
+                        ),
+                        "light" to SegmentIcon(Icons.Outlined.LightMode, Icons.Filled.LightMode, Color(0xFFE59A1F)),
+                        "dark" to SegmentIcon(Icons.Outlined.DarkMode, Icons.Filled.DarkMode, Color(0xFF8B7CF6))
+                    )
                 )
             }
 
@@ -355,21 +370,23 @@ fun SettingsScreen(
                 }
             }
 
+            // About: what this is, which version, and where the code lives
             SettingsGroup("About") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    Image(
-                        painterResource(R.drawable.gallerix_logo), contentDescription = "Gallerix",
-                        modifier = Modifier.size(64.dp).clip(RoundedCornerShape(18.dp))
-                    )
-                    Column {
-                        Text("Gallerix", fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Version $versionName", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("\u00A9 2026 Astrix", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                val uriHandler = LocalUriHandler.current
+                SettingLabel("Gallerix")
+                SettingHint(
+                    "Fast, modern gallery app for Android with an editor, file manager and an encrypted Vault. " +
+                            "Kotlin + Jetpack Compose.\nv$versionName \u00B7 \u00A9 2026 Astrix",
+                    Modifier.padding(top = 4.dp, bottom = 12.dp)
+                )
+                GradientButton(
+                    text = "View on GitHub",
+                    onClick = {
+                        runCatching { uriHandler.openUri("https://github.com/astrixjeiko/Gallerix") }
+                            .onFailure { Toast.makeText(context, "No browser found", Toast.LENGTH_SHORT).show() }
+                    },
+                    icon = ImageVector.vectorResource(R.drawable.ic_github)
+                )
             }
 
             // A plain bevelled bar. Slide it from left to right to open the Vault.
