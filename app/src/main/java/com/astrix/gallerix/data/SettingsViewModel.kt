@@ -46,6 +46,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setGroupBy(v: String) { viewModelScope.launch { repo.setGroupBy(v) } }
     fun setGroupAlbums(v: Boolean) { viewModelScope.launch { repo.setGroupAlbums(v) } }
     fun setMute(v: Boolean) { viewModelScope.launch { repo.setMute(v) } }
+    fun setHoldFor2x(v: Boolean) { viewModelScope.launch { repo.setHoldFor2x(v) } }
     fun setPreserveExif(v: Boolean) { viewModelScope.launch { repo.setPreserveExif(v) } }
     fun setPinnedOrder(order: List<String>) { viewModelScope.launch { repo.setPinnedOrder(order) } }
     fun setPinned(paths: Collection<String>, pinned: Boolean) {

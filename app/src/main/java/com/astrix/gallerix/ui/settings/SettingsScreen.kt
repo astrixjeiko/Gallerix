@@ -287,6 +287,13 @@ fun SettingsScreen(
                     checked = s.muteVideo,
                     onChange = settingsVm::setMute
                 )
+                SettingDivider()
+                SettingToggleRow(
+                    title = "Hold sides for 2x speed",
+                    subtitle = "Touch and hold the left or right side of a video",
+                    checked = s.holdFor2x,
+                    onChange = settingsVm::setHoldFor2x
+                )
             }
 
             SettingsGroup("Editing & export") {
@@ -373,10 +380,10 @@ fun SettingsScreen(
             // About: what this is, which version, and where the code lives
             SettingsGroup("About") {
                 val uriHandler = LocalUriHandler.current
-                SettingLabel("Gallerix")
+                SettingLabel("Gallerix v$versionName")
                 SettingHint(
                     "Fast, modern gallery app for Android with an editor, file manager and an encrypted Vault. " +
-                            "Kotlin + Jetpack Compose.\nv$versionName \u00B7 \u00A9 2026 Astrix",
+                            "Kotlin + Jetpack Compose.\n\u00A9 2026 Astrix",
                     Modifier.padding(top = 4.dp, bottom = 12.dp)
                 )
                 GradientButton(

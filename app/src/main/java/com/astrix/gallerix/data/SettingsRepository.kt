@@ -56,6 +56,7 @@ data class AppSettings(
     val groupBy: String = GroupBy.DAY,
     val groupAlbums: Boolean = true,     // show folders with sub-albums as one stacked collection
     val muteVideo: Boolean = false,
+    val holdFor2x: Boolean = true,       // holding the side of a video plays it twice as fast
     val preserveExif: Boolean = false,   // keep camera details when saving an edited photo
     // Album pins, folder paths in lower case ("dcim/camera/"). Camera, Screenshots and other important
     // folders are pinned by default; "unpinned" remembers the ones you took off.
@@ -79,6 +80,7 @@ class SettingsRepository(private val context: Context) {
     private val groupByKey = stringPreferencesKey("group_by")
     private val groupAlbumsKey = booleanPreferencesKey("group_albums")
     private val muteKey = booleanPreferencesKey("mute_video")
+    private val holdKey = booleanPreferencesKey("hold_for_2x")
     private val exifKey = booleanPreferencesKey("preserve_exif")
     private val pinnedKey = stringSetPreferencesKey("pinned_albums")
     private val unpinnedKey = stringSetPreferencesKey("unpinned_albums")
@@ -105,6 +107,7 @@ class SettingsRepository(private val context: Context) {
             groupBy = p[groupByKey] ?: GroupBy.DAY,
             groupAlbums = p[groupAlbumsKey] ?: true,
             muteVideo = p[muteKey] ?: false,
+            holdFor2x = p[holdKey] ?: true,
             preserveExif = p[exifKey] ?: false,
             pinnedAlbums = p[pinnedKey] ?: emptySet(),
             unpinnedAlbums = p[unpinnedKey] ?: emptySet(),
@@ -158,6 +161,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGroupBy(v: String) { context.dataStore.edit { it[groupByKey] = v } }
     suspend fun setGroupAlbums(v: Boolean) { context.dataStore.edit { it[groupAlbumsKey] = v } }
     suspend fun setMute(v: Boolean) { context.dataStore.edit { it[muteKey] = v } }
+    suspend fun setHoldFor2x(v: Boolean) { context.dataStore.edit { it[holdKey] = v } }
     suspend fun setPreserveExif(v: Boolean) { context.dataStore.edit { it[exifKey] = v } }
 
     /** Saves every slideshow choice at once. */

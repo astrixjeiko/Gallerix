@@ -476,6 +476,7 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             onBack = { nav.popBackStack() },
                             loopVideo = settings.loopVideo,
                             muteVideo = settings.muteVideo,
+                            holdFor2x = settings.holdFor2x,
                             favorites = settings.favoriteIds,
                             onToggleFavorite = { item ->
                                 settingsVm.setFavorite(listOf(item.id), item.id.toString() !in settings.favoriteIds)

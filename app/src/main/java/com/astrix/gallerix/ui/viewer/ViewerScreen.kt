@@ -121,6 +121,10 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /** Hold-to-fast-forward: playback speed while a side of the screen is held. */
 private const val HOLD_SPEED = 2f
+private val Speeds = listOf(0.25f, 0.5f, 1f, 1.25f, 1.5f, 2f)
+
+private fun speedLabel(speed: Float) =
+    (if (speed % 1f == 0f) speed.toInt().toString() else speed.toString()) + "\u00D7"
 
 /** How much of the screen width, on each side, reacts to the hold (0.30 = 30% left and 30% right). */
 private const val HOLD_EDGE_FRACTION = 0.30f
@@ -132,6 +136,7 @@ fun ViewerScreen(
     onBack: () -> Unit,
     loopVideo: Boolean = true,
     muteVideo: Boolean = false,
+    holdFor2x: Boolean = true,
     favorites: Set<String> = emptySet(),
     onToggleFavorite: (GalleryItem) -> Unit = {},
     onEdit: (GalleryItem) -> Unit = {},
@@ -154,6 +159,8 @@ fun ViewerScreen(
     var zoomed by remember { mutableStateOf(false) }
     var barsVisible by remember { mutableStateOf(true) }
     var fastForward by remember { mutableStateOf(false) }   // true while a side is held
+    // the playback speed chosen in the video controls; kept for as long as the viewer is open
+    var speed by remember { mutableFloatStateOf(1f) }
     val haptic = LocalHapticFeedback.current
 
     // ONE player for the whole viewer, created only when the first video is shown
@@ -161,7 +168,7 @@ fun ViewerScreen(
     DisposableEffect(Unit) { onDispose { player?.release() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         player?.pause()
-        player?.setPlaybackSpeed(1f)
+        player?.setPlaybackSpeed(speed)
         fastForward = false
     }
     LaunchedEffect(loopVideo, player) {
@@ -184,7 +191,7 @@ fun ViewerScreen(
             val p = player ?: ExoPlayer.Builder(context).build().apply {
                 repeatMode = Player.REPEAT_MODE_ALL   // videos loop forever
             }.also { player = it }
-            p.setPlaybackSpeed(1f)
+            p.setPlaybackSpeed(speed)
             fastForward = false
             p.setMediaItem(MediaItem.fromUri(item.uri))
             p.prepare()
@@ -287,12 +294,12 @@ fun ViewerScreen(
             // Videos: a tap slides the bars away or back, and holding the left or right side plays at 2x until you let
             // go. Both are read here, without taking the touch away from anyone, so the pager still swipes and the
             // controls still get their own taps.
-            .pointerInput(current.isVideo, player) {
+            .pointerInput(current.isVideo, player, holdFor2x) {
                 if (!current.isVideo) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
                     val edge = size.width * HOLD_EDGE_FRACTION
-                    val onSide = down.position.x < edge || down.position.x > size.width - edge
+                    val onSide = holdFor2x && (down.position.x < edge || down.position.x > size.width - edge)
                     // Watch the finger until it lifts (a tap), moves (a swipe) or stays down long enough (a hold)
                     val outcome = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                         var result: String? = null
@@ -323,7 +330,7 @@ fun ViewerScreen(
                                 } while (event.changes.any { it.pressed })
                             } finally {
                                 fastForward = false
-                                p.setPlaybackSpeed(1f)
+                                p.setPlaybackSpeed(speed)
                             }
                         }
                     }
@@ -443,6 +450,11 @@ fun ViewerScreen(
                         videoPlayer,
                         muted = mutedNow,
                         onToggleMute = { mutedNow = !mutedNow },
+                        speed = speed,
+                        onSpeed = {
+                            speed = it
+                            videoPlayer.setPlaybackSpeed(it)
+                        },
                         hasThumbnail = VideoThumbnails.frameFor(context, current.id) != null,
                         onSetThumbnail = { ms ->
                             // the frame you paused on becomes this video's thumbnail inside Gallerix
@@ -520,6 +532,8 @@ private fun VideoControls(
     player: ExoPlayer,
     muted: Boolean,
     onToggleMute: () -> Unit,
+    speed: Float,
+    onSpeed: (Float) -> Unit,
     hasThumbnail: Boolean,
     onSetThumbnail: (Long) -> Unit
 ) {
@@ -548,93 +562,136 @@ private fun VideoControls(
         }
     }
 
+    var choosing by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        // above the bar, so the seek slider keeps its full width
+        SpeedPicker(speed, choosing, onToggle = { choosing = !choosing }) {
+            onSpeed(it)
+            choosing = false
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .neuRaised(30.dp, NeuDepth.Card)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .neuRaised(999.dp, NeuDepth.Button)
+                    .clip(CircleShape)
+                    .clickable {
+                        if (playing) player.pause()
+                        else {
+                            if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
+                            player.play()
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (playing) "Pause" else "Play",
+                    tint = x.accent, modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                formatDuration(if (scrubbing) (scrubFraction * duration).toLong() else position),
+                fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SoftSlider(
+                value = if (scrubbing) scrubFraction
+                else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                onValueChange = {
+                    scrubbing = true
+                    scrubFraction = it
+                    if (duration > 0) player.seekTo((it * duration).toLong())
+                },
+                onValueChangeFinished = { scrubbing = false },
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                formatDuration(duration),
+                fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.width(10.dp))
+            // mute / unmute
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .then(if (muted) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
+                    .clip(CircleShape)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggleMute),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    if (muted) "Unmute" else "Mute",
+                    tint = if (muted) x.textTertiary else x.accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            // use the frame on screen as this video's thumbnail (inside Gallerix)
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .then(if (hasThumbnail) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
+                    .clip(CircleShape)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        onSetThumbnail(player.currentPosition)
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.Image,
+                    "Use this frame as the thumbnail",
+                    tint = if (hasThumbnail) x.accent else x.textTertiary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+    }
+}
+
+/** A small pill showing the speed. Tapping it opens the choices in the same place. */
+@Composable
+private fun SpeedPicker(speed: Float, open: Boolean, onToggle: () -> Unit, onPick: (Float) -> Unit) {
+    val x = MaterialTheme.gallerix
     Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .neuRaised(30.dp, NeuDepth.Card)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.padding(horizontal = 20.dp).neuRaised(999.dp, NeuDepth.Button).clip(CircleShape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .size(44.dp)
-                .neuRaised(999.dp, NeuDepth.Button)
-                .clip(CircleShape)
-                .clickable {
-                    if (playing) player.pause()
-                    else {
-                        if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
-                        player.play()
+        (if (open) Speeds else listOf(speed)).forEach { value ->
+            val chosen = value == speed
+            Box(
+                Modifier.height(32.dp).widthIn(min = 46.dp).clip(CircleShape)
+                    .background(if (open && chosen) x.accent else Color.Transparent)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                        if (open) onPick(value) else onToggle()
                     }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                if (playing) "Pause" else "Play",
-                tint = x.accent, modifier = Modifier.size(24.dp)
-            )
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    speedLabel(value), fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                    color = when {
+                        open && chosen -> MaterialTheme.colorScheme.background
+                        chosen && value != 1f -> x.accent
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
         }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            formatDuration(if (scrubbing) (scrubFraction * duration).toLong() else position),
-            fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        SoftSlider(
-            value = if (scrubbing) scrubFraction
-            else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-            onValueChange = {
-                scrubbing = true
-                scrubFraction = it
-                if (duration > 0) player.seekTo((it * duration).toLong())
-            },
-            onValueChangeFinished = { scrubbing = false },
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            formatDuration(duration),
-            fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(10.dp))
-        // mute / unmute
-        Box(
-            Modifier
-                .size(38.dp)
-                .then(if (muted) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
-                .clip(CircleShape)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onToggleMute),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                if (muted) "Unmute" else "Mute",
-                tint = if (muted) x.textTertiary else x.accent,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        // use the frame on screen as this video's thumbnail (inside Gallerix)
-        Box(
-            Modifier
-                .size(38.dp)
-                .then(if (hasThumbnail) Modifier.neuInset(999.dp) else Modifier.neuRaised(999.dp, NeuDepth.Button))
-                .clip(CircleShape)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                    onSetThumbnail(player.currentPosition)
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Outlined.Image,
-                "Use this frame as the thumbnail",
-                tint = if (hasThumbnail) x.accent else x.textTertiary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(Modifier.width(6.dp))
     }
 }
 

@@ -364,9 +364,9 @@ fun BoxScope.SelectionOverlay(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // The same order every time, safest to most final: Favorite, then the one slot that changes
-                // (Rename for a single item, Collage for several photos, Join for several videos; it keeps its
-                // place, empty, when none applies), then Move, Hide and Delete last.
+                // The same order every time, safest to most final: Favorite, then Rename (one item), Collage (several
+                // photos) or Join (several videos), then Move, Hide and Delete last. When none of the three applies,
+                // as with a photo and a video, the other buttons share the width.
                 ActionButton(
                     if (allFavorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     if (allFavorite) "Unfavorite" else "Favorite",
@@ -378,8 +378,6 @@ fun BoxScope.SelectionOverlay(
                     ActionButton(Icons.Outlined.GridView, "Collage", { doCollage() }, Modifier.weight(1f))
                 } else if (canJoin) {
                     ActionButton(Icons.Outlined.VideoLibrary, "Join", { doJoin() }, Modifier.weight(1f))
-                } else {
-                    Spacer(Modifier.weight(1f))
                 }
                 ActionButton(Icons.Outlined.FolderOpen, "Move", { doMove() }, Modifier.weight(1f))
                 ActionButton(Icons.Outlined.VisibilityOff, "Hide", { doHide() }, Modifier.weight(1f))
