@@ -7,4 +7,6 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- the app's background, used at startup -->
+    <color name="gx_window">#FFE4E7EC</color>
 </resources>

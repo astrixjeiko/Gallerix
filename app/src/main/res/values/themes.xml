@@ -1,10 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Gallerix" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Follows the phone: the colour comes from values or values-night -->
+    <style name="Theme.Gallerix" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/gx_window</item>
+    </style>
 
     <style name="Theme.Gallerix.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#1F2227</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="windowSplashScreenBackground">@color/gx_window</item>
+        <!-- no icon: just a plain screen in the app's colour -->
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="postSplashScreenTheme">@style/Theme.Gallerix</item>
+        <!-- Android 11: show nothing until the app can pick the right colour itself -->
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
+    <!-- Light and Dark chosen in the app: fixed colours, whatever the phone is set to -->
+    <style name="Theme.Gallerix.Light" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFE4E7EC</item>
+    </style>
+
+    <style name="Theme.Gallerix.Splash.Light" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FFE4E7EC</item>
+        <!-- no icon: just a plain screen in the app's colour -->
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/Theme.Gallerix.Light</item>
+        <!-- Android 11: show nothing until the app can pick the right colour itself -->
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
+    <style name="Theme.Gallerix.Dark" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FF1D1F25</item>
+    </style>
+
+    <style name="Theme.Gallerix.Splash.Dark" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#FF1D1F25</item>
+        <!-- no icon: just a plain screen in the app's colour -->
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/Theme.Gallerix.Dark</item>
+        <!-- Android 11: show nothing until the app can pick the right colour itself -->
+        <item name="android:windowDisablePreview">true</item>
     </style>
 </resources>

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -22,7 +23,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = SettingsRepository(app)
 
     val settings: StateFlow<AppSettings> =
-        repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+        repo.settings
+            .onEach { LaunchTheme.remember(getApplication(), it.theme) }
+            // until the file has been read, start from the remembered theme
+            .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings(theme = LaunchTheme.stored(app)))
 
     fun setTheme(v: String) { viewModelScope.launch { repo.setTheme(v) } }
     fun setGrid(v: Int) { viewModelScope.launch { repo.setGrid(v) } }

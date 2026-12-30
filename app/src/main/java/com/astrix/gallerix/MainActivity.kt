@@ -2,6 +2,7 @@ package com.astrix.gallerix
 
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -145,6 +147,7 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabExit(): ExitTra
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.astrix.gallerix.data.LaunchTheme.applyAtStart(this)
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -155,6 +158,16 @@ class MainActivity : FragmentActivity() {
                 "dark" -> true
                 "light" -> false
                 else -> null   // follow the phone
+            }
+            val dark = forceDark ?: isSystemInDarkTheme()
+            LaunchedEffect(dark) {
+                val clear = android.graphics.Color.TRANSPARENT
+                // naming light or dark, instead of "auto", stops Android tinting the navigation bar
+                val bars = if (dark) SystemBarStyle.dark(clear) else SystemBarStyle.light(clear, clear)
+                enableEdgeToEdge(bars, bars)
+            }
+            LaunchedEffect(settings.theme) {
+                com.astrix.gallerix.data.LaunchTheme.applyToNextStart(this@MainActivity, settings.theme)
             }
             GallerixTheme(forceDark) { GallerixApp(settingsVm) }
         }
