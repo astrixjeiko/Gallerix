@@ -397,8 +397,8 @@ private fun FavoritesCard(
             Text(
                 when (count) {
                     0 -> "Tap the heart on a photo or video"
-                    1 -> "1 liked item \u00B7 Photos & Videos"
-                    else -> "${java.text.NumberFormat.getInstance().format(count)} liked items \u00B7 Photos & Videos"
+                    1 -> "1 liked item"
+                    else -> "${java.text.NumberFormat.getInstance().format(count)} liked items"
                 },
                 fontSize = 12.sp, lineHeight = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

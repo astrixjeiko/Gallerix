@@ -44,6 +44,7 @@ import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.RenameDialog
 import com.astrix.gallerix.ui.components.formatDuration
 import com.astrix.gallerix.ui.components.neuInset
+import com.astrix.gallerix.ui.theme.GallerixTheme
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,6 +59,8 @@ fun ViewerRoute(
     loopVideo: Boolean = true,
     muteVideo: Boolean = false,
     holdFor2x: Boolean = true,
+    blackBackground: Boolean = false,
+    blackOnlyHidden: Boolean = false,
     favorites: Set<String> = emptySet(),
     onToggleFavorite: (GalleryItem) -> Unit = {},
     onEdit: (GalleryItem) -> Unit,
@@ -136,20 +139,26 @@ fun ViewerRoute(
         }
     }
 
-    ViewerScreen(
-        vm = vm,
-        onBack = onBack,
-        onEdit = onEdit,
-        onRename = { renameItem = it },
-        onMove = { moveItem = it },
-        onDelete = { item -> deleteItem = item },   // ask first: Trash or permanent
-        onInfo = { infoItem = it },
-        loopVideo = loopVideo,
-        muteVideo = muteVideo,
-        holdFor2x = holdFor2x,
-        favorites = favorites,
-        onToggleFavorite = onToggleFavorite,
-    )
+    // a black viewer uses the dark controls, so that text and buttons stay readable on it
+    val viewer: @Composable () -> Unit = {
+        ViewerScreen(
+            vm = vm,
+            onBack = onBack,
+            onEdit = onEdit,
+            onRename = { renameItem = it },
+            onMove = { moveItem = it },
+            onDelete = { item -> deleteItem = item },   // ask first: Trash or permanent
+            onInfo = { infoItem = it },
+            loopVideo = loopVideo,
+            muteVideo = muteVideo,
+            holdFor2x = holdFor2x,
+            blackBackground = blackBackground,
+            blackOnlyHidden = blackOnlyHidden,
+            favorites = favorites,
+            onToggleFavorite = onToggleFavorite,
+        )
+    }
+    if (blackBackground && !blackOnlyHidden) GallerixTheme(forceDark = true) { viewer() } else viewer()
 
     renameItem?.let { item ->
         RenameDialog(

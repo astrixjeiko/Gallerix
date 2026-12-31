@@ -57,6 +57,8 @@ data class AppSettings(
     val groupAlbums: Boolean = true,     // show folders with sub-albums as one stacked collection
     val muteVideo: Boolean = false,
     val holdFor2x: Boolean = true,       // holding the side of a video plays it twice as fast
+    val viewerBlack: Boolean = false,    // black behind photos and videos instead of the app's colour
+    val viewerBlackOnlyHidden: Boolean = false,   // ...but only once the controls are hidden
     val preserveExif: Boolean = false,   // keep camera details when saving an edited photo
     // Album pins, folder paths in lower case ("dcim/camera/"). Camera, Screenshots and other important
     // folders are pinned by default; "unpinned" remembers the ones you took off.
@@ -81,6 +83,8 @@ class SettingsRepository(private val context: Context) {
     private val groupAlbumsKey = booleanPreferencesKey("group_albums")
     private val muteKey = booleanPreferencesKey("mute_video")
     private val holdKey = booleanPreferencesKey("hold_for_2x")
+    private val blackKey = booleanPreferencesKey("viewer_black")
+    private val blackHiddenKey = booleanPreferencesKey("viewer_black_only_hidden")
     private val exifKey = booleanPreferencesKey("preserve_exif")
     private val pinnedKey = stringSetPreferencesKey("pinned_albums")
     private val unpinnedKey = stringSetPreferencesKey("unpinned_albums")
@@ -108,6 +112,8 @@ class SettingsRepository(private val context: Context) {
             groupAlbums = p[groupAlbumsKey] ?: true,
             muteVideo = p[muteKey] ?: false,
             holdFor2x = p[holdKey] ?: true,
+            viewerBlack = p[blackKey] ?: false,
+            viewerBlackOnlyHidden = p[blackHiddenKey] ?: false,
             preserveExif = p[exifKey] ?: false,
             pinnedAlbums = p[pinnedKey] ?: emptySet(),
             unpinnedAlbums = p[unpinnedKey] ?: emptySet(),
@@ -162,6 +168,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGroupAlbums(v: Boolean) { context.dataStore.edit { it[groupAlbumsKey] = v } }
     suspend fun setMute(v: Boolean) { context.dataStore.edit { it[muteKey] = v } }
     suspend fun setHoldFor2x(v: Boolean) { context.dataStore.edit { it[holdKey] = v } }
+    suspend fun setViewerBlack(v: Boolean) { context.dataStore.edit { it[blackKey] = v } }
+    suspend fun setViewerBlackOnlyHidden(v: Boolean) { context.dataStore.edit { it[blackHiddenKey] = v } }
     suspend fun setPreserveExif(v: Boolean) { context.dataStore.edit { it[exifKey] = v } }
 
     /** Saves every slideshow choice at once. */

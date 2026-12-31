@@ -10,6 +10,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -137,6 +138,8 @@ fun ViewerScreen(
     loopVideo: Boolean = true,
     muteVideo: Boolean = false,
     holdFor2x: Boolean = true,
+    blackBackground: Boolean = false,
+    blackOnlyHidden: Boolean = false,
     favorites: Set<String> = emptySet(),
     onToggleFavorite: (GalleryItem) -> Unit = {},
     onEdit: (GalleryItem) -> Unit = {},
@@ -229,7 +232,26 @@ fun ViewerScreen(
                 ?.show(WindowInsetsCompat.Type.systemBars())
         }
     }
-    val screenColor = MaterialTheme.colorScheme.background
+    // black all the time, only once the controls are hidden, or not at all (the app's own colour)
+    val black = blackBackground && (!blackOnlyHidden || !barsVisible)
+    val screenColor by animateColorAsState(
+        if (black) Color.Black else MaterialTheme.colorScheme.background, tween(260), label = "viewerColour"
+    )
+    // on black, the phone's own clock and buttons must be light; put back on the way out
+    val alwaysBlack = blackBackground && !blackOnlyHidden
+    DisposableEffect(alwaysBlack) {
+        val controller = hostView.context.findActivity()?.window?.let { WindowCompat.getInsetsController(it, hostView) }
+        val lightStatus = controller?.isAppearanceLightStatusBars ?: false
+        val lightNavigation = controller?.isAppearanceLightNavigationBars ?: false
+        if (alwaysBlack) {
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            controller?.isAppearanceLightStatusBars = lightStatus
+            controller?.isAppearanceLightNavigationBars = lightNavigation
+        }
+    }
 
     // "4032x3024" for photos (read from the file's header, which is quick)
     val dimensions by produceState<String?>(null, current.uri, current.isVideo) {

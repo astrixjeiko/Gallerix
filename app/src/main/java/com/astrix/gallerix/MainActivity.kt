@@ -490,6 +490,8 @@ fun GallerixApp(settingsVm: SettingsViewModel) {
                             loopVideo = settings.loopVideo,
                             muteVideo = settings.muteVideo,
                             holdFor2x = settings.holdFor2x,
+                            blackBackground = settings.viewerBlack,
+                            blackOnlyHidden = settings.viewerBlackOnlyHidden,
                             favorites = settings.favoriteIds,
                             onToggleFavorite = { item ->
                                 settingsVm.setFavorite(listOf(item.id), item.id.toString() !in settings.favoriteIds)

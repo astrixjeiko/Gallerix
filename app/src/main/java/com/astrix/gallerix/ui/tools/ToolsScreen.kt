@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +67,7 @@ import com.astrix.gallerix.ui.components.NeuChip
 import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuIconWell
 import com.astrix.gallerix.ui.components.ScreenHeader
+import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.neuInset
 import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.PillCyan
@@ -168,37 +171,60 @@ enum class ToolKind(
 @Composable
 fun ToolsScreen(onOpenTool: (ToolKind) -> Unit) {
     // Always A to Z by name, so a new tool lands in the right place without anyone ordering it by hand
-    val tools = remember { ToolKind.entries.sortedBy { it.title.lowercase() } }
+    val allTools = remember { ToolKind.entries.sortedBy { it.title.lowercase() } }
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("tools_view", Context.MODE_PRIVATE) }
     var grid by remember { mutableStateOf(prefs.getBoolean("grid", true)) }
+    // which kind of file you want to work on: "ALL" or the name of a FileKind. Remembered like the grid choice
+    var wanted by remember { mutableStateOf(prefs.getString("kind", "ALL") ?: "ALL") }
+    val tools = allTools.filter { tool -> wanted == "ALL" || tool.accepts.any { it.name == wanted } }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val gap = if (grid) 20.dp else 14.dp
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Tools") {
             ViewToggle(grid) { grid = it; prefs.edit { putBoolean("grid", it) } }
         }
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp,
-                    // the tab bar is 84 dp tall above the phone's nav bar; one more gap = the space between the items
-                    bottom = 84.dp + gap + navBottom
-                ),
-            verticalArrangement = Arrangement.spacedBy(gap)
-        ) {
-            if (!grid) tools.forEach { tool -> ToolRow(tool) { onOpenTool(tool) } }
-            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
-                // two columns, and each card is only as tall as its own content. A to Z still reads left, right, left, right
-                for (side in 0..1) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        tools.filterIndexed { i, _ -> i % 2 == side }.forEach { tool ->
-                            ToolCard(tool, Modifier.fillMaxWidth()) { onOpenTool(tool) }
+        SegmentedControl(
+            listOf("ALL" to "All") + FileKind.entries.map { it.name to it.label }, wanted,
+            { wanted = it; prefs.edit { putString("kind", it) } },
+            // 8 dp plus the header's own 10 dp: the same 18 dp as between "Albums" and Favorites
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp)
+        )
+        // At rest the first tool sits one "gap" below the filter. Once you scroll, a strip of that height
+        // stays clear, so tools are cut off a gap away from the filter instead of right against it.
+        val scroll = rememberScrollState()
+        val background = MaterialTheme.colorScheme.background
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .padding(start = 20.dp, end = 20.dp, top = gap,
+                        // the tab bar is 84 dp tall above the phone's nav bar; one more gap = the space between the items
+                        bottom = 84.dp + gap + navBottom
+                    ),
+                verticalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                if (!grid) tools.forEach { tool -> ToolRow(tool) { onOpenTool(tool) } }
+                else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.Top) {
+                    // two columns, and each card is only as tall as its own content. A to Z still reads left, right, left, right
+                    for (side in 0..1) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                            tools.filterIndexed { i, _ -> i % 2 == side }.forEach { tool ->
+                                ToolCard(tool, Modifier.fillMaxWidth()) { onOpenTool(tool) }
+                            }
                         }
                     }
                 }
             }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(gap)
+                    // fades in over the first few pixels of scrolling, so the shadows are whole at rest
+                    .graphicsLayer { alpha = (scroll.value / gap.toPx()).coerceIn(0f, 1f) }
+                    .background(background)
+            )
         }
     }
 }
@@ -237,14 +263,14 @@ private fun ToolCard(tool: ToolKind, modifier: Modifier, onClick: () -> Unit) {
 @SuppressLint("UseOfNonLambdaOffsetOverload")
 @Composable
 private fun ViewToggle(grid: Boolean, onChange: (Boolean) -> Unit) {
-    val slot = 40.dp
+    val slot = 42.dp
     val slide by animateDpAsState(if (grid) 0.dp else slot, spring(dampingRatio = 0.8f, stiffness = 380f), label = "viewSlide")
-    Box(Modifier.width(slot * 2 + 8.dp).height(38.dp).neuInset(999.dp).padding(4.dp)) {
-        Box(Modifier.offset(x = slide).size(slot, 30.dp).neuRaised(999.dp, NeuDepth.Button))
+    Box(Modifier.width(slot * 2).height(38.dp).neuInset(999.dp)) {
+        Box(Modifier.offset(x = slide).size(slot, 38.dp).neuRaised(999.dp, NeuDepth.Button))
         Row {
             listOf(true to Icons.Outlined.GridView, false to Icons.AutoMirrored.Outlined.ViewList).forEach { (isGrid, icon) ->
                 Box(
-                    Modifier.size(slot, 30.dp).clip(CircleShape).clickable { onChange(isGrid) },
+                    Modifier.size(slot, 38.dp).clip(CircleShape).clickable { onChange(isGrid) },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

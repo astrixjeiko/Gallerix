@@ -124,6 +124,24 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsGroup("Media viewer") {
+                SettingToggleRow(
+                    title = "Black background",
+                    subtitle = "Black behind photos and videos, with dark controls",
+                    checked = s.viewerBlack,
+                    onChange = settingsVm::setViewerBlack
+                )
+                if (s.viewerBlack) {
+                    SettingDivider()
+                    SettingToggleRow(
+                        title = "Only in full screen",
+                        subtitle = "Keep the app's color until you tap to hide the controls",
+                        checked = s.viewerBlackOnlyHidden,
+                        onChange = settingsVm::setViewerBlackOnlyHidden
+                    )
+                }
+            }
+
             SettingsGroup("Layout") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SettingLabel("Grid columns", Modifier.weight(1f))

@@ -51,6 +51,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setGroupAlbums(v: Boolean) { viewModelScope.launch { repo.setGroupAlbums(v) } }
     fun setMute(v: Boolean) { viewModelScope.launch { repo.setMute(v) } }
     fun setHoldFor2x(v: Boolean) { viewModelScope.launch { repo.setHoldFor2x(v) } }
+    fun setViewerBlack(v: Boolean) { viewModelScope.launch { repo.setViewerBlack(v) } }
+    fun setViewerBlackOnlyHidden(v: Boolean) { viewModelScope.launch { repo.setViewerBlackOnlyHidden(v) } }
     fun setPreserveExif(v: Boolean) { viewModelScope.launch { repo.setPreserveExif(v) } }
     fun setPinnedOrder(order: List<String>) { viewModelScope.launch { repo.setPinnedOrder(order) } }
     fun setPinned(paths: Collection<String>, pinned: Boolean) {
