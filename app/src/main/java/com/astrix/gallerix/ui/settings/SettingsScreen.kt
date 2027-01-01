@@ -4,28 +4,44 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Handyman
@@ -38,16 +54,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,8 +82,8 @@ import com.astrix.gallerix.data.SortBy
 import com.astrix.gallerix.ui.components.BrandFooter
 import com.astrix.gallerix.ui.components.ChoiceRow
 import com.astrix.gallerix.ui.components.GradientButton
+import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuRadio
-import com.astrix.gallerix.ui.components.NeuSwitch
 import com.astrix.gallerix.ui.components.ScreenHeader
 import com.astrix.gallerix.ui.components.SegmentIcon
 import com.astrix.gallerix.ui.components.SegmentedControl
@@ -71,6 +93,7 @@ import com.astrix.gallerix.ui.components.SettingLabel
 import com.astrix.gallerix.ui.components.SettingToggleRow
 import com.astrix.gallerix.ui.components.SettingsGroup
 import com.astrix.gallerix.ui.components.SoftSlider
+import com.astrix.gallerix.ui.components.neuRaised
 import com.astrix.gallerix.ui.theme.gallerix
 import kotlin.math.roundToInt
 
@@ -262,32 +285,46 @@ fun SettingsScreen(
                     SortBy.NAME to "Name",
                     SortBy.SIZE to "Size"
                 )
-                choices.forEachIndexed { index, (by, label) ->
-                    SortRow(
-                        label = label,
-                        selected = s.sortBy == by,
-                        onClick = {
-                            if (s.sortBy != by) {
-                                // keep "Reverse sort" as it is when the kind of sort changes
-                                val descending = (by != SortBy.NAME) != reversed
-                                settingsVm.setSort(by, descending)
-                            }
+                // one pill for the whole list: it slides to whichever line is chosen. These are the lines' places
+                val tops = remember { mutableStateMapOf<Int, Int>() }
+                val heights = remember { mutableStateMapOf<Int, Int>() }
+                Box {
+                    Column {
+                        choices.forEachIndexed { index, (by, label) ->
+                            SortRow(
+                                label = label,
+                                selected = s.sortBy == by,
+                                modifier = Modifier.onPlaced {
+                                    tops[index] = it.positionInParent().y.roundToInt()
+                                    heights[index] = it.size.height
+                                },
+                                onClick = {
+                                    if (s.sortBy != by) {
+                                        // keep the order reversed (or not) when the kind of sort changes
+                                        val descending = (by != SortBy.NAME) != reversed
+                                        settingsVm.setSort(by, descending)
+                                    }
+                                }
+                            )
+                            if (index < choices.lastIndex) SettingDivider()
                         }
-                    )
-                    if (index < choices.lastIndex) SettingDivider()
-                }
-                SettingDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SettingLabel("Reverse sort", Modifier.weight(1f))
-                    Icon(
-                        Icons.Filled.SwapVert, null,
-                        tint = MaterialTheme.gallerix.textTertiary,
-                        modifier = Modifier.padding(end = 12.dp).size(20.dp)
-                    )
-                    NeuSwitch(checked = reversed, onChange = { settingsVm.setSortDescending(!s.sortDescending) })
+                    }
+                    val chosen = choices.indexOfFirst { it.first == s.sortBy }
+                    val top = tops[chosen]
+                    if (top != null) {
+                        val pillHeight = with(LocalDensity.current) { 32.dp.roundToPx() }
+                        val y by animateIntAsState(
+                            top + ((heights[chosen] ?: pillHeight) - pillHeight) / 2,
+                            spring(dampingRatio = 0.78f, stiffness = 380f), label = "sortPill"
+                        )
+                        OrderPill(
+                            order = orderText(s.sortBy, s.sortDescending),
+                            descending = s.sortDescending,
+                            onFlip = { settingsVm.setSortDescending(!s.sortDescending) },
+                            // just left of the radio circle
+                            modifier = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, y) }.padding(end = 34.dp)
+                        )
+                    }
                 }
             }
 
@@ -422,12 +459,14 @@ fun SettingsScreen(
 
 /** One line of the sorting list: the name, and a round radio on the right. */
 @Composable
-private fun SortRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SortRow(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 4.dp)
+            // tall enough for the order pill that slides over the chosen line
+            .heightIn(min = 34.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -438,6 +477,46 @@ private fun SortRow(label: String, selected: Boolean, onClick: () -> Unit) {
             modifier = Modifier.weight(1f)
         )
         NeuRadio(selected, size = 22.dp)
+    }
+}
+
+/**
+ * Which way round the list is sorted; tapping turns it. The arrow that matches is lit: down for newest,
+ * largest and Z to A first, up for oldest, smallest and A to Z first.
+ */
+@Composable
+private fun OrderPill(order: String, descending: Boolean, onFlip: () -> Unit, modifier: Modifier) {
+    val x = MaterialTheme.gallerix
+    val faint = x.textTertiary.copy(alpha = .35f)
+    val up by animateColorAsState(if (descending) faint else x.accent, tween(250), label = "upArrow")
+    val down by animateColorAsState(if (descending) x.accent else faint, tween(250), label = "downArrow")
+    Row(
+        modifier
+            .neuRaised(999.dp, NeuDepth.Button)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClickLabel = "Reverse the order", onClick = onFlip
+            )
+            .height(32.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Filled.ArrowUpward, null, Modifier.size(14.dp), tint = up)
+        Icon(Icons.Filled.ArrowDownward, null, Modifier.size(14.dp), tint = down)
+        Spacer(Modifier.width(6.dp))
+        // the words slide the way the arrow points as they change
+        AnimatedContent(
+            targetState = order to descending,
+            transitionSpec = {
+                val way = if (targetState.second) -1 else 1
+                (slideInVertically(tween(250)) { it * way } + fadeIn(tween(250))) togetherWith
+                        (slideOutVertically(tween(250)) { -it * way } + fadeOut(tween(150)))
+            },
+            label = "orderWords"
+        ) { (words, _) ->
+            Text(words, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
     }
 }
 
