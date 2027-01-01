@@ -59,8 +59,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.outlined.ChevronLeft
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -197,8 +195,8 @@ fun ScanCamera(count: Int, limit: Int, last: Uri?, onShot: (Uri, List<Pt>?) -> U
                         Uri.fromParts("package", context.packageName, null)
                     )
                 )
-            }, icon = Icons.Outlined.Tune)
-            SoftButton("Back", onClick = onDone, icon = Icons.Outlined.ChevronLeft)
+            })
+            SoftButton("Back", onClick = onDone)
         }
     }
 }
@@ -270,7 +268,9 @@ private fun LiveCamera(
     val latestShoot by rememberUpdatedState(::shoot)
     val latestAuto by rememberUpdatedState(auto && count < limit)
 
-    DisposableEffect(owner) {
+    // turning the phone no longer restarts the app, so the camera is set up again for the new way round
+    val turned = LocalConfiguration.current.orientation
+    DisposableEffect(owner, turned) {
         val worker = Executors.newSingleThreadExecutor()
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null

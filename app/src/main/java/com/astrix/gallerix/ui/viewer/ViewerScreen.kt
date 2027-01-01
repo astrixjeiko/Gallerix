@@ -4,10 +4,12 @@ package com.astrix.gallerix.ui.viewer
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.BitmapFactory
 import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -58,6 +60,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -99,6 +102,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -186,6 +190,19 @@ fun ViewerScreen(
 
     val settled = pagerState.settledPage
     val current = items[settled]
+
+    // "Landscape" in the video controls turns the screen sideways. It stays on while you swipe through
+    // wide videos, and turns itself off on anything else or when you leave the viewer.
+    var tilted by remember { mutableStateOf(false) }
+    val sideways = tilted && current.isVideo && current.shape >= 1f
+    LaunchedEffect(settled) { if (!current.isVideo || current.shape < 1f) tilted = false }
+    DisposableEffect(sideways) {
+        val activity = context.findActivity()
+        if (sideways) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            if (sideways) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
 
     LaunchedEffect(settled) {
         zoomed = false
@@ -472,6 +489,8 @@ fun ViewerScreen(
                         videoPlayer,
                         muted = mutedNow,
                         onToggleMute = { mutedNow = !mutedNow },
+                        tilted = tilted,
+                        onTilt = { tilted = !tilted },
                         speed = speed,
                         onSpeed = {
                             speed = it
@@ -554,6 +573,8 @@ private fun VideoControls(
     player: ExoPlayer,
     muted: Boolean,
     onToggleMute: () -> Unit,
+    tilted: Boolean,
+    onTilt: () -> Unit,
     speed: Float,
     onSpeed: (Float) -> Unit,
     hasThumbnail: Boolean,
@@ -585,12 +606,40 @@ private fun VideoControls(
     }
 
     var choosing by remember { mutableStateOf(false) }
+    // is this video wider than it is tall? The player knows once it has read the file
+    var wide by remember { mutableStateOf(player.videoSize.width > player.videoSize.height) }
+    DisposableEffect(player) {
+        val sizes = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0) wide = videoSize.width * videoSize.pixelWidthHeightRatio > videoSize.height
+            }
+        }
+        player.addListener(sizes)
+        onDispose { player.removeListener(sizes) }
+    }
+
+    // back leaves landscape first, then the viewer
+    BackHandler(enabled = tilted) { onTilt() }
 
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         // above the bar, so the seek slider keeps its full width
-        SpeedPicker(speed, choosing, onToggle = { choosing = !choosing }) {
-            onSpeed(it)
-            choosing = false
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if ((wide || tilted) && !choosing) Box(
+                Modifier.neuRaised(999.dp, NeuDepth.Button).clip(CircleShape)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onTilt)
+                    .size(40.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.ScreenRotation, if (tilted) "Back to upright" else "View in landscape",
+                    Modifier.size(20.dp),
+                    tint = if (tilted) MaterialTheme.gallerix.accent else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            SpeedPicker(speed, choosing, onToggle = { choosing = !choosing }) {
+                onSpeed(it)
+                choosing = false
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(
