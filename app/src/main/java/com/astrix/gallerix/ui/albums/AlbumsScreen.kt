@@ -90,6 +90,7 @@ import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
 import com.astrix.gallerix.ui.components.NeuChip
 import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.PullRefresh
 import com.astrix.gallerix.ui.components.ReorderableColumn
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SafeThumbnail
@@ -214,8 +215,10 @@ fun AlbumsScreen(
             var gridOrigin by remember { mutableStateOf(Offset.Zero) }
             // where each Pinned tile is on screen, for drag-to-select
             val pinnedBounds = remember { HashMap<String, Rect>() }
-            Box(
-                Modifier
+            PullRefresh(
+                vm,
+                enabled = !selecting,
+                modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .onGloballyPositioned {

@@ -1,7 +1,6 @@
 package com.astrix.gallerix.ui.albums
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -45,6 +44,7 @@ import com.astrix.gallerix.data.filterEmptyText
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.MediaFilterButton
 import com.astrix.gallerix.ui.components.PrefetchThumbs
+import com.astrix.gallerix.ui.components.PullRefresh
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.ScrollToTopPill
 import com.astrix.gallerix.ui.components.Thumb
@@ -149,7 +149,7 @@ fun AlbumDetailScreen(
 
         // The grid has twice as many slots as photos per row: a photo takes 2, an album tile takes
         // `columns`, so two album tiles always fit side by side whatever the photo size.
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        PullRefresh(vm, Modifier.weight(1f).fillMaxWidth(), enabled = !selecting && !albumSelecting) {
             // The filter matches nothing in this folder
             if (list.isEmpty() && subAlbums.isEmpty() && (filter != MediaFilter.ALL || date.isOn)) {
                 Text(

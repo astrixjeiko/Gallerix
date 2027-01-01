@@ -65,6 +65,7 @@ import com.astrix.gallerix.data.MediaViewModel
 import com.astrix.gallerix.ui.components.ChoiceRow
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.PullRefresh
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SafeThumbnail
 import com.astrix.gallerix.ui.components.Thumb
@@ -179,7 +180,7 @@ fun SearchScreen(
         when {
             words.isEmpty() -> Hint("Type a name to find albums, photos, videos and GIFs.")
             !showAlbums && !showItems -> Hint("Nothing found for \u201C${query.trim()}\u201D.")
-            else -> Box(Modifier.fillMaxSize()) {
+            else -> PullRefresh(vm, Modifier.fillMaxSize()) {
                 val gridState = rememberLazyGridState()
                 LazyVerticalGrid(
                     state = gridState,

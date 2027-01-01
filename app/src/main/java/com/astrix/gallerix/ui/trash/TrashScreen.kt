@@ -91,6 +91,7 @@ import com.astrix.gallerix.ui.components.NeuDepth
 import com.astrix.gallerix.ui.components.NeuDialogFrame
 import com.astrix.gallerix.ui.components.NeuIconWell
 import com.astrix.gallerix.ui.components.NeuRadio
+import com.astrix.gallerix.ui.components.PullRefresh
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.SegmentedControl
 import com.astrix.gallerix.ui.components.SoftButton
@@ -359,7 +360,7 @@ fun TrashScreen(vm: MediaViewModel, onBack: () -> Unit) {
                 }
 
                 // ---------------------------------------------------------------- grid
-                Box(Modifier.fillMaxSize()) {
+                PullRefresh(vm, Modifier.fillMaxSize(), enabled = !selecting) {
                     val gridState = rememberLazyGridState()
                     LazyVerticalGrid(
                         state = gridState,
@@ -581,7 +582,7 @@ private fun TrashInfoCard(
             NeuChip(sizeText)
         }
         Spacer(Modifier.height(14.dp))
-        SoftButton(restoreLabel, onRestoreAll, Modifier.fillMaxWidth(), icon = Icons.Outlined.Restore)
+        SoftButton(restoreLabel, onRestoreAll, Modifier.fillMaxWidth())
     }
 }
 

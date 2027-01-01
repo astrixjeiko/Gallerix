@@ -116,7 +116,7 @@ fun EditorPanel(modifier: Modifier = Modifier, content: @Composable ColumnScope.
 @Composable
 fun EditorToolBar(tabs: List<TabSpec>, selectedIndex: Int, onSelect: (Int) -> Unit) {
     FloatingTabBar(
-        tabs, selectedIndex, onSelect,
+        tabs, selectedIndex, { if (it != selectedIndex) onSelect(it) },
         Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 14.dp)
     )
 }

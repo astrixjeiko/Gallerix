@@ -41,6 +41,7 @@ import com.astrix.gallerix.data.VaultViewModel
 import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.NeuIconWell
 import com.astrix.gallerix.ui.components.PrefetchThumbs
+import com.astrix.gallerix.ui.components.PullRefresh
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.dragToSelect
@@ -106,7 +107,7 @@ fun FavoritesScreen(
                     )
                 }
             } else {
-                Box(Modifier.fillMaxSize()) {
+                PullRefresh(vm, Modifier.fillMaxSize(), enabled = selected.isEmpty()) {
                     val gridState = rememberLazyGridState()
                     PrefetchThumbs(gridState, columns * 6) { favorites.getOrNull(it) }
                     LazyVerticalGrid(

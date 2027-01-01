@@ -287,10 +287,10 @@ fun FloatingTabBar(
                             .weight(1f)
                             .fillMaxHeight()
                             .clickable(interactionSource = source, indication = null) {
-                                if (!active) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSelect(index)
-                                }
+                                // the tab you are on still reports a tap: inside an album,
+                                // tapping Albums goes back to the start of that tab
+                                if (!active) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(index)
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center

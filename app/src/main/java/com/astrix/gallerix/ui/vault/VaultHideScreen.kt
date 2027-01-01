@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,6 +54,7 @@ import com.astrix.gallerix.ui.components.FastScrollbar
 import com.astrix.gallerix.ui.components.GradientButton
 import com.astrix.gallerix.ui.components.NeuAlertDialog
 import com.astrix.gallerix.ui.components.NeuDepth
+import com.astrix.gallerix.ui.components.PullRefresh
 import com.astrix.gallerix.ui.components.RoundIconButton
 import com.astrix.gallerix.ui.components.Thumb
 import com.astrix.gallerix.ui.components.albumSections
@@ -161,7 +161,7 @@ fun VaultHideScreen(
                 badge = { album -> album.items.count { it.id in picked } },
                 onSelect = { albumKey = it }
             )
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            PullRefresh(vm, Modifier.weight(1f).fillMaxWidth()) {
                 val gridState = rememberLazyGridState()
                 LaunchedEffect(activeKey) { gridState.scrollToItem(0) }
                 LazyVerticalGrid(
@@ -231,7 +231,7 @@ fun VaultHideScreen(
                 onClick = {
                     batch = all.filter { it.id in picked }
                     if (batch.isNotEmpty()) showConfirm = true
-                }, icon = Icons.Outlined.VisibilityOff
+                }
             )
         }
     }
